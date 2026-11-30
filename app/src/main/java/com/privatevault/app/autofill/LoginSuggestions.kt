@@ -19,14 +19,9 @@ import com.privatevault.app.security.authorizedPasswordSuggestions
 import com.privatevault.app.security.loginSuggestionLabel
 
 /**
- * The keyboard strip's marker on the login this device fills most for the site. Plain text: chips take no badges, and
- * a star would read as a favorite.
- */
-internal const val MOST_USED_MARK = "Most used"
-
-/**
  * [passkeyLogins]: ids of the logins with a passkey for the same account ("passkey_mark"). Their chip and row say so.
- * [usage]: logins this device fills most come first, and the top one of several says "Most used".
+ * [usage]: logins this device fills most come first, and the top one of several ends in a small orange flame
+ * (`ic_most_used`) in place of the words "Most used", which took half the chip. Its description still says "Most used".
  */
 @Suppress("DEPRECATION")
 internal fun passwordSuggestions(context: Context, request: LoginFillRequest, entries: List<VaultEntry>,
@@ -38,12 +33,14 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
         inlineRequest.maxSuggestionCount.coerceIn(1, 9) else 9
     val attribution = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
         .setAction("vault.autofill.attribution"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    fun menu(title: String, subtitle: String, description: String) = RemoteViews(context.packageName, R.layout.autofill_suggestion).apply {
+    fun menu(title: String, subtitle: String, description: String, mostUsed: Boolean = false) = RemoteViews(context.packageName, R.layout.autofill_suggestion).apply {
         setTextViewText(R.id.autofill_suggestion_title, title)
         setTextViewText(R.id.autofill_suggestion_subtitle, subtitle)
         setContentDescription(R.id.autofill_suggestion_root, description)
+        if (mostUsed) setViewVisibility(R.id.autofill_suggestion_mark, android.view.View.VISIBLE)
     }
-    fun inline(position: Int, title: String, subtitle: String, description: String, passkey: Boolean = false): InlinePresentation? {
+    fun inline(position: Int, title: String, subtitle: String, description: String, passkey: Boolean = false,
+        mostUsed: Boolean = false): InlinePresentation? {
         if (Build.VERSION.SDK_INT < 30 || inlineRequest == null) return null
         return runCatching {
             val specs = inlineRequest.inlinePresentationSpecs
@@ -54,13 +51,16 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
                 .setTitle(title).setSubtitle(subtitle)
                 .setStartIcon(android.graphics.drawable.Icon.createWithResource(context, R.mipmap.ic_launcher))
                 .setContentDescription(description)
+            // One end icon fits: the passkey mark wins, because it offers another way to sign in. The most used login
+            // also comes first in the strip.
             if (passkey) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_passkey))
+            else if (mostUsed) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_most_used))
             val content: androidx.autofill.inline.UiVersions.Content = builder.build()
             InlinePresentation(content.slice, spec, false)
         }.getOrNull()
     }
     val response = FillResponse.Builder()
-    // A sign-in reminder ("Last time: GitHub · octocat", SignInReminders) takes one place after the logins.
+    // A sign-in reminder (the provider's mark with a sign-in badge and the account, SignInReminders) takes one place after the logins.
     val visible = matches.take((slots - 1 - (if (reminder != null) 1 else 0)).coerceAtLeast(0))
     val mostUsedId = usage.mostUsed(visible.map { it.id })
     visible.forEachIndexed { index, entry ->
@@ -68,9 +68,9 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
         val passkey = entry.id in passkeyLogins
         val mostUsed = entry.id == mostUsedId
         val description = label.contentDescription + (if (mostUsed) ". Most used" else "") + (if (passkey) ". Passkey saved" else "")
-        val menu = menu(label.title, listOfNotNull(MOST_USED_MARK.takeIf { mostUsed }, label.subtitle,
-            "Passkey".takeIf { passkey }).joinToString(" · "), description)
-        val inline = inline(index, label.title, if (mostUsed) "$MOST_USED_MARK · ${entry.title}" else entry.title, description, passkey)
+        val menu = menu(label.title, listOfNotNull(label.subtitle, "Passkey".takeIf { passkey }).joinToString(" · "),
+            description, mostUsed)
+        val inline = inline(index, label.title, entry.title, description, passkey, mostUsed)
         val dataset = Dataset.Builder(menu).setId(entry.id)
         request.username?.let { dataset.presentField(it, AutofillValue.forText(entry.primaryValue), menu, inline) }
         request.password?.let { dataset.presentField(it, AutofillValue.forText(entry.secondaryValue), menu, inline) }

@@ -124,7 +124,8 @@ internal fun TotpTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
 @Composable
 internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups: () -> Unit, questions: () -> Unit, notes: () -> Unit,
     autofill: () -> Unit, settings: () -> Unit, devices: () -> Unit = {}, passkeys: () -> Unit = {}, help: () -> Unit = {},
-    lock: (() -> Unit)? = null, passkeyCount: Int = 0, listState: LazyListState? = null) {
+    lock: (() -> Unit)? = null, passkeyCount: Int = 0, listState: LazyListState? = null,
+    signIns: () -> Unit = {}, signInCount: Int = 0, devicesSubtitle: String = "Pair a phone or PC and check sync") {
     val state = listState ?: rememberLazyListState()
     // "1 private note", "2 private notes".
     fun counted(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
@@ -133,10 +134,12 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
         MoreRow("Security questions", counted(entries.count { it.entry.type == EntryType.QUESTION }, "saved question", "saved questions"), EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex), questions),
         MoreRow("Autofill details", counted(entries.count { it.entry.type == EntryType.AUTOFILL }, "saved profile", "saved profiles"), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),
         MoreRow("Passkeys", if (passkeyCount == 0) "Website sign-in without passwords" else "$passkeyCount saved", NuvoriIcons.Passkey, tint(0), passkeys),
+        MoreRow("Sign-ins", if (signInCount == 0) "Which “Continue with” account you used on a site"
+            else counted(signInCount, "saved sign-in", "saved sign-ins"), NuvoriIcons.LogIn, tint(0), signIns),
         MoreRow("Groups", "${counted(groupCount, "group", "groups")} · linked accounts in one place", NuvoriIcons.Folder, tint(1), groups),
     )
     val manage = listOfNotNull(
-        MoreRow("Devices & sync", "Pair a phone or PC and check sync", NuvoriIcons.Devices, tint(0), devices),
+        MoreRow("Devices & sync", devicesSubtitle, NuvoriIcons.Devices, tint(0), devices),
         MoreRow("Settings", "Security, autofill, backup and appearance", NuvoriIcons.Settings, tint(0), settings),
         MoreRow("Help", "Answers and shortcuts", NuvoriIcons.Question, tint(0), help),
         lock?.let { MoreRow("Lock vault", "Lock now. Unlock with fingerprint, face or password.", NuvoriIcons.Lock, tint(0), it) },
@@ -151,6 +154,13 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
             itemsIndexed(manage, key = { _, row -> "manage-" + row.title }) { index, row -> MoreItem(row, index, manage.size) }
         }
     }
+}
+
+/** The More page's Devices & sync line: "Pair a phone or PC and check sync", "2 devices paired" or "… · needs attention". */
+internal fun devicesSubtitle(sync: HomeSync): String = when {
+    sync.pairedDevices == 0 -> "Pair a phone or PC and check sync"
+    else -> "${sync.pairedDevices} ${if (sync.pairedDevices == 1) "device" else "devices"} paired" +
+        if (sync.conflicts > 0 || sync.rejected > 0) " · needs attention" else ""
 }
 
 private data class MoreRow(val title: String, val subtitle: String, val icon: ImageVector, val tint: Tint, val open: () -> Unit)

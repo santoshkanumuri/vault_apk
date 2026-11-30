@@ -24,18 +24,18 @@ class SettingsUiTest {
         compose.setContent {
             MaterialTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    SettingsHub(SettingsHubSummary(backgroundTimeoutMs = 10_000L, pairedDevices = 2,
-                        syncNeedsAttention = true, watchSyncEnabled = false, passkeys = 3, lightMode = false,
+                    SettingsHub(SettingsHubSummary(backgroundTimeoutMs = 10_000L,
+                        watchSyncEnabled = false, passkeys = 3, lightMode = false,
                         nfcEnabled = true, nfcSupported = true)) { opened.value = it }
                 }
             }
         }
         compose.onNodeWithText("Autofill and passkeys").assertExists()
-        compose.onNodeWithText("2 devices").assertExists()
-        compose.onNodeWithText("Needs attention").assertExists()
         compose.onNodeWithText("3 saved").assertExists()
-        compose.onNodeWithText("Devices & sync").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals("Android devices", opened.value) }
+        // Devices & sync lives on the More page only.
+        compose.onNodeWithText("Devices & sync").assertDoesNotExist()
+        compose.onNodeWithText("Watch codes").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("Watch codes", opened.value) }
         compose.onNodeWithText("About").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("About", opened.value) }
     }

@@ -98,21 +98,16 @@ internal fun rememberAutofillServiceEnabled(): Boolean {
 /** Facts the hub shows as status chips. Nothing here is secret. */
 internal data class SettingsHubSummary(
     val backgroundTimeoutMs: Long,
-    val pairedDevices: Int,
-    val syncNeedsAttention: Boolean,
     val watchSyncEnabled: Boolean,
     val passkeys: Int,
     val lightMode: Boolean,
     val nfcEnabled: Boolean,
     val nfcSupported: Boolean,
-    val transferPending: Boolean = false,
-    val membershipNotice: MembershipNotice? = null,
 )
 
 @Composable
 internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
     val autofillEnabled = rememberAutofillServiceEnabled()
-    val membershipNotice = summary.membershipNotice
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         SettingsHubGroup("Security") {
             SettingsHubRow("Security", "Lock now, auto-lock and master password", NuvoriIcons.Lock,
@@ -124,22 +119,9 @@ internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
             SettingsHubDivider()
             SettingsHubRow("Passkeys", "Sign in without passwords (Android 14 or newer)", NuvoriIcons.Passkey,
                 listOf(StatusKind.NEUTRAL to if (summary.passkeys == 0) "None saved" else "${summary.passkeys} saved")) { open("Passkeys") }
-            SettingsHubDivider()
-            SettingsHubRow("Sign-ins", "Which “Continue with” account you used on a site", NuvoriIcons.LogIn) { open("Sign-ins") }
         }
-        SettingsHubGroup("Sync") {
-            val pairedChip = if (summary.pairedDevices == 0) StatusKind.NEUTRAL to "Not paired"
-                else StatusKind.NEUTRAL to "${summary.pairedDevices} ${if (summary.pairedDevices == 1) "device" else "devices"}"
-            SettingsHubRow("Devices & sync", "Pair a phone or a Windows PC", NuvoriIcons.Devices,
-                listOfNotNull(pairedChip,
-                    if (summary.syncNeedsAttention) StatusKind.ERROR to "Needs attention" else null,
-                    if (summary.transferPending) StatusKind.INFO to "Role transfer" else null,
-                    when (membershipNotice?.kind) {
-                        MembershipNotice.Kind.REMOVED -> StatusKind.WARNING to "Removed"
-                        MembershipNotice.Kind.LEFT -> StatusKind.NEUTRAL to "Left group"
-                        null -> null
-                    })) { open("Android devices") }
-            SettingsHubDivider()
+        // Devices & sync is on the More page (and the tablet rail), not here.
+        SettingsHubGroup("Watch") {
             SettingsHubRow("Watch codes", "Show authenticator codes on Wear OS", NuvoriIcons.Watch,
                 listOf(if (summary.watchSyncEnabled) StatusKind.SUCCESS to "On" else StatusKind.NEUTRAL to "Off")) { open("Watch codes") }
         }

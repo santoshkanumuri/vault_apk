@@ -626,7 +626,7 @@ class VaultCodesActivity : FragmentActivity() {
         }
         val formAccount = request.username.takeIf { it.isNotBlank() && request.usernameConfirmed }
         // An update must belong to the account the form submitted, when the form named one for certain.
-        if (expected != null && formAccount != null && expected.primaryValue != formAccount) return
+        if (expected != null && formAccount != null && !com.privatevault.app.security.sameAccount(expected.primaryValue, formAccount)) return
         val username = expected?.primaryValue ?: formAccount ?: typedUsername.trim()
         if (username.isBlank() || username.length > 1024) return
         val key = saveKey?.copyOf() ?: return
@@ -1448,7 +1448,7 @@ class VaultCodesActivity : FragmentActivity() {
         val needsUsername = request.username.isBlank() || !request.usernameConfirmed
         val candidates = entries.filter { entry ->
             entry.type == EntryType.PASSWORD &&
-                (if (needsUsername) entry.primaryValue.isNotBlank() else entry.primaryValue == request.username) &&
+                (if (needsUsername) entry.primaryValue.isNotBlank() else com.privatevault.app.security.sameAccount(entry.primaryValue, request.username)) &&
                 (if (request.origin != null) httpsOrigin(entry.tertiaryValue) == request.origin
                  else loginAuthorized(entry, request.packageName, request.identity))
         }

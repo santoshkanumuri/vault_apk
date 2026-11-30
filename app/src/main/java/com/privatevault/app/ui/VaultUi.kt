@@ -601,7 +601,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
                 sync = homeSync, membershipNotice = membershipNotice,
                 dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
-                openDevices = { openSettings("Android devices") }, copy = onCopySecret, authenticate = onBiometricAction,
+                openDevices = { openSettings("Android devices") },
                 onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
                 switchBanner = { MasterPasswordSwitchBanner(viewModel) })
             else {
@@ -621,7 +621,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 { selectTab(VaultTab.AUTOFILL.ordinal) }, { openSettings(null) },
                 devices = { openSettings("Android devices") }, passkeys = { openSettings("Passkeys") },
                 help = { openSettings("Help") }, lock = lockVault, passkeyCount = passkeys.size,
-                listState = listStates.getValue(VaultTab.MORE))
+                listState = listStates.getValue(VaultTab.MORE),
+                signIns = { openSettings("Sign-ins") }, signInCount = signInMethods.size,
+                devicesSubtitle = devicesSubtitle(homeSync))
             else -> {
                 // Each tab computes its own list so an outgoing tab never shows the incoming tab's items.
                 val tabEntries = if (shownTab == tab) shown
@@ -2192,9 +2194,6 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     val savedAuthenticatorEntries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeyTransfer by viewModel.passkeyTransferPreview.collectAsStateWithLifecycle()
     val passwordDuplicateReview by viewModel.passwordDuplicateReview.collectAsStateWithLifecycle()
-    val syncConflicts by viewModel.syncConflicts.collectAsStateWithLifecycle()
-    val rejectedSyncChanges by viewModel.rejectedSyncChanges.collectAsStateWithLifecycle()
-    val settingsTransfer by viewModel.authorityTransfer.collectAsStateWithLifecycle()
     var deletePasskey by remember { mutableStateOf<com.privatevault.app.data.PasskeySummary?>(null) }
     var confirmPasswordDuplicateDelete by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<String?>(when (initialImportChoice) {
@@ -2372,10 +2371,6 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             if (page == null) {
                 SettingsHub(SettingsHubSummary(
                     backgroundTimeoutMs = security.backgroundTimeoutMs,
-                    pairedDevices = pairedDevices.count { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
-                    syncNeedsAttention = syncConflicts.isNotEmpty() || rejectedSyncChanges > 0,
-                    transferPending = settingsTransfer != null,
-                    membershipNotice = rememberMembershipNotice(viewModel),
                     watchSyncEnabled = security.watchSyncEnabled,
                     passkeys = passkeys.size,
                     lightMode = lightMode,

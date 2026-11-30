@@ -23,12 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,13 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -73,8 +68,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
-import com.privatevault.app.data.VaultEntry
-import com.privatevault.app.security.Totp
 import com.privatevault.app.sync.AttentionCause
 import com.privatevault.app.sync.DeviceSyncPhase
 import com.privatevault.app.sync.MemberStatus
@@ -349,8 +342,6 @@ internal fun HomeScreen(
     dismissMembershipNotice: () -> Unit = {},
     listState: LazyListState? = null,
     openDevices: () -> Unit = {},
-    copy: (String, String) -> Unit = { _, _ -> },
-    authenticate: (() -> Unit) -> Unit = { it() },
     onAdd: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onScanImport: () -> Unit = {},
@@ -359,18 +350,6 @@ internal fun HomeScreen(
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
-    val quick = remember(entries) {
-        val favorites = entries.filter { it.entry.favorite && it.entry.type != EntryType.AUTHENTICATOR }
-            .sortedBy { it.entry.title.lowercase(Locale.ROOT) }
-        val recent = entries.filter { it.entry.lastOpenedAt > 0 && !it.entry.favorite && it.entry.type != EntryType.AUTHENTICATOR }
-            .sortedByDescending { it.entry.lastOpenedAt }
-        (favorites + recent).take(12)
-    }
-    val codes = remember(entries) {
-        val all = entries.filter { it.entry.type == EntryType.AUTHENTICATOR }.map { it.entry }
-        val favorites = all.filter { it.favorite }
-        (favorites + all.filter { !it.favorite }.sortedByDescending { it.lastOpenedAt }).take(4)
-    }
     val expiring = remember(entries) {
         entries.filter { it.entry.type == EntryType.CARD && cardExpiryKind(it.entry.tertiaryValue) != null }
     }
@@ -396,24 +375,6 @@ internal fun HomeScreen(
                     else attention.forEach { AttentionRow(it) }
                 }
             }
-            item(key = "quick") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(stringResource(R.string.quick_access))
-                    if (quick.isEmpty()) EmptyHint(NuvoriIcons.Star, stringResource(R.string.star_an_item_or_open_one_and_it_shows_up))
-                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(end = 4.dp)) {
-                        items(quick, key = { it.entry.id }) { item ->
-                            QuickAccessCard(item, { open(item.entry.id) }, copy, authenticate, Modifier.animateItemPlacement())
-                        }
-                    }
-                }
-            }
-            if (codes.isNotEmpty()) item(key = "codes") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(stringResource(R.string.codes), action = stringResource(R.string.all_codes), onAction = { openCategory(EntryType.AUTHENTICATOR) })
-                    LiveCodes(codes, copy, open)
-                }
-            }
             item(key = "categories") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(stringResource(R.string.your_vault))
@@ -427,7 +388,7 @@ internal fun HomeScreen(
                         CategoryTile("Passkeys", passkeyCount, NuvoriIcons.Passkey, neutralTint(), openPasskeys),
                         CategoryTile("Groups", groupCount, NuvoriIcons.Folder, neutralTint(), openGroups),
                     ) + listOfNotNull(
-                        // Sign-in methods from Nuvori for Windows; Settings > Sign-ins reaches them when there are none.
+                        // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
                         CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },
                     ))
                 }
@@ -499,115 +460,6 @@ private fun AttentionRow(item: AttentionItem) {
                 item.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun EmptyHint(icon: ImageVector, text: String) {
-    HairlineCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** Compact item card: tap opens, long-press offers copy shortcuts. */
-@Composable
-private fun QuickAccessCard(item: EntryWithDetails, open: () -> Unit, copy: (String, String) -> Unit,
-    authenticate: (() -> Unit) -> Unit, modifier: Modifier = Modifier) {
-    var menu by remember { mutableStateOf(false) }
-    val actions = remember(item.entry) { copyActions(item.entry, copy, authenticate) }
-    val scheme = MaterialTheme.colorScheme
-    Box(modifier) {
-        Surface(Modifier.width(156.dp).clip(NuvoriShapes.Card)
-            .tappable(onLongClick = if (actions.isNotEmpty()) {{ menu = true }} else null,
-                onLongClickLabel = "Copy options", onClick = open)
-            .semantics { contentDescription = "Open ${item.entry.type.legacyLabel()}: ${item.entry.title}" },
-            shape = NuvoriShapes.Card, color = scheme.raised,
-            border = androidx.compose.foundation.BorderStroke(1.dp, scheme.hairline)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    EntryLeading(item.entry, size = 32.dp)
-                    Spacer(Modifier.weight(1f))
-                    if (item.entry.favorite) FavoriteMark()
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.entry.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(entrySubtitle(item, includeType = false, includeFolder = false).ifBlank { item.entry.type.itemLabel },
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.open)) }, onClick = { menu = false; open() },
-                leadingIcon = { Icon(NuvoriIcons.ChevronRight, null, Modifier.size(18.dp)) })
-            actions.forEach { (label, action) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() },
-                    leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
-            }
-        }
-    }
-}
-
-/** Up to four live codes with countdown rings. One clock drives them all. Tap copies; long-press opens. */
-@Composable
-private fun LiveCodes(codes: List<VaultEntry>, copy: (String, String) -> Unit, open: (String) -> Unit) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) { nowMs = System.currentTimeMillis(); delay(250) }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 560.dp) 4 else 2
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            codes.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { entry -> androidx.compose.runtime.key(entry.id) { LiveCodeTile(entry, nowMs, copy, { open(entry.id) }, Modifier.weight(1f)) } }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveCodeTile(entry: VaultEntry, nowMs: Long, copy: (String, String) -> Unit, open: () -> Unit, modifier: Modifier) {
-    val period = entry.totpPeriod.coerceAtLeast(1)
-    val periodMs = period * 1000L
-    val step = nowMs / periodMs
-    val code = remember(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period, step) {
-        runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period, nowMs / 1000) }.getOrNull()
-    }
-    val remainingMs = periodMs - nowMs % periodMs
-    val seconds = (remainingMs + 999) / 1000
-    val accent = when {
-        seconds <= 2 -> statusColors(StatusKind.ERROR).accent
-        seconds <= 5 -> statusColors(StatusKind.WARNING).accent
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val scheme = MaterialTheme.colorScheme
-    Surface(modifier.clip(NuvoriShapes.Card)
-        .tappable(onClickLabel = "Copy code", onLongClickLabel = "Open", onLongClick = open, onClick = {
-            runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period) }
-                .onSuccess { copy("Authenticator code", it) }
-        })
-        .semantics { contentDescription = "Copy code for ${entry.title}" },
-        shape = NuvoriShapes.Card, color = scheme.raised, border = androidx.compose.foundation.BorderStroke(1.dp, scheme.hairline)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.title.ifBlank { "Code" }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                CountdownRing(remainingMs.toFloat() / periodMs, seconds, accent, size = 24.dp)
-            }
-            Text(code?.let(::formatTotp) ?: "––– –––", fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace, letterSpacing = 1.sp, maxLines = 1,
-                color = if (seconds <= 5) accent else scheme.onSurface)
         }
     }
 }

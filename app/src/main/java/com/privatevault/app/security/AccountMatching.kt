@@ -133,3 +133,11 @@ internal data class PickerBrowsing(val suggestions: Boolean, val claimedSite: Bo
 internal fun pickerBrowsing(unverified: Boolean, embeddedWebView: Boolean): PickerBrowsing =
     if (unverified) PickerBrowsing(suggestions = false, claimedSite = false, everyLogin = false)
     else PickerBrowsing(suggestions = true, claimedSite = !embeddedWebView, everyLogin = true)
+
+/**
+ * Two usernames name the same account: equal, or one e-mail address typed in another case ("Alice@Example.com" and
+ * "alice@example.com"). Other names keep their case, because some sites tell "Bob" from "bob". Nuvori for Windows
+ * (`browser::same_account`) uses the same rule, so a login is "already saved" or "update" on every device alike.
+ */
+internal fun sameAccount(left: String, right: String): Boolean =
+    left == right || ('@' in left && '@' in right && left.lowercase(Locale.ROOT) == right.lowercase(Locale.ROOT))

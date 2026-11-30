@@ -25,7 +25,8 @@ import com.privatevault.app.signInMarkBitmap
 internal const val SIGN_IN_REMINDER_DATASET_ID = "nuvori-sign-in-reminder"
 
 /**
- * "Last time: GitHub · octocat": a reminder of the "Continue with" button and account the user chose on this site,
+ * The provider's mark with a sign-in badge, and the account ("octocat"): a reminder of the "Continue with" button and
+ * account the user chose on this site,
  * remembered by Nuvori for Windows (sync protocol `sign-in-methods-v1`). It never fills a password. Picking it fills
  * the remembered account into the username or email field only when that field was focused and empty; otherwise it
  * opens a short note and fills nothing.
@@ -65,7 +66,9 @@ internal object SignInReminders {
         return text.takeIf { usernameField && focusedEmpty && it.isNotEmpty() && it.none(Char::isWhitespace) }
     }
 
-    fun title(method: SignInMethod): String = "Last time: ${SignInMethodsLogic.label(method)}"
+    /** The reminder's only words: the account, or the provider's name when the account is not known. The mark and its
+     * badge say the rest ("you signed in with this provider"); [note] says it all for screen readers. */
+    fun title(method: SignInMethod): String = method.account.ifEmpty { SignInMarks.name(method.provider) }
 
     /** Spoken and shown in the note: what to tap, in plain words. */
     fun note(method: SignInMethod): String {
@@ -84,13 +87,11 @@ internal object SignInReminders {
         val fieldIds = listOfNotNull(request.username, request.password)
         if (fieldIds.isEmpty()) return null
         val account = fillableAccount(method, request)
-        val subtitle = if (account != null) "Sign-in reminder · fills the account only" else "Sign-in reminder · fills nothing"
         val description = note(method) + if (account != null) " Fills $account into the account field." else " Fills nothing."
-        val mark = signInMarkBitmap(method.provider, (context.resources.displayMetrics.density * 32).toInt().coerceAtLeast(32))
+        val mark = signInMarkBitmap(method.provider, (context.resources.displayMetrics.density * 32).toInt().coerceAtLeast(32), badge = true)
         val menu = RemoteViews(context.packageName, R.layout.autofill_sign_in_reminder).apply {
             setImageViewBitmap(R.id.autofill_reminder_mark, mark)
             setTextViewText(R.id.autofill_reminder_title, title(method))
-            setTextViewText(R.id.autofill_reminder_subtitle, subtitle)
             setContentDescription(R.id.autofill_reminder_root, description)
         }
         val inline = if (Build.VERSION.SDK_INT < 30 || inlineRequest == null) null else runCatching {
@@ -100,8 +101,7 @@ internal object SignInReminders {
                     .contains(androidx.autofill.inline.UiVersions.INLINE_UI_VERSION_1)) return@runCatching null
             val content: androidx.autofill.inline.UiVersions.Content = androidx.autofill.inline.v1.InlineSuggestionUi
                 .newContentBuilder(attribution)
-                .setTitle("Last time: ${SignInMarks.name(method.provider)}")
-                .setSubtitle(method.account.ifEmpty { "Sign-in reminder" })
+                .setTitle(title(method))
                 .setStartIcon(android.graphics.drawable.Icon.createWithBitmap(mark))
                 .setContentDescription(description).build()
             InlinePresentation(content.slice, spec, false)

@@ -89,9 +89,12 @@ internal fun Bundle.previousUsernameFor(packageName: String, identity: String, o
 internal fun LoginFillRequest.saveInfo(): SaveInfo? {
     val savedPassword = newPasswords.firstOrNull() ?: password ?: return null
     if (otp != null) return null
-    // A native form without a username field still saves its password; the review screen asks which account it belongs to.
+    // A form without a username field still saves its password; the review screen asks which account it belongs to, or
+    // offers to update a login of this site or app. In a browser that is a password page whose account step Nuvori did
+    // not see (the site remembered the account, say), as the Windows extension saves it. Android shows the save prompt
+    // only when the password differs from the one Nuvori filled.
     // A lone numeric PIN (app lock, card PIN) is not offered: it is rarely a login and would prompt on every entry.
-    if (origin == null && username == null && previousUsername == null && newPasswords.isEmpty())
+    if (username == null && previousUsername == null && newPasswords.isEmpty())
         return if (pinPassword) null else SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, arrayOf(savedPassword))
             .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
     val canSave = if (origin != null) username != null || newPasswords.isNotEmpty()

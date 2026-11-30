@@ -55,8 +55,13 @@ class SignInMethodsLogicTest {
     @Test fun theReminderShowsTheLatestMethodAndFillsOnlyAnEmptyFocusedAccountField() {
         val reminder = SignInReminders.pick(items + method("example.com", "x", "@jack", 99, pending = true), setOf("example.com"))
         assertEquals("the most recent one; a delete waiting here is never shown", "google", reminder?.provider)
-        assertEquals("Last time: Google · me@example.com", SignInReminders.title(requireNotNull(reminder)))
-        assertEquals("Last time: Apple", SignInReminders.title(items[2]))
+        // Only the account shows: the mark and its badge name the provider and say "you signed in with it".
+        assertEquals("me@example.com", SignInReminders.title(requireNotNull(reminder)))
+        assertEquals("the provider's name when the account is not known", "Apple", SignInReminders.title(items[2]))
+        assertEquals("Signed in with Google as me@example.com", SignInMethodsLogic.spoken(reminder))
+        assertEquals("Signed in with Apple", SignInMethodsLogic.spoken(items[2]))
+        assertEquals("the note still says it all", "Last time you used “Continue with Google” as me@example.com on example.com.",
+            SignInReminders.note(reminder))
         assertNull(SignInReminders.pick(items, emptySet()))
         assertEquals("me@example.com", SignInReminders.fillableAccount(" me@example.com ", usernameField = true, focusedEmpty = true))
         assertNull("not in the field", SignInReminders.fillableAccount("octocat", usernameField = true, focusedEmpty = false))
@@ -67,8 +72,13 @@ class SignInMethodsLogicTest {
 
     @Test fun everyProviderHasTheWindowsMarkOrLetterTile() {
         assertEquals(SignInMethodSyncRules.PROVIDERS, SignInMarks.ALL.keys.toList())
-        val letters = SignInMarks.ALL.filterValues { it.path == null }.mapValues { it.value.letter }
-        assertEquals(mapOf("microsoft" to "M", "linkedin" to "in", "amazon" to "a", "slack" to "S"), letters)
+        val letters = SignInMarks.ALL.filterValues { it.path == null && it.squares == null }.mapValues { it.value.letter }
+        assertEquals(mapOf("linkedin" to "in", "amazon" to "a", "slack" to "S"), letters)
+        // Microsoft: its four squares (red, green, blue, yellow) on a white tile.
+        val microsoft = SignInMarks.of("microsoft")
+        assertEquals(listOf(0xF25022, 0x7FBA00, 0x00A4EF, 0xFFB900), microsoft.squares)
+        assertEquals(0xFFFFFF, microsoft.rgb)
+        assertNull(microsoft.path)
         SignInMarks.ALL.values.filter { it.path != null }.forEach { assertTrue(it.title, it.path!!.startsWith("M")) }
         assertEquals("GitHub", SignInMarks.name("github"))
         assertEquals("gitlab", SignInMarks.name("gitlab"))

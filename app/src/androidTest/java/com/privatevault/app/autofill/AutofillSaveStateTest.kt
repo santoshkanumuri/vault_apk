@@ -25,4 +25,19 @@ class AutofillSaveStateTest {
         assertNotNull(second.saveInfo())
         assertEquals(username, second.saveClientState()?.previousUsernameFor("com.android.chrome", identity, first.origin))
     }
+
+    /**
+     * A browser password page whose account step Nuvori never saw (the site remembered the account) still offers to
+     * save: the review asks for the account or updates a login of the site. A lone numeric PIN never does.
+     */
+    @Test fun aBrowserPasswordPageWithoutAnAccountStepStillOffersToSave() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val password = View(context).autofillId
+        val identity = "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83"
+        val page = LoginFillRequest("com.android.chrome", identity, null, password, null, 999999, "https://accounts.example.com")
+        assertNotNull(page.saveInfo())
+        assertNull("not a username-step save", page.delayedUsernameSave())
+        assertNull(page.copy(pinPassword = true).saveInfo())
+        assertNull("a code step never saves", page.copy(otp = View(context).autofillId).saveInfo())
+    }
 }

@@ -679,6 +679,7 @@
     <string name="sync">Sync</string>
     <string name="devices_sync">Devices &amp; sync</string>
     <string name="pair_a_phone_or_a_windows_pc">Pair a phone or a Windows PC</string>
+    <string name="watch">Watch</string>
     <string name="watch_codes">Watch codes</string>
     <string name="show_authenticator_codes_on_wear_os">Show authenticator codes on Wear OS</string>
     <string name="backup_and_data">Backup and data</string>

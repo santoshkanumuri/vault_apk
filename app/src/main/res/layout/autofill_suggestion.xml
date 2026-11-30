@@ -20,4 +20,8 @@
             android:text="Unlock to fill" android:textColor="@color/autofill_suggestion_subtitle"
             android:textSize="13sp" />
     </LinearLayout>
+    <!-- The "Most used" flame (LoginSuggestions.kt); hidden on other suggestions. -->
+    <ImageView android:id="@+id/autofill_suggestion_mark"
+        android:layout_width="18dp" android:layout_height="18dp" android:layout_marginStart="8dp"
+        android:src="@drawable/ic_most_used" android:visibility="gone" android:importantForAccessibility="no" />
 </LinearLayout>

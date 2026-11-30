@@ -1,2 +1,2 @@
+1c01f5fb2df9d51a7ee8895ecdbe16aba186a453c1c097a9b97347d8db3eb4e5  nuvori-v2.3.6-phone.apk
 5dc44ee1b5dfcdb4ab5fc78b7230c6bdda093f5aaf7272da9c045ab8cdfd75a7  nuvori-v2.1.3-watch.apk
-a41dfab4a9483a87bfea22598427ba460e04ad11e0012288cbe8d4a50bdda72c  nuvori-v2.3.4-phone.apk

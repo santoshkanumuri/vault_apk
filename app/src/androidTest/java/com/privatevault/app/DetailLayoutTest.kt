@@ -55,7 +55,7 @@ class DetailLayoutTest {
                 }
             }
         }
-        // Home scrolls: Quick access and Codes sit above "Your vault", so in this short box the grid starts near
+        // Home scrolls: the status line sits above "Your vault", so in this short box the grid starts near
         // the bottom edge. Scroll to each tile, as a person would, before checking its size.
         val cards = scrolledTo("Cards, 1").assertIsDisplayed()
         val bounds = cards.fetchSemanticsNode().boundsInRoot

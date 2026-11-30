@@ -10,6 +10,16 @@ class AccountMatchingTest {
         VaultEntry(id = id, type = EntryType.PASSWORD, title = title, primaryValue = "user@example.com",
             secondaryValue = password, tertiaryValue = site, favorite = favorite)
 
+    @Test fun anEmailInAnotherCaseIsTheSameAccountOtherNamesKeepTheirCase() {
+        // The same rule as Nuvori for Windows (browser::same_account): a save review says "already saved" or "update".
+        assertTrue(sameAccount("alice@example.com", "Alice@Example.COM"))
+        assertTrue(sameAccount("bob", "bob"))
+        assertFalse("some sites tell Bob from bob", sameAccount("Bob", "bob"))
+        assertFalse(sameAccount("alice@example.com", "alice@example.org"))
+        assertFalse(sameAccount("", "a@b.co"))
+        assertTrue(sameAccount("", ""))
+    }
+
     @Test fun siteKeywordUsesRegistrableName() {
         assertEquals("github", siteKeyword("https://accounts.github.com"))
         assertEquals("github", siteKeyword("https://github.com"))

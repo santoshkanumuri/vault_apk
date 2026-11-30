@@ -87,4 +87,8 @@ internal object SignInMethodsLogic {
     /** "GitHub · octocat", or the provider alone when the account is not known. */
     fun label(method: SignInMethod): String =
         SignInMarks.name(method.provider) + if (method.account.isEmpty()) "" else " · ${method.account}"
+
+    /** What a sign-in row says aloud, where the mark shows the provider: "Signed in with GitHub as octocat". */
+    fun spoken(method: SignInMethod): String =
+        "Signed in with ${SignInMarks.name(method.provider)}" + if (method.account.isEmpty()) "" else " as ${method.account}"
 }

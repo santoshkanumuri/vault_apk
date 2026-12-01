@@ -1,5 +1,6 @@
 package com.privatevault.app
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +31,8 @@ import com.privatevault.app.nfc.NfcCardReader
 import com.privatevault.app.notes.rememberSensitiveClipboard
 import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.BiometricActionGate
+import com.privatevault.app.security.CvvCheck
+import com.privatevault.app.security.cvvCheck
 
 class MainActivity : FragmentActivity() {
     companion object {
@@ -180,33 +183,60 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
+    /**
+     * Shows or copies a CVV after a fresh check (card review CARD-1): a Class 3 fingerprint or face when one is
+     * enrolled, otherwise the screen lock on Android 11+. A key that a new fingerprint invalidated is replaced, and the
+     * new key still needs the check. Without any way to check, the CVV stays hidden.
+     */
     private fun showBiometricAction(onSuccess: () -> Unit) {
-        val cipher = runCatching { BiometricActionGate().encryptionCipher() }.getOrNull() ?: run {
-            viewModel.notify("Fingerprint or face unlock isn't available on this device.", StatusKind.WARNING)
+        val gate = BiometricActionGate()
+        val strongEnrolled = biometricAvailable()
+        val strongCipher = if (strongEnrolled) runCatching { gate.encryptionCipher() }.getOrNull() else null
+        val screenLockSet = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        val check = cvvCheck(strongEnrolled, strongCipher != null, screenLockSet, Build.VERSION.SDK_INT)
+        val cipher = when (check) {
+            CvvCheck.STRONG_BIOMETRIC -> strongCipher
+            CvvCheck.SCREEN_LOCK -> runCatching { gate.screenLockCipher() }.getOrNull()
+            else -> null
+        }
+        if (cipher == null) {
+            viewModel.notify(getString(when (check) {
+                CvvCheck.SET_UP_SCREEN_LOCK -> R.string.cvv_check_set_up_screen_lock
+                CvvCheck.SET_UP_FINGERPRINT -> R.string.cvv_check_set_up_fingerprint
+                else -> R.string.cvv_check_try_again
+            }), StatusKind.WARNING)
             return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    // Security review L-08: the action key needs a fresh strong biometric for each use, so only a real
-                    // authentication lets this cipher encrypt. A faked callback (hooked process) can't pass.
+                    // Security review L-08: the action key needs a fresh check for each use (strong biometric, or the
+                    // screen lock without one), so only a real check lets this cipher encrypt. A faked callback can't pass.
                     val proven = runCatching { result.cryptoObject?.cipher?.doFinal(ByteArray(16))?.isNotEmpty() == true }.getOrDefault(false)
                     if (proven) onSuccess()
-                    else viewModel.notify("Fingerprint check did not complete.", StatusKind.WARNING)
+                    else viewModel.notify(if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_incomplete)
+                        else "Fingerprint check did not complete.", StatusKind.WARNING)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     if (!biometricDismissed(errorCode))
-                        viewModel.notify(errString.toString().ifBlank { "Fingerprint or face check didn't finish." }, StatusKind.WARNING)
+                        viewModel.notify(errString.toString().ifBlank {
+                            if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_unfinished)
+                            else "Fingerprint or face check didn't finish."
+                        }, StatusKind.WARNING)
                 }
             })
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Reveal CVV")
-            .setSubtitle("Confirm it's you")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButtonText("Cancel")
-            .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Reveal CVV")
+        if (check == CvvCheck.SCREEN_LOCK) {
+            // Android shows its own Cancel on the screen lock prompt and refuses a second one.
+            info.setSubtitle(getString(R.string.cvv_check_screen_lock_subtitle))
+                .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        } else {
+            info.setSubtitle("Confirm it's you")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButtonText("Cancel")
+        }
+        prompt.authenticate(info.build(), BiometricPrompt.CryptoObject(cipher))
     }
 
     private fun copySecret(label: String, value: String) {

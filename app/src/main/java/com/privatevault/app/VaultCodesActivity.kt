@@ -350,6 +350,8 @@ class VaultCodesActivity : FragmentActivity() {
                         }
                     } finally { database.close() }
                 }
+                // SYNC-1: a due Google Drive backup starts from this unlock too and finishes after the picker closes.
+                com.privatevault.app.backup.DriveBackupRunner.requestAfterUnlock(applicationContext, requireNotNull(key).copyOf())
                 if (password != null && masterInterval > 0 && biometricAvailable()) {
                     try {
                         val cipher = confirm(gate.dailyEncryptionCipher(masterInterval), "Enable fingerprint unlock")

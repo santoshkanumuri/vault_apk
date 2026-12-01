@@ -1,6 +1,9 @@
 package com.privatevault.app.backup
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.privatevault.app.data.VaultDatabase
+import com.privatevault.app.security.EncryptedPhotoStore
 import com.privatevault.app.security.vaultKdf
 import com.privatevault.app.sync.CloudError
 import com.privatevault.app.sync.CloudException
@@ -13,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +30,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -111,43 +117,71 @@ internal object DriveBackupPlan {
         passwordChangedAt > 0 && available(files).any { it.backupId == backupId && it.fileId != keep && it.createdAt < passwordChangedAt }
 }
 
+/** A file just uploaded, with Drive's MD5 of what it stored (hex), or null when Drive sent none. */
+internal data class UploadedBackup(val file: CloudFile, val md5: String?)
+
 /** The Drive operations a backup needs. [GoogleBackupDrive] implements it; tests use one in memory. */
 internal interface BackupDrive {
     fun list(): List<CloudFile>
-    fun upload(name: String, size: Long, content: InputStream): CloudFile
+    fun upload(name: String, size: Long, content: InputStream): UploadedBackup
     fun download(id: String, maxBytes: Long, read: (InputStream) -> Unit)
     fun delete(id: String)
 }
 
 internal class GoogleBackupDrive(private val drive: GoogleDrive) : BackupDrive {
     override fun list() = drive.list(null)
-    override fun upload(name: String, size: Long, content: InputStream) = drive.upload(name, size, content)
+    override fun upload(name: String, size: Long, content: InputStream) =
+        drive.uploadChecked(name, size, content).let { (file, md5) -> UploadedBackup(file, md5) }
     override fun download(id: String, maxBytes: Long, read: (InputStream) -> Unit) = drive.download(id, maxBytes, read)
     override fun delete(id: String) = drive.delete(id)
+}
+
+/**
+ * SYNC-3a: the upload is checked against Drive's own MD5 of the stored file, so a backup that
+ * arrived changed never counts as good. MD5 is what Drive reports; it guards against damage, not
+ * tampering (the file itself is authenticated encryption). Pure, so the unit tests cover it.
+ */
+internal object DriveBackupChecksum {
+    fun hex(digest: ByteArray): String = digest.joinToString("") { "%02x".format(it) }
+
+    /** True when Drive's [reported] MD5 (hex, any case) is [expected]. A missing or malformed value never matches. */
+    fun matches(expected: String, reported: String?): Boolean =
+        reported != null && reported.length == 32 && expected.length == 32 && reported.equals(expected, ignoreCase = true)
+
+    /** True when Drive stored exactly the file that was sent: same name, same size, same MD5. */
+    fun verified(uploaded: UploadedBackup, name: String, size: Long, expectedMd5: String): Boolean =
+        uploaded.file.name == name && uploaded.file.size == size && matches(expectedMd5, uploaded.md5)
 }
 
 /** One backup: write, upload, check, then remove this phone's older copies. */
 internal object DriveBackupPass {
     /**
-     * Writes the backup into [temporary] with [write], uploads it as a new file, and then deletes
-     * this phone's backups beyond the newest [DriveBackupPlan.KEEP], and those made before
-     * [passwordChangedAt] (L-16). Older copies stay when any step fails, so a failed backup never
-     * removes a good one. [temporary] is always deleted.
+     * Writes the backup into [temporary] with [write], uploads it as a new file, checks that Drive
+     * stored the same bytes ([DriveBackupChecksum]), and only then deletes this phone's backups
+     * beyond the newest [DriveBackupPlan.KEEP], and those made before [passwordChangedAt] (L-16).
+     * Older copies stay when any step fails, so a failed backup never removes a good one; an upload
+     * that does not match is deleted again. [temporary] is always deleted.
      */
     suspend fun run(drive: BackupDrive, backupId: String, now: Long, temporary: File, passwordChangedAt: Long = 0L,
         write: suspend (OutputStream) -> Unit): DriveBackupFile {
         try {
-            FileOutputStream(temporary).use { write(it) }
+            val digest = MessageDigest.getInstance("MD5")
+            FileOutputStream(temporary).use { file -> DigestOutputStream(file, digest).use { write(it) } }
+            val expectedMd5 = DriveBackupChecksum.hex(digest.digest())
             val size = temporary.length()
             check(size > 0) { "The backup is empty" }
             val name = DriveBackupNames.name(backupId, now)
             val uploaded = FileInputStream(temporary).use { drive.upload(name, size, it) }
-            if (uploaded.size != size || uploaded.name != name) throw CloudException(CloudError.OTHER, "upload incomplete")
+            if (!DriveBackupChecksum.verified(uploaded, name, size, expectedMd5)) {
+                // Best effort: an unverified copy must not take the place of a good one.
+                runCatching { drive.delete(uploaded.file.id) }
+                throw CloudException(CloudError.OTHER, "upload not verified")
+            }
             // Best effort: a copy left behind is removed after the next backup.
             runCatching {
-                DriveBackupPlan.obsolete(drive.list(), backupId, passwordChangedAt, uploaded.id).forEach { drive.delete(it.fileId) }
+                DriveBackupPlan.obsolete(drive.list(), backupId, passwordChangedAt, uploaded.file.id).forEach { drive.delete(it.fileId) }
             }
-            return DriveBackupFile(uploaded.id, backupId, now, size)
+            return DriveBackupFile(uploaded.file.id, backupId, now, size)
         } finally {
             temporary.delete()
         }
@@ -208,7 +242,10 @@ internal class DriveBackupKeyFile(private val file: File) {
     }
 }
 
-/** What the Google Drive backup card shows. [lastError] is a fixed sentence without account or file data. */
+/**
+ * What the Google Drive backup card shows. [lastError] is a fixed sentence without account or file data.
+ * [failedInARow] and [enabledAt] feed the stale-backup warning ([BackupHealthRules]).
+ */
 data class DriveBackupStatus(
     val enabled: Boolean = false,
     val interval: Long = DriveBackupPlan.DEFAULT_INTERVAL,
@@ -217,6 +254,8 @@ data class DriveBackupStatus(
     val running: Boolean = false,
     val needsSignIn: Boolean = false,
     val lastError: String? = null,
+    val failedInARow: Int = 0,
+    val enabledAt: Long = 0L,
 )
 
 /**
@@ -224,7 +263,8 @@ data class DriveBackupStatus(
  * secret and live in shared preferences; the backup key lives in [DriveBackupKeyFile].
  */
 internal object DriveBackupRunner {
-    private const val PREFERENCES = "drive_backup"
+    /** Also holds the backup health keys ([BackupHealthKeys]). */
+    internal const val PREFERENCES = "drive_backup"
     private const val KEY_FILE = "drive-backup-key.bin"
     /** When the master password last changed while this phone may still have backups with the old one (L-16). */
     private const val PASSWORD_CHANGED_AT = "password_changed_at"
@@ -233,6 +273,8 @@ internal object DriveBackupRunner {
     private const val OLD_PASSWORD_HELD_UNTIL = "old_password_held_until"
     /** A backup may be large (photos); a download above this is refused. */
     private const val MAX_DOWNLOAD = 4L * 1024 * 1024 * 1024
+    /** After an unlock, the picker or app finishes its own work first. */
+    private const val AFTER_UNLOCK_DELAY_MS = 5_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -247,6 +289,9 @@ internal object DriveBackupRunner {
     /** Reads the saved settings into [status]. */
     fun load(context: Context) {
         val saved = preferences(context)
+        // Backups turned on by an earlier version have no start time; the stale warning counts from now.
+        if (saved.getBoolean("enabled", false) && !saved.contains(BackupHealthKeys.ENABLED_AT))
+            saved.edit().putLong(BackupHealthKeys.ENABLED_AT, System.currentTimeMillis()).apply()
         mutableStatus.update { current ->
             current.copy(
                 enabled = saved.getBoolean("enabled", false) && keyFile(context).exists(),
@@ -256,6 +301,8 @@ internal object DriveBackupRunner {
                 lastBackupAt = saved.getLong("last_backup_at", 0L),
                 needsSignIn = saved.getBoolean("needs_sign_in", false),
                 lastError = saved.getString("last_error", null),
+                failedInARow = saved.getInt(BackupHealthKeys.FAILED_IN_A_ROW, 0),
+                enabledAt = saved.getLong(BackupHealthKeys.ENABLED_AT, 0L),
             )
         }
     }
@@ -284,9 +331,12 @@ internal object DriveBackupRunner {
             val saved = preferences(context)
             val backupId = saved.getString("backup_id", null) ?: DriveBackupNames.newBackupId()
             saved.edit().putBoolean("enabled", true).putLong("interval_ms", interval).putString("backup_id", backupId)
-                .putLong("last_attempt_at", 0L).remove("last_error").commit()
+                .putLong("last_attempt_at", 0L).remove("last_error")
+                .putLong(BackupHealthKeys.ENABLED_AT, System.currentTimeMillis()).putInt(BackupHealthKeys.FAILED_IN_A_ROW, 0).commit()
         }
         load(context)
+        // So the stale-backup notification can reach this person (Android 13 and later).
+        BackupNoticePermission.request()
     }
 
     /**
@@ -334,8 +384,9 @@ internal object DriveBackupRunner {
         mutex.withLock {
             keyFile(context).delete()
             preferences(context).edit().putBoolean("enabled", false).remove("last_error")
-                .putBoolean("needs_sign_in", false).commit()
+                .putBoolean("needs_sign_in", false).putInt(BackupHealthKeys.FAILED_IN_A_ROW, 0).commit()
         }
+        runCatching { BackupHealthNotice.cancel(context) }
         load(context)
     }
 
@@ -359,6 +410,48 @@ internal object DriveBackupRunner {
         }
     }
 
+    /**
+     * SYNC-1: after any unlock (the main app, autofill, Quick copy, passkeys), makes a backup when
+     * one is due. It opens its own connection to the vault, so it finishes even after the screen
+     * that unlocked closes or the vault locks, as [request] does. Nothing runs when backups are off,
+     * not due, or the phone has no network. Takes ownership of [vaultKey] and clears it.
+     */
+    fun requestAfterUnlock(context: Context, vaultKey: ByteArray) {
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                if (!dueNow(app)) return@launch
+                delay(AFTER_UNLOCK_DELAY_MS)
+                mutex.withLock {
+                    if (!dueNow(app) || !hasNetwork(app)) return@withLock
+                    val database = VaultDatabase.open(app, vaultKey)
+                    try { backUp(app, VaultBackupManager(app, database.dao(), EncryptedPhotoStore(app)), vaultKey, force = false) }
+                    finally { database.close() }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Nothing was attempted; the next unlock tries again. */ }
+            finally { vaultKey.fill(0) }
+        }
+    }
+
+    /** The schedule's own rule ([DriveBackupPlan.due]), read from the saved settings. */
+    private fun dueNow(app: Context): Boolean {
+        val saved = preferences(app)
+        return saved.getBoolean("enabled", false) && DriveBackupPlan.due(System.currentTimeMillis(),
+            saved.getLong("last_backup_at", 0L), saved.getLong("last_attempt_at", 0L),
+            saved.getLong("interval_ms", DriveBackupPlan.DEFAULT_INTERVAL))
+    }
+
+    /** False only when Android reports no network with internet; when it can't tell, the backup tries. */
+    private fun hasNetwork(app: Context): Boolean {
+        val connectivity = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        return runCatching {
+            val network = connectivity.activeNetwork
+            network != null && connectivity.getNetworkCapabilities(network)
+                ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }.getOrDefault(true)
+    }
+
     private suspend fun backUp(app: Context, manager: VaultBackupManager, vaultKey: ByteArray, force: Boolean) {
         val saved = preferences(app)
         if (!saved.getBoolean("enabled", false)) return
@@ -370,6 +463,7 @@ internal object DriveBackupRunner {
         mutableStatus.update { it.copy(running = true) }
         var error: String? = null
         var needsSignIn = false
+        var offline = false
         var finishedAt = 0L
         try {
             val key = keyFile(app).load(vaultKey)
@@ -393,19 +487,39 @@ internal object DriveBackupRunner {
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: CloudException) {
             needsSignIn = failure.error == CloudError.AUTH
+            offline = failure.error == CloudError.OFFLINE
             error = message(failure.error)
         } catch (_: Exception) {
             error = message(CloudError.OTHER)
         } finally {
+            val attempt = when {
+                finishedAt > 0 -> BackupAttempt.SUCCEEDED
+                error != null && !offline -> BackupAttempt.FAILED
+                else -> BackupAttempt.NOT_COUNTED
+            }
+            val failedInARow = BackupHealthRules.failuresAfter(saved.getInt(BackupHealthKeys.FAILED_IN_A_ROW, 0), attempt)
             saved.edit().apply {
                 if (finishedAt > 0) putLong("last_backup_at", finishedAt)
                 if (error != null) putString("last_error", error) else remove("last_error")
                 putBoolean("needs_sign_in", needsSignIn)
+                putInt(BackupHealthKeys.FAILED_IN_A_ROW, failedInARow)
             }.apply()
             mutableStatus.update {
                 it.copy(running = false, lastBackupAt = if (finishedAt > 0) finishedAt else it.lastBackupAt,
-                    needsSignIn = needsSignIn, lastError = error)
+                    needsSignIn = needsSignIn, lastError = error, failedInARow = failedInARow)
             }
+            checkHealth(app, saved)
+        }
+    }
+
+    /** After each attempt: posts the stale-backup notification when it is due, or clears it ([BackupHealthNotice]). */
+    private fun checkHealth(app: Context, saved: SharedPreferences) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val warning = BackupHealthRules.warning(saved.getBoolean("enabled", false), now, saved.getLong("last_backup_at", 0L),
+                saved.getLong(BackupHealthKeys.ENABLED_AT, 0L), saved.getLong("interval_ms", DriveBackupPlan.DEFAULT_INTERVAL),
+                saved.getInt(BackupHealthKeys.FAILED_IN_A_ROW, 0))
+            BackupHealthNotice.update(app, saved, warning, now)
         }
     }
 

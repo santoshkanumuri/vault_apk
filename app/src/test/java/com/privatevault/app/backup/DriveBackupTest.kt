@@ -268,23 +268,59 @@ class DriveBackupTest {
         assertFalse(temporary.exists())
     }
 
+    @Test fun aChangedUploadIsDeletedAndTheOldBackupsStay() = runBlocking {
+        // SYNC-3a: Drive's MD5 differs from the bytes written, so the new copy is not a backup.
+        val drive = MemoryDrive().apply { storeChanged = true }
+        listOf(100L, 200L).forEach { drive.put(DriveBackupNames.name(phone, it), byteArrayOf(1)) }
+        val temporary = folder.newFile("backup.tmp")
+        try {
+            DriveBackupPass.run(drive, phone, 300L, temporary, passwordChangedAt = 250L) { it.write("new".toByteArray()) }
+            fail("a changed upload counted as a backup")
+        } catch (failure: CloudException) { assertEquals(CloudError.OTHER, failure.error) }
+        assertEquals("only the two good backups are left, even those with the old password",
+            setOf(DriveBackupNames.name(phone, 100L), DriveBackupNames.name(phone, 200L)), drive.files.keys.map { it.name }.toSet())
+        assertFalse(temporary.exists())
+    }
+
+    @Test fun anUploadWithoutAChecksumIsNotTrusted() = runBlocking {
+        val drive = MemoryDrive().apply { reportChecksum = false }
+        drive.put(DriveBackupNames.name(phone, 100L), byteArrayOf(1))
+        runCatching { DriveBackupPass.run(drive, phone, 300L, folder.newFile("backup.tmp")) { it.write("new".toByteArray()) } }
+            .onSuccess { fail("an unchecked upload counted as a backup") }
+        assertEquals(listOf(DriveBackupNames.name(phone, 100L)), drive.files.keys.map { it.name })
+    }
+
+    @Test fun theChecksumIsOfTheBytesWritten() = runBlocking {
+        val drive = MemoryDrive()
+        val made = DriveBackupPass.run(drive, phone, 300L, folder.newFile("backup.tmp")) { it.write("abc".toByteArray()) }
+        assertEquals("900150983cd24fb0d6963f7d28e17f72", drive.md5(drive.files.entries.first { it.key.id == made.fileId }.value))
+    }
+
     private fun file(backupId: String, createdAt: Long) =
         CloudFile(UUID.randomUUID().toString(), DriveBackupNames.name(backupId, createdAt), 1, Instant.ofEpochMilli(createdAt).toString())
 
     private class MemoryDrive : BackupDrive {
         val files = LinkedHashMap<CloudFile, ByteArray>()
         var failUpload = false
+        /** Drive keeps different bytes than were sent (its MD5 then differs). */
+        var storeChanged = false
+        /** Drive's answer has no md5Checksum. */
+        var reportChecksum = true
 
         fun put(name: String, bytes: ByteArray) {
             files[CloudFile(UUID.randomUUID().toString(), name, bytes.size.toLong(), "2026-11-14T10:00:00Z")] = bytes
         }
 
+        fun md5(bytes: ByteArray) = DriveBackupChecksum.hex(java.security.MessageDigest.getInstance("MD5").digest(bytes))
+
         override fun list() = files.keys.toList()
-        override fun upload(name: String, size: Long, content: InputStream): CloudFile {
+        override fun upload(name: String, size: Long, content: InputStream): UploadedBackup {
             if (failUpload) throw CloudException(CloudError.OFFLINE)
             val bytes = content.readBytes()
             assertEquals(size, bytes.size.toLong())
-            return CloudFile(UUID.randomUUID().toString(), name, size, "2026-11-14T10:00:00Z").also { files[it] = bytes }
+            val stored = if (storeChanged) bytes.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() } else bytes
+            val file = CloudFile(UUID.randomUUID().toString(), name, size, "2026-11-14T10:00:00Z").also { files[it] = stored }
+            return UploadedBackup(file, if (reportChecksum) md5(stored) else null)
         }
         override fun download(id: String, maxBytes: Long, read: (InputStream) -> Unit) =
             read(ByteArrayInputStream(files.entries.first { it.key.id == id }.value))

@@ -45,8 +45,7 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsSection(stringResource(R.string.autofill_service)) {
             if (autofillEnabled) {
-                StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.nuvori_is_your_autofill_service),
-                    message = stringResource(R.string.linked_native_apps_and_exact_https_sites_2))
+                BrowserAutofillStatusSection()
             } else {
                 StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.nuvori_is_not_your_autofill_service),
                     message = stringResource(R.string.choose_nuvori_in_android_to_fill_saved_l))

@@ -588,8 +588,6 @@
     <string name="scan_or_import">Scan or import</string>
     <string name="add_to_your_vault">Add to your vault</string>
     <string name="autofill_service">Autofill service</string>
-    <string name="nuvori_is_your_autofill_service">Nuvori is your Autofill service</string>
-    <string name="linked_native_apps_and_exact_https_sites_2">Linked native apps and exact HTTPS sites in verified Chrome and Brave releases can offer logins. Supported browser forms can offer Save after you unlock and confirm.</string>
     <string name="nuvori_is_not_your_autofill_service">Nuvori is not your Autofill service</string>
     <string name="choose_nuvori_in_android_to_fill_saved_l">Choose Nuvori in Android to fill saved logins in supported apps and websites. This replaces your current Autofill provider.</string>
     <string name="choose_nuvori_autofill">Choose Nuvori autofill</string>

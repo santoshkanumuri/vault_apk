@@ -11,9 +11,11 @@ import android.service.quicksettings.TileService
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -25,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import com.privatevault.app.nfc.NfcCardReader
+import com.privatevault.app.notes.rememberSensitiveClipboard
 import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.BiometricActionGate
 
@@ -65,16 +68,20 @@ class MainActivity : FragmentActivity() {
             }
         }.also { registerReceiver(it, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
         setContent {
-            PrivateVaultApp(
-                viewModel = viewModel,
-                biometricAvailable = biometricAvailable(),
-                onBiometricUnlock = ::showBiometricPrompt,
-                onEnableDailyBiometric = ::enableDailyBiometric,
-                onBiometricAction = ::showBiometricAction,
-                onCopySecret = ::copySecret,
-                openSyncSettings = syncSettingsRequested,
-                onSyncSettingsOpened = { syncSettingsRequested = false }
-            )
+            // Copy or cut in any text field (a shown password or answer, a card number, the master password) goes
+            // through ClipboardGuard too, like the copy buttons.
+            CompositionLocalProvider(LocalClipboardManager provides rememberSensitiveClipboard("Text")) {
+                PrivateVaultApp(
+                    viewModel = viewModel,
+                    biometricAvailable = biometricAvailable(),
+                    onBiometricUnlock = ::showBiometricPrompt,
+                    onEnableDailyBiometric = ::enableDailyBiometric,
+                    onBiometricAction = ::showBiometricAction,
+                    onCopySecret = ::copySecret,
+                    openSyncSettings = syncSettingsRequested,
+                    onSyncSettingsOpened = { syncSettingsRequested = false }
+                )
+            }
         }
     }
 

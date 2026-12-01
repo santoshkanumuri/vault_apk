@@ -36,8 +36,8 @@ internal class ClipboardClearSchedule(private val clock: () -> Long, val timeout
         return firedFor >= due && clock() >= due
     }
 
-    /** The clipboard was cleared. */
-    fun cleared() { dueAt = null }
+    /** The clipboard was cleared. A timer that still fires afterwards finds nothing to do. */
+    fun cleared() { dueAt = null; knowsCopies = true }
 }
 
 /**

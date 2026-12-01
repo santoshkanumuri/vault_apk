@@ -14,8 +14,10 @@ import android.os.PersistableBundle
 import android.os.SystemClock
 
 /**
- * Every vault value Nuvori copies goes through here (security review SEC-2): passwords, codes, card fields, answers,
- * note text, Quick copy and the codes picker.
+ * Nuvori's copies go through here (security review SEC-2): the copy buttons for passwords, codes, card fields and
+ * answers, Quick copy and its notification, the codes picker, and text copied or cut in the main app's text fields
+ * and the note editor ([com.privatevault.app.notes.rememberSensitiveClipboard]). Not yet: the codes picker's own text
+ * fields and the watch app.
  *
  * A copy is marked sensitive, so Android 13+ hides it from the clipboard preview and keyboards keep it out of their
  * clipboard history. [CLIPBOARD_CLEAR_MS] after the last copy Nuvori clears the clipboard, whatever is on it: an app
@@ -23,7 +25,8 @@ import android.os.SystemClock
  * Something copied in another app within those 30 seconds is cleared too; that is the accepted cost.
  *
  * Two timers do the clear. A main-thread timer is on time while Nuvori runs. An inexact alarm survives Android
- * stopping Nuvori; it needs no exact-alarm permission and may come up to about 20 seconds late. Writing to the
+ * stopping Nuvori; it needs no exact-alarm permission, so Android may deliver it at the end of its window, about 52
+ * seconds after the copy (for example while Android 12+ keeps Nuvori frozen in the background). Writing to the
  * clipboard, unlike reading it, works from the background. The screen turning off and a vault lock (except the lock
  * that follows leaving Nuvori to paste, see [lockClearsClipboard]) clear at once.
  */

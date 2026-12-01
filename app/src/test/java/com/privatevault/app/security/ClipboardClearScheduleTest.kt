@@ -63,6 +63,13 @@ class ClipboardClearScheduleTest {
         assertTrue(fresh.timerFired(0L))
     }
 
+    @Test fun afterALockInANewProcessALateAlarmLeavesTheClipboardAlone() {
+        // Android stopped Nuvori; "Lock now" then cleared through the alarm that was still pending.
+        val fresh = ClipboardClearSchedule({ 40_000L })
+        fresh.cleared()
+        assertFalse(fresh.timerFired(31_000L))
+    }
+
     @Test fun lockNowAndScreenOffClear() {
         assertTrue(lockClearsClipboard(LockReason.MANUAL))
         assertTrue(lockClearsClipboard(LockReason.SCREEN_OFF))

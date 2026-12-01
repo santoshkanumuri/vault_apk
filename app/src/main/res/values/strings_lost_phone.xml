@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices & sync: a managing device that has been silent, seen from a device that doesn't manage the group. -->
+<resources>
+    <string name="lost_phone_mark_silent_manager">Mark %1$s as lost</string>
+    <string name="lost_phone_silent_manager_hint">Not seen for over a week. If you lost or reset it, mark it as lost so another of your devices can manage the group. You can undo this.</string>
+    <string name="lost_phone_marked_next">Marked as lost. Next, tap Make this the managing device below, or Scan QR to join the device that now manages your devices.</string>
+    <string name="lost_phone_cleanup_manager">%1$s hasn\'t synced in a long time, so Nuvori keeps older sync history. If you no longer have it, mark it as lost.</string>
+</resources>

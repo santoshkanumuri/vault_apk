@@ -363,7 +363,9 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
     counts: PeerSyncCounts = PeerSyncCounts(0, 0, 0, 0), advanced: Boolean = true,
     transferRole: String? = null, removeHint: String? = null,
     /** The device's state by its verified progress over Wi-Fi and Google Drive ([peerAckText]). */
-    ack: PeerAckText? = null) {
+    ack: PeerAckText? = null,
+    /** "Mark ‹phone› as lost" for a silent managing device ([com.privatevault.app.sync.SilentManagerRules]); [markedLost] once done. */
+    onMarkLost: (() -> Unit)? = null, markedLost: Boolean = false) {
     val needsCheck = counts.toSend > 0 || counts.toReceiveHere > 0 || counts.toApplyHere > 0 ||
         counts.receivedThere > 0
     val wifiFailed = status?.phase == DeviceSyncPhase.ATTENTION
@@ -463,6 +465,15 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
                 if (removeHint != null) Text(removeHint, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+
+            // Only the managing device removes devices; the others can mark a silent managing device as lost.
+            if (onMarkLost != null) {
+                SettingsSecondaryButton(stringResource(R.string.lost_phone_mark_silent_manager, device.displayName),
+                    onClick = onMarkLost, icon = NuvoriIcons.Shield)
+                Text(stringResource(R.string.lost_phone_silent_manager_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (markedLost) Text(stringResource(R.string.lost_phone_marked_next),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -736,9 +747,14 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // A device silent for months holds back the cleanup of old sync history: a suggestion only.
     viewModel.syncCleanupSuggestion()?.let { (deviceId, text) ->
         val removable = isManager && devices.any { it.deviceId == deviceId }
-        StatusBanner(kind = StatusKind.INFO, message = text,
+        // Only the managing device can remove; the others mark a long-silent managing device as lost instead.
+        val markable = !isManager && deviceId == managerDeviceId
+        if (!markable) StatusBanner(kind = StatusKind.INFO, message = text,
             actionLabel = if (removable) "Remove it" else null,
             onAction = if (removable) ({ removeDeviceId = deviceId }) else null)
+        else if (lostManager == null) StatusBanner(kind = StatusKind.INFO,
+            message = stringResource(R.string.lost_phone_cleanup_manager, managerName),
+            actionLabel = stringResource(R.string.lost_phone_mark_silent_manager, managerName), onAction = { markLost = true })
     }
     // A removal changed the sync keys, and this device's package has not arrived yet (epoch-keys-v1).
     if (viewModel.waitingForSyncKeys()) StatusBanner(kind = StatusKind.INFO,
@@ -792,7 +808,11 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                         "Cancel the managing-role transfer before removing a device." else null,
                     ack = syncFacts?.peers?.firstOrNull { it.deviceId == device.deviceId }?.let { peer ->
                         overview?.peers?.get(peer.deviceId)?.let { peerAckText(peer, it, statusNow, words) }
-                    })
+                    },
+                    // In place of a Remove this device can't do: Mark as lost, once the managing device is silent for 7 days.
+                    onMarkLost = if (com.privatevault.app.sync.SilentManagerRules.offerMarkLost(device.deviceId, localDevice?.deviceId,
+                        managerDeviceId, lostManager != null, lastContact, lastExchange, statusNow)) ({ markLost = true }) else null,
+                    markedLost = !isManager && lostManager?.deviceId == device.deviceId)
             }
             val removedDevices = memberships.filter { it.status != MemberStatus.ACTIVE.name && it.deviceId != localDevice?.deviceId }
             if (removedDevices.isNotEmpty()) HairlineCard(Modifier.fillMaxWidth()) {

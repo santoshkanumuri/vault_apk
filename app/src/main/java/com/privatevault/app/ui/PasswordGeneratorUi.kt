@@ -44,6 +44,7 @@ import com.privatevault.app.security.GeneratorMode
 import com.privatevault.app.security.GeneratorSettings
 import com.privatevault.app.security.GeneratorSettingsStore
 import com.privatevault.app.security.PasswordGenerator
+import com.privatevault.app.security.SymbolSets
 import kotlin.math.roundToInt
 
 private val separatorLabels = listOf("-" to "Hyphen", "." to "Period", "_" to "Underscore", " " to "Space")
@@ -102,7 +103,7 @@ internal fun PasswordGeneratorDialog(onDismiss: () -> Unit, onUse: (String) -> U
                     GeneratorSwitch("Uppercase", "A–Z", settings.uppercase, enabled = !(settings.uppercase && setsOn == 1)) { change(settings.copy(uppercase = it)) }
                     GeneratorSwitch("Lowercase", "a–z", settings.lowercase, enabled = !(settings.lowercase && setsOn == 1)) { change(settings.copy(lowercase = it)) }
                     GeneratorSwitch("Numbers", "0–9", settings.digits, enabled = !(settings.digits && setsOn == 1)) { change(settings.copy(digits = it)) }
-                    GeneratorSwitch("Symbols", "! @ # $ % ^ & * - _ = + ?", settings.symbols, enabled = !(settings.symbols && setsOn == 1)) { change(settings.copy(symbols = it)) }
+                    GeneratorSwitch("Symbols", SymbolSets.spaced(settings.symbolSet), settings.symbols, enabled = !(settings.symbols && setsOn == 1)) { change(settings.copy(symbols = it)) }
                     GeneratorSwitch("Avoid similar characters", "Leaves out l, I, O, 0 and 1", settings.avoidSimilar) { change(settings.copy(avoidSimilar = it)) }
                 } else {
                     CountSlider("Words", settings.words, PasswordGenerator.WORDS_RANGE) { change(settings.copy(words = it)) }
@@ -115,6 +116,7 @@ internal fun PasswordGeneratorDialog(onDismiss: () -> Unit, onUse: (String) -> U
                     GeneratorSwitch("Capitalize words", null, settings.capitalize) { change(settings.copy(capitalize = it)) }
                     GeneratorSwitch("Include a number", "Many websites ask for one", settings.includeNumber) { change(settings.copy(includeNumber = it)) }
                 }
+                if (!passphrase) GeneratorSymbolOptions(settings, ::change)
                 Text(stringResource(R.string.this_replaces_the_password_in_this_form),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

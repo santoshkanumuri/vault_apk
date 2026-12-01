@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Password generator: symbols to use and minimum counts, and the autofill warning for a password longer than its field. -->
+<resources>
+    <string name="generator_symbols_to_use">Symbols to use</string>
+    <string name="generator_symbols_all">All</string>
+    <string name="generator_symbols_safe">Safe for most sites</string>
+    <string name="generator_symbols_none">None</string>
+    <string name="generator_symbols_custom">Custom</string>
+    <string name="generator_symbols_field">Symbols</string>
+    <string name="generator_symbols_hint">Add or remove symbols to match what a website accepts.</string>
+    <string name="generator_symbols_empty">Type at least one symbol, or choose None.</string>
+    <string name="generator_minimum_numbers">Minimum numbers</string>
+    <string name="generator_minimum_symbols">Minimum symbols</string>
+    <string name="generator_fewer_numbers">Fewer numbers</string>
+    <string name="generator_more_numbers">More numbers</string>
+    <string name="generator_fewer_symbols">Fewer symbols</string>
+    <string name="generator_more_symbols">More symbols</string>
+    <string name="generator_minimum_value">%1$s: %2$d</string>
+    <string name="generator_long_password_title">Password too long for this field</string>
+    <string name="generator_long_password_message">This password field takes up to %1$d characters, but the saved password for %2$s has %3$d. Only the first %1$d would be entered, so signing in may fail.</string>
+    <string name="generator_fill_anyway">Fill anyway</string>
+</resources>

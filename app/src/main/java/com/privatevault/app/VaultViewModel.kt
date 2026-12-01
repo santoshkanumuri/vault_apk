@@ -138,6 +138,8 @@ internal data class PasswordImportMappingRequest(
 
 /** Wait after unlock before the first Google Drive backup check, so unlock-time work finishes first. */
 private const val DRIVE_BACKUP_FIRST_CHECK_MS = 20_000L
+/** How long the password typed at "Join" setup waits for the first pairing ([VaultViewModel.joinWithSetupPassword]). */
+private const val JOIN_PASSWORD_HOLD_MS = 10 * 60_000L
 /** How often an unlocked, visible vault checks whether a Google Drive backup is due. */
 private const val DRIVE_BACKUP_CHECK_MS = 5 * 60_000L
 /** The main screen's hold on the synced website icons in memory. */
@@ -839,7 +841,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun failNfcScan(message: String) { cancelNfcScan(); notify(message, StatusKind.ERROR) }
     fun consumeNfcResult() { _nfcResult.value = null }
 
-    fun setup(password: CharArray, enableNfc: Boolean = false) = viewModelScope.launch {
+    /** [keepForJoin]: "Join an existing vault", so pairing uses this password without asking again ([joinWithSetupPassword]). */
+    fun setup(password: CharArray, enableNfc: Boolean = false, keepForJoin: Boolean = false) = viewModelScope.launch {
         if (_checkingPassword.value) { password.fill('\u0000'); return@launch }
         _checkingPassword.value = true
         // Argon2id takes about a second: keep it off the main thread.
@@ -847,6 +850,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             .onSuccess {
                 open(it)
                 setNfcEnabled(enableNfc)
+                if (keepForJoin) holdJoinSetupPassword(password.copyOf())
                 _requestDailyBiometric.value = _securitySettings.value.masterPasswordIntervalMs > 0
             }
             .onFailure { notify(it.userMessage("Couldn't create the vault"), StatusKind.ERROR) }
@@ -1089,6 +1093,27 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun skipDailyBiometric() { _requestDailyBiometric.value = false }
 
+    /**
+     * Finish setting up: turns on fingerprint or face unlock from the open vault. As after a password unlock, the
+     * session starts only after the master password: [password] is checked against this vault's key, then the
+     * fingerprint prompt follows ([requestDailyBiometric]). False for a wrong password.
+     */
+    suspend fun turnOnFingerprintUnlock(password: CharArray): Boolean {
+        if (_checkingPassword.value || _status.value !is VaultStatus.Unlocked) { password.fill('\u0000'); return false }
+        _checkingPassword.value = true
+        try {
+            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
+            val matches = try { sessionKey?.let { java.security.MessageDigest.isEqual(verified, it) } == true } finally { verified.fill(0) }
+            if (matches && _securitySettings.value.masterPasswordIntervalMs > 0) _requestDailyBiometric.value = true
+            return matches
+        } catch (_: java.security.GeneralSecurityException) {
+            return false
+        } finally {
+            password.fill('\u0000')
+            _checkingPassword.value = false
+        }
+    }
+
     fun lock(reason: LockReason) {
         incomingSyncJob?.cancel()
         cloudSyncJob?.cancel()
@@ -1110,6 +1135,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         cancelNfcScan()
         externalFlowActive = false
         externalReturnPending = false
+        clearJoinSetupPassword()
         backgroundJob?.cancel()
         backgroundDeadline = null
         if (_status.value !is VaultStatus.Unlocked) return
@@ -2177,6 +2203,48 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } finally { password.fill('\u0000') }
     }
 
+    /**
+     * First run, "Join an existing vault": the master password typed once at setup, so pairing doesn't ask for it
+     * again. Only in memory, only for the first pairing after setup: wiped when the vault locks and after
+     * [JOIN_PASSWORD_HOLD_MS].
+     */
+    private var joinSetupPassword: CharArray? = null
+    private var joinSetupPasswordUsed = false
+    private var joinSetupPasswordExpiry: Job? = null
+
+    private fun holdJoinSetupPassword(password: CharArray) {
+        clearJoinSetupPassword()
+        joinSetupPassword = password
+        joinSetupPasswordExpiry = viewModelScope.launch { delay(JOIN_PASSWORD_HOLD_MS); clearJoinSetupPassword() }
+    }
+
+    private fun clearJoinSetupPassword() {
+        joinSetupPassword?.fill('\u0000')
+        joinSetupPassword = null
+        joinSetupPasswordUsed = false
+        joinSetupPasswordExpiry?.cancel()
+        joinSetupPasswordExpiry = null
+    }
+
+    /**
+     * Pairs with the password typed at "Join" setup, for the first pairing QR scanned after it. False when there is
+     * none or it was already tried: the caller then asks for the password as before.
+     */
+    internal fun joinWithSetupPassword(link: String): Boolean {
+        val held = joinSetupPassword ?: return false
+        if (joinSetupPasswordUsed) return false
+        joinSetupPasswordUsed = true
+        val password = held.copyOf()
+        viewModelScope.launch {
+            try { joinDevicePairing(link, password) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            // The master password was changed since setup: scanning again asks for it.
+            catch (_: java.security.GeneralSecurityException) { notify("The current password on this device is incorrect.", StatusKind.ERROR) }
+            catch (error: Exception) { notify(error.message ?: "Couldn't start pairing. Try again.", StatusKind.ERROR) }
+        }
+        return true
+    }
+
     suspend fun joinDevicePairing(link: String, password: CharArray) {
         try {
             val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -2202,9 +2270,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 db.dao().allGroupsWithEntries().isEmpty()) {
                 "Change the password here only for an empty, unpaired vault"
             }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                keyManager.changePassword(current, replacement)
-            }
+            // Join asks for the password once, without a confirmation. If the one typed at setup had a typo, the person
+            // can't know this "current" password: the one kept from setup ([joinWithSetupPassword]) stands in for it.
+            val setup = joinSetupPassword?.copyOf()
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    try { keyManager.changePassword(current, replacement) }
+                    catch (wrong: java.security.GeneralSecurityException) { keyManager.changePassword(setup ?: throw wrong, replacement) }
+                }
+            } finally { setup?.fill('\u0000') }
+            clearJoinSetupPassword()
             biometricGate.clearDailySession()
             devicePairing.join(db, requireNotNull(sessionKey), link, replacement)
         } finally { current.fill('\u0000'); replacement.fill('\u0000') }
@@ -2649,6 +2724,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         clearCamera()
         database?.close()
         sessionKey?.fill(0)
+        clearJoinSetupPassword()
         super.onCleared()
     }
 }

@@ -1011,7 +1011,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 passwordError = null
                 verifyPairing = true
             } else scanError = "Scan the Windows QR shown in Nuvori's Sync page."
-        } else joinLink = value
+        } else if (!viewModel.joinWithSetupPassword(value)) joinLink = value
     }, close = { scanner = false }, title = if (scanWindowsQr) "Scan Windows pairing QR" else "Scan Nuvori pairing QR",
         help = stringResource(R.string.scan_the_qr_shown_on_the_other_device_ke))
     if (joinLink != null) AlertDialog(

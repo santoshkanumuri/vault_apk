@@ -267,7 +267,6 @@ fun PrivateVaultApp(
     val requestDailyBiometric by viewModel.requestDailyBiometric.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var showPrivacy by remember { mutableStateOf(false) }
-    var onboardingPage by rememberSaveable { mutableIntStateOf(0) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var firstRunChoice by rememberSaveable { mutableStateOf(FirstRunChoice.NEW) }
     LaunchedEffect(notice) {
@@ -295,9 +294,11 @@ fun PrivateVaultApp(
                 awaitPointerEventScope { while (true) { awaitPointerEvent(); viewModel.touchFromUser() } }
             }) {
                 when (val state = status) {
-                        VaultStatus.NeedsSetup -> if (showSetup) SetupScreen(viewModel, firstRunChoice) { showSetup = false }
-                        else OnboardingScreen(onboardingPage, { onboardingPage = it },
-                            { firstRunChoice = it; showSetup = true }, { showPrivacy = true })
+                        VaultStatus.NeedsSetup -> when {
+                            !showSetup -> WelcomeScreen({ firstRunChoice = it; showSetup = true }, { showPrivacy = true })
+                            firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel) { showSetup = false }
+                            else -> SetupScreen(viewModel, firstRunChoice) { showSetup = false }
+                        }
                         is VaultStatus.Locked -> UnlockScreen(
                             viewModel, state,
                             biometricAvailable && state.canUseBiometric,
@@ -421,7 +422,7 @@ internal fun RestoreReviewDialog(summary: String, impact: com.privatevault.app.b
 
 /** Button content while Argon2id checks the master password (about one second). */
 @Composable
-private fun PasswordCheckProgress(label: String) {
+internal fun PasswordCheckProgress(label: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
         Text(label)
@@ -429,7 +430,7 @@ private fun PasswordCheckProgress(label: String) {
 }
 
 @Composable
-private fun CenteredAuthCard(title: String, subtitle: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun CenteredAuthCard(title: String, subtitle: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     // The bottom padding keeps the card clear of the "Privacy policy" button drawn at the bottom of the screen.
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
         .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 56.dp), contentAlignment = Alignment.Center) {
@@ -606,7 +607,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
                 openDevices = { openSettings("Android devices") },
                 onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-                switchBanner = { MasterPasswordSwitchBanner(viewModel); BackupHealthHome(viewModel, entries.size, openSettings) })
+                switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size, openSettings) })
             else {
                 val results = remember(entries, searchQuery) { entriesForTab(entries, VaultTab.HOME, searchQuery, "Default") }
                 GlobalSearchResults(results, groups.filter { it.folderType != null &&

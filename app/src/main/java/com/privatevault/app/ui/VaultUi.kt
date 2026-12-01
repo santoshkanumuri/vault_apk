@@ -2460,6 +2460,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     deletePasskey = com.privatevault.app.data.PasskeySummary(info.id, info.rpId, info.username, info.createdAt)
                 }
                 PasskeyHistorySection(passkeyPage.history, viewModel::clearPasskeyHistory)
+                if (android.os.Build.VERSION.SDK_INT >= 34) PasskeySheetSection { viewModel.refreshPasskeys() }
                 if (android.os.Build.VERSION.SDK_INT >= 34) PasskeyRequestsSection()
             }
             if (page == "Cards and NFC") SettingsSection(stringResource(R.string.contactless_cards)) {

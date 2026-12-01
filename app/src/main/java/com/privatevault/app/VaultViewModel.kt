@@ -1312,6 +1312,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshPasskeys() = securedLaunch {
         _passkeys.value = dao().passkeySummaries()
+        com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication()) { dao().passkeySummaries().map { it.rpId } }
         val history = requireNotNull(database).passkeyHistory()
         val usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.privatevault.app.security.ItemUsageStore.snapshot(getApplication())
@@ -1970,6 +1971,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             throw failure
         }
         lockedSyncStore.clear()
+        // PK-1: the restored passkeys get a new site index under a new key before the vault locks.
+        com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication(), newKey = true) { dao().passkeySummaries().map { it.rpId } }
         if (leave.requestSaved) {
             // The service and the Drive pass deliver the saved leave request (it survives clear()).
             runCatching { com.privatevault.app.sync.LanSyncService.start(getApplication()) }
@@ -2204,6 +2207,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshFrom(syncDatabase: VaultDatabase) {
         val syncDao = syncDatabase.dao()
         val passkeys = syncDao.passkeySummaries()
+        // PK-1: the passkey sheet's site index follows every unlock and every change; it re-reads inside its own lock.
+        com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication()) { syncDao.passkeySummaries().map { it.rpId } }
         val entries = syncDao.allEntries()
         val groups = syncDao.allGroupsWithEntries().map { it.group }
         val vaultId = syncDao.settings()?.vaultId.orEmpty()
@@ -2693,6 +2698,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (!wasPaused) com.privatevault.app.sync.LanSyncService.allowFutureSync(getApplication())
         }
         if (deviceId == null && !wasPaused) runCatching { com.privatevault.app.sync.LanSyncService.start(getApplication()) }
+        // PK-1: a new group starts a new passkey site index under a new key; refresh() writes it.
+        com.privatevault.app.passkeys.PasskeySiteIndexStore.wipe(getApplication())
         _securitySettings.value = requireNotNull(dao().settings())
         refresh()
         if (deviceId == null && wasManager) notify("This device started a separate sync group and keeps its items. Your other devices stay in the old group until they leave it.", StatusKind.SUCCESS)

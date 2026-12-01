@@ -82,6 +82,7 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
             Text(if (keyboardSuggestions) "After unlocking, your logins appear in the keyboard. Tap the field again if the keyboard closed. Choose another login opens the account picker and requires unlock again. Keyboards without inline support show an Android suggestion menu. Codes and password generation use the picker."
                 else "After unlocking, Nuvori shows the logins for this app or site right away. Tap one to fill it, or search all your logins.",
                 style = MaterialTheme.typography.bodySmall)
+            if (!keyboardSuggestions) SingleMatchFillSwitch()
             HorizontalDivider()
             SettingsSwitchRow(stringResource(R.string.copy_linked_code_after_filling), copyLinkedCode, { enabled ->
                 copyLinkedCode = enabled

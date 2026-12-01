@@ -14,27 +14,37 @@ internal data class BrowserAutofillStatus(
     /** The installed app's own label, or the browser's usual name. */
     val label: String,
     val mode: BrowserAutofillMode,
+    /** Nuvori trusts this build's signing certificate; Chrome Beta and other test builds are not. */
+    val verified: Boolean,
     /** The browser's documented autofill settings page can be opened. */
     val canOpenSetting: Boolean,
-)
+) {
+    val line: BrowserLine get() = browserLine(mode, verified, browser.googleAutofill)
+}
 
 internal data class BrowserAutofillCheck(val browsers: List<BrowserAutofillStatus>, val defaultBrowser: String?) {
     val reports: List<BrowserModeReport> get() = browsers.map { BrowserModeReport(it.browser.packageName, it.mode) }
 }
 
 /**
- * Asks each installed browser in [thirdPartyModeBrowsers] for its "Autofill using another service" setting.
+ * Asks each installed browser in [thirdPartyModeBrowsers] for its "Autofill using another service" setting, all at
+ * once, waiting at most [THIRD_PARTY_MODE_TIMEOUT_MS]: a browser that doesn't answer in time reads as "can't tell".
  * Cross-process calls that can start the browser's process: call this off the main thread, and only on a screen
  * that shows the result. Reads one integer per browser and never writes anything.
+ * [verified] says whether Nuvori trusts the installed package as a browser (its signing certificate).
  */
-internal fun checkBrowserAutofill(context: Context): BrowserAutofillCheck {
+internal fun checkBrowserAutofill(context: Context, verified: (String) -> Boolean): BrowserAutofillCheck {
     val pm = context.packageManager
-    val browsers = thirdPartyModeBrowsers.mapNotNull { browser ->
+    val installed = thirdPartyModeBrowsers.mapNotNull { browser ->
         val info = try { pm.getApplicationInfo(browser.packageName, 0) } catch (_: PackageManager.NameNotFoundException) { null }
         // A disabled browser can't open pages or answer, so it is left out like a missing one.
-        if (info == null || !info.enabled) return@mapNotNull null
+        if (info == null || !info.enabled) null else browser to info
+    }
+    val modes = readModesWithTimeout(installed.map { it.first.packageName }) { readBrowserAutofillMode(context, it) }
+    val browsers = installed.zip(modes) { (browser, info), mode ->
         val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: browser.name
-        BrowserAutofillStatus(browser, label, readBrowserAutofillMode(context, browser.packageName),
+        BrowserAutofillStatus(browser, label, mode,
+            verified = runCatching { verified(browser.packageName) }.getOrDefault(false),
             canOpenSetting = runCatching { pm.resolveActivity(browserAutofillSettingsIntent(browser.packageName), 0) != null }.getOrDefault(false))
     }
     return BrowserAutofillCheck(browsers, defaultBrowser(pm))

@@ -31,10 +31,13 @@ import com.privatevault.app.autofill.AutofillReadiness
 import com.privatevault.app.autofill.BrowserAutofillCheck
 import com.privatevault.app.autofill.BrowserAutofillMode
 import com.privatevault.app.autofill.BrowserAutofillStatus
+import com.privatevault.app.autofill.BrowserLine
 import com.privatevault.app.autofill.autofillReadiness
 import com.privatevault.app.autofill.checkBrowserAutofill
 import com.privatevault.app.autofill.mainCheckedBrowser
 import com.privatevault.app.autofill.openBrowserAutofillSetting
+import com.privatevault.app.security.appSigningIdentity
+import com.privatevault.app.security.trustedBrowser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,17 +78,20 @@ private fun BrowserAutofillRow(status: BrowserAutofillStatus) {
     val label = status.label
     // Set when the browser's settings page didn't open after all; the written steps take its place.
     var openFailed by rememberSaveable { mutableStateOf(false) }
-    val kind = when (status.mode) {
-        BrowserAutofillMode.ANDROID_AUTOFILL -> StatusKind.SUCCESS
-        BrowserAutofillMode.BROWSER_OWN -> StatusKind.WARNING
-        BrowserAutofillMode.UNKNOWN -> StatusKind.NEUTRAL
+    val line = status.line
+    val kind = when (line) {
+        BrowserLine.USES_NUVORI -> StatusKind.SUCCESS
+        BrowserLine.USES_NUVORI_UNVERIFIED -> StatusKind.INFO
+        BrowserLine.USES_GOOGLE, BrowserLine.USES_OWN -> StatusKind.WARNING
+        BrowserLine.CANT_TELL -> StatusKind.NEUTRAL
     }
-    val text = when (status.mode) {
-        BrowserAutofillMode.ANDROID_AUTOFILL -> stringResource(R.string.browser_autofill_uses_nuvori, label)
-        BrowserAutofillMode.BROWSER_OWN -> stringResource(if (status.browser.googleAutofill) R.string.browser_autofill_uses_google
-            else R.string.browser_autofill_uses_own, label)
-        BrowserAutofillMode.UNKNOWN -> stringResource(R.string.browser_autofill_cant_tell, label)
-    }
+    val text = stringResource(when (line) {
+        BrowserLine.USES_NUVORI -> R.string.browser_autofill_uses_nuvori
+        BrowserLine.USES_NUVORI_UNVERIFIED -> R.string.browser_autofill_uses_nuvori_unverified
+        BrowserLine.USES_GOOGLE -> R.string.browser_autofill_uses_google
+        BrowserLine.USES_OWN -> R.string.browser_autofill_uses_own
+        BrowserLine.CANT_TELL -> R.string.browser_autofill_cant_tell
+    }, label)
     val button = when {
         !status.canOpenSetting || openFailed -> null
         status.mode == BrowserAutofillMode.BROWSER_OWN ->
@@ -95,7 +101,8 @@ private fun BrowserAutofillRow(status: BrowserAutofillStatus) {
         else -> null
     }
     // A browser that answered has the setting; one that didn't may not, so its steps say "if".
-    val steps = when {
+    val note = when {
+        line == BrowserLine.USES_NUVORI_UNVERIFIED -> R.string.browser_autofill_unverified_note
         status.mode == BrowserAutofillMode.UNKNOWN -> R.string.browser_autofill_steps_cant_tell
         status.mode == BrowserAutofillMode.BROWSER_OWN && (!status.canOpenSetting || openFailed) -> R.string.browser_autofill_steps
         else -> null
@@ -112,7 +119,7 @@ private fun BrowserAutofillRow(status: BrowserAutofillStatus) {
                     onClick = { if (!openBrowserAutofillSetting(context, status.browser.packageName)) openFailed = true })
             }
         }
-        if (steps != null) Text(stringResource(steps, label), style = MaterialTheme.typography.bodySmall,
+        if (note != null) Text(stringResource(note, label), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -133,8 +140,11 @@ private fun rememberBrowserAutofillCheck(): BrowserAutofillCheck? {
     LaunchedEffect(resumes) {
         if (resumes == 0) return@LaunchedEffect
         val app = context.applicationContext
-        // If the whole check fails, no browser line shows and the banner says ready: can't tell is never off.
-        check = withContext(Dispatchers.IO) { runCatching { checkBrowserAutofill(app) }.getOrNull() }
+        // Verified exactly as the Autofill service decides (VaultAutofillService): by the installed signing certificate.
+        val verified = { pkg: String -> appSigningIdentity(app, pkg)?.let { trustedBrowser(pkg, it) } == true }
+        // A browser that doesn't answer within a few seconds reads as "can't tell". If the whole check fails, no browser
+        // line shows and the banner says ready: can't tell is never off.
+        check = withContext(Dispatchers.IO) { runCatching { checkBrowserAutofill(app, verified) }.getOrNull() }
             ?: BrowserAutofillCheck(emptyList(), null)
     }
     return check

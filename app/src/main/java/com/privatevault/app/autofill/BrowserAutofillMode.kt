@@ -1,7 +1,16 @@
 package com.privatevault.app.autofill
 
+import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
 /*
- * Whether a Chromium browser sends its forms to Android Autofill (and so to Nuvori). Pure Kotlin, so JVM tests cover it.
+ * Whether a Chromium browser sends its forms to Android Autofill (and so to Nuvori). Kotlin and java.util.concurrent
+ * only, so JVM tests cover it.
  *
  * Chrome fills with Google's own autofill until the user picks "Autofill using another service" in its settings.
  * Chrome 135 and newer report that choice through an exported content provider that Google documents for password
@@ -63,6 +72,62 @@ internal fun browserAutofillMode(columns: List<String>?, firstRow: List<Any?>?):
         0L -> BrowserAutofillMode.BROWSER_OWN
         else -> BrowserAutofillMode.UNKNOWN
     }
+}
+
+/** How long Autofill and codes waits for the browsers to answer, in all, before showing "can't tell". */
+internal const val THIRD_PARTY_MODE_TIMEOUT_MS = 3_000L
+
+// Daemon threads, so a browser that never answers can't keep anything alive; idle threads end after a minute.
+private val thirdPartyModeReaders: ExecutorService = Executors.newCachedThreadPool { task ->
+    Thread(task, "browser-autofill-check").apply { isDaemon = true }
+}
+
+/**
+ * Runs [read] for every key at the same time, each on its own thread, and waits at most [timeoutMs] in all.
+ * A read that hasn't finished by then (a hung browser), that throws, or that is cancelled counts as UNKNOWN; it is
+ * interrupted and its late answer is dropped. The answers come back in the order of [keys].
+ */
+internal fun <K> readModesWithTimeout(
+    keys: List<K>,
+    timeoutMs: Long = THIRD_PARTY_MODE_TIMEOUT_MS,
+    read: (K) -> BrowserAutofillMode,
+): List<BrowserAutofillMode> {
+    val reads = keys.map { key -> thirdPartyModeReaders.submit(Callable { read(key) }) }
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+    return reads.map { pending ->
+        try {
+            pending.get(maxOf(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
+        } catch (_: TimeoutException) {
+            pending.cancel(true)
+            BrowserAutofillMode.UNKNOWN
+        } catch (_: ExecutionException) {
+            BrowserAutofillMode.UNKNOWN
+        } catch (_: CancellationException) {
+            BrowserAutofillMode.UNKNOWN
+        } catch (_: InterruptedException) {
+            pending.cancel(true)
+            Thread.currentThread().interrupt()
+            BrowserAutofillMode.UNKNOWN
+        }
+    }
+}
+
+/** What one browser's status line says. */
+internal enum class BrowserLine {
+    USES_NUVORI,
+    /** The browser asks Nuvori, but Nuvori can't verify it (Chrome Beta, or a build not signed with a release key):
+     * as on Nuvori's "unverified" fallback, no login is listed until the user searches, and each fill is confirmed. */
+    USES_NUVORI_UNVERIFIED,
+    USES_GOOGLE,
+    USES_OWN,
+    CANT_TELL,
+}
+
+/** [verified]: Nuvori trusts this installed browser's signing certificate (security.trustedBrowser). */
+internal fun browserLine(mode: BrowserAutofillMode, verified: Boolean, googleAutofill: Boolean): BrowserLine = when (mode) {
+    BrowserAutofillMode.ANDROID_AUTOFILL -> if (verified) BrowserLine.USES_NUVORI else BrowserLine.USES_NUVORI_UNVERIFIED
+    BrowserAutofillMode.BROWSER_OWN -> if (googleAutofill) BrowserLine.USES_GOOGLE else BrowserLine.USES_OWN
+    BrowserAutofillMode.UNKNOWN -> BrowserLine.CANT_TELL
 }
 
 /**

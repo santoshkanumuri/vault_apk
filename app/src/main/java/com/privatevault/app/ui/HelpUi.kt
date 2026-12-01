@@ -179,7 +179,8 @@ private val helpAnswers = listOf(
         "It protects this device's vault key. Nuvori cannot reset a forgotten password. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
         "Security", "Open Security"),
     HelpAnswer("How do I change my master password?",
-        "Open Security and choose Change master password. While devices share a vault, this action is unavailable because they must keep the same password. To change only this device's password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing.",
+        "Open Security and choose Change master password. While devices share a vault, this action is unavailable because they must keep the same password. To change only this device's password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
+            "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, Nuvori can't recover or reset it.",
         "Security", "Open Security"),
     HelpAnswer("How do I restore or import data?",
         "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created.",

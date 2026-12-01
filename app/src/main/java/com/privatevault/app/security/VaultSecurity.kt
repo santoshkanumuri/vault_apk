@@ -298,7 +298,8 @@ internal class VaultKeyFile(
 
     /**
      * Saves [vaultKey] under [replacement] without the current password: the managing device of this phone's sync
-     * group changed the master password, and [replacement] passed its password check (`MasterPasswordRules`).
+     * group changed the master password, and [replacement] passed its password check (`MasterPasswordRules`); or
+     * Forgot it? proved [vaultKey] with a fresh strong fingerprint or face check (`VaultViewModel.setForgottenPassword`).
      * [vaultKey] is the key of the open vault, from this session's unlock. The new wrap is opened again in memory
      * before anything is saved, so a wrong key or a fault can't leave an unopenable vault.
      */

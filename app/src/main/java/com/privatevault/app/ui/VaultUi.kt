@@ -382,6 +382,7 @@ internal fun UnlockScreen(viewModel: VaultViewModel, state: VaultStatus.Locked, 
             Button(onClick = unlock, enabled = password.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 if (checking) PasswordCheckProgress("Unlocking…") else Text(stringResource(R.string.unlock))
             }
+            ForgotPasswordLink(canUseBiometric) { viewModel.requestForgotPasswordAfterUnlock(); password = ""; biometric() }
         } else {
             Text(stringResource(R.string.if_the_prompt_doesn_t_appear_tap_use_fin), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f))
             OutlinedButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.use_master_password)) }
@@ -513,6 +514,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     SyncAcknowledgementEffect(viewModel)
     MembershipNoticesEffect(viewModel)
     MasterPasswordSwitchPrompt(viewModel)
+    ForgotMasterPasswordHost(viewModel)
     val navigate: (() -> Unit) -> Unit = { action ->
         if (editorOpen) pendingNavigation = action else action()
     }
@@ -2602,6 +2604,10 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                         message = "Paired devices must keep the same master password. Remove paired devices before changing it.")
                     SettingsSecondaryButton("Change master password", icon = NuvoriIcons.Password, enabled = !hasPairedDevices,
                         onClick = { action = "password" })
+                    // Change stays off while paired; Forgot it? follows the group's rules (only the managing device sets one).
+                    if (hasPairedDevices) TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.forgot_password_title))
+                    }
                 }
             }
             if (page == "Confirm interval") {
@@ -2786,6 +2792,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         dismissButton = { TextButton(onClick = { action = null; password = ""; resumeBackupUri = null }) { Text(stringResource(R.string.cancel)) } }
     )
 
+    if (action == "forgot") ForgotMasterPasswordDialog(viewModel, onClose = { action = null })
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
         val mismatch = replacementConfirm.isNotEmpty() && replacement != replacementConfirm
@@ -2808,6 +2815,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 StatusBanner(kind = StatusKind.WARNING,
                     message = "Nuvori can't reset this password. If you forget it, your vault can't be recovered.")
                 Text(stringResource(R.string.backup_files_you_saved_yourself_still_op), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { clearPasswordFields(); action = "forgot" }) { Text(stringResource(R.string.forgot_password_change_link)) }
             } },
             confirmButton = { Button(onClick = submit, enabled = canChange) { Text(stringResource(R.string.change_password)) } },
             dismissButton = { TextButton(onClick = clearPasswordFields) { Text(stringResource(R.string.cancel)) } }

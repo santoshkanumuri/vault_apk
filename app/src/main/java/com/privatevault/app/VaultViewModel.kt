@@ -868,6 +868,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) } }
             .onSuccess {
                 preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).apply()
+                // The master password worked, so a Forgot it? from the lock screen no longer applies.
+                forgotPasswordRequestedAt = 0L
                 // An earlier wrong-password error must not stay on screen inside the unlocked vault.
                 _notice.value?.takeIf { n -> n.text == wrongMasterPassword }?.let(::clearNotice)
                 open(it)
@@ -1554,28 +1556,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val db = requireNotNull(database)
             val vaultId = requireNotNull(db.dao().settings()).vaultId
-            // While devices share the vault, all of them keep the managing device's password: only it changes the
-            // password, and it writes a password check that the others switch to (MasterPasswordSync).
-            val group = if (db.syncDao().activeMembershipCount(vaultId) > 1) {
-                val key = requireNotNull(sessionKey).copyOf()
-                val state = try {
-                    masterPasswordState(db, key)
-                } finally { key.fill(0) }
-                requireNotNull(state) { "Sync once with your other devices, then try again." }
-                if (!state.manages) {
-                    val manager = db.syncDao().membership(vaultId, state.managerDeviceId)?.displayName?.ifBlank { null }
-                    throw IllegalArgumentException(
-                        "Change the master password on ${manager ?: "your managing device"}. This phone then asks for the new one.")
-                }
-                require(!state.transferPending) { "Finish or cancel the managing-role transfer first." }
-                val older = requireNotNull(lockedSyncStore.devicesWithoutMasterPasswordSync()) {
-                    "Sync once with your other devices, then try again."
-                }
-                require(older.isEmpty()) {
-                    "Update Nuvori on ${older.joinToString()} and sync once first. Older versions can't learn a new password."
-                }
-                state
-            } else null
+            val group = passwordChangeGroup(db, vaultId)
             // Saved before the change: if the check isn't written, the next unlock with the new password writes it.
             if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.changePassword(current, replacement) }
@@ -1606,6 +1587,132 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             current.fill('\u0000'); replacement.fill('\u0000')
         }
     }
+
+    /**
+     * The sync group that a new master password must follow, by the rules of [changePassword]: null when the vault
+     * isn't shared, and the group's state when this phone manages it. While devices share the vault, all of them keep
+     * the managing device's password: only it changes the password, and it writes a password check that the others
+     * switch to (MasterPasswordSync). Throws [NotManagingDeviceException] on another device, and says why otherwise.
+     */
+    private suspend fun passwordChangeGroup(db: VaultDatabase, vaultId: String): com.privatevault.app.sync.MasterPasswordSync.State? =
+        if (db.syncDao().activeMembershipCount(vaultId) > 1) {
+            val key = requireNotNull(sessionKey).copyOf()
+            val state = try {
+                masterPasswordState(db, key)
+            } finally { key.fill(0) }
+            requireNotNull(state) { "Sync once with your other devices, then try again." }
+            if (!state.manages)
+                throw NotManagingDeviceException(db.syncDao().membership(vaultId, state.managerDeviceId)?.displayName?.ifBlank { null })
+            require(!state.transferPending) { "Finish or cancel the managing-role transfer first." }
+            val older = requireNotNull(lockedSyncStore.devicesWithoutMasterPasswordSync()) {
+                "Sync once with your other devices, then try again."
+            }
+            require(older.isEmpty()) {
+                "Update Nuvori on ${older.joinToString()} and sync once first. Older versions can't learn a new password."
+            }
+            state
+        } else null
+
+    // Forgot it? Set a new one (security review SEC-3a; ForgotPasswordLogic.kt, ForgotPasswordUi.kt).
+
+    /** When the lock screen's Forgot it? asked for a fingerprint or face unlock (elapsed realtime), or 0. */
+    @Volatile private var forgotPasswordRequestedAt = 0L
+
+    /** The lock screen's Forgot it?: the new password dialog opens after the fingerprint or face unlock that follows. */
+    fun requestForgotPasswordAfterUnlock() { forgotPasswordRequestedAt = android.os.SystemClock.elapsedRealtime() }
+
+    /** True once, in the unlocked vault, when [requestForgotPasswordAfterUnlock] came shortly before the unlock. */
+    fun takeForgotPasswordRequest(): Boolean {
+        val requestedAt = forgotPasswordRequestedAt
+        forgotPasswordRequestedAt = 0L
+        return _status.value is VaultStatus.Unlocked &&
+            forgotPasswordRequestStillWanted(requestedAt, android.os.SystemClock.elapsedRealtime())
+    }
+
+    /** What Forgot it? can offer on this unlocked phone ([forgotPasswordOption]). Reads only; changes nothing. */
+    internal suspend fun forgotPasswordCheck(): ForgotPasswordCheck {
+        val biometric = _status.value is VaultStatus.Unlocked && biometricGate.hasValidDailySession
+        return try {
+            val db = requireNotNull(database) { "Vault is locked" }
+            val group = passwordChangeGroup(db, requireNotNull(db.dao().settings()).vaultId)
+            ForgotPasswordCheck(biometric, if (group == null) ForgotPasswordRole.ALONE else ForgotPasswordRole.MANAGING)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (other: NotManagingDeviceException) { ForgotPasswordCheck(biometric, ForgotPasswordRole.NOT_MANAGING, other.managerName) }
+        catch (failure: Exception) {
+            ForgotPasswordCheck(biometric, ForgotPasswordRole.WAITING, failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+        }
+    }
+
+    /**
+     * The cipher of this phone's fingerprint or face session, for the fresh check before [setForgottenPassword]; null
+     * when the vault is locked or the session has ended.
+     */
+    fun forgotPasswordCipher(): Cipher? =
+        if (_status.value is VaultStatus.Unlocked) biometricGate.dailyDecryptionCipher() else null
+
+    /**
+     * Forgot it? Set a new one. [authenticated] is [forgotPasswordCipher] after a fresh strong fingerprint or face check:
+     * Keystore lets it decrypt only then, so it opens this phone's fingerprint session, and the vault key it gives must
+     * be the open vault's. That key is saved under [replacement] without the current password
+     * ([VaultKeyManager.adoptPassword], checked before anything is saved), by the rules of [changePassword]: in a sync
+     * group only the managing device sets a new password, and it writes the group's password check. The fingerprint
+     * session is neither ended nor renewed: the vault key didn't change, so the session opens the vault until its
+     * own end, and this flow never makes it last longer.
+     */
+    fun setForgottenPassword(authenticated: Cipher, replacement: CharArray) = securedLaunch(forgotText(R.string.forgot_password_failed)) {
+        val open = sessionKey?.copyOf()
+        var proven: ByteArray? = null
+        try {
+            require(replacement.size >= com.privatevault.app.security.PasswordCrypto.MIN_PASSWORD_LENGTH)
+            val db = requireNotNull(database) { "Vault is locked" }
+            val openKey = checkNotNull(open) { "Vault is locked" }
+            check(_status.value is VaultStatus.Unlocked) { "Vault is locked" }
+            val vaultId = requireNotNull(db.dao().settings()).vaultId
+            // A failed or stale check changes nothing, and the session stays as it was.
+            val key = runCatching { biometricGate.finishDailyUnlock(authenticated) }.getOrNull()
+                ?: throw IllegalStateException(forgotText(R.string.forgot_password_biometric_failed))
+            proven = key
+            check(java.security.MessageDigest.isEqual(key, openKey)) { forgotText(R.string.forgot_password_biometric_failed) }
+            val group = passwordChangeGroup(db, vaultId)
+            // Saved before the change, as in changePassword: if the check isn't written, the next unlock with the new
+            // password writes it.
+            if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, replacement) }
+            val checkSaved = group == null || runCatching {
+                val copy = key.copyOf()
+                try { writeMasterPasswordCheck(db, copy, group, replacement) } finally { copy.fill(0) }
+                preferences.edit().remove(MASTER_PASSWORD_CHECK_OWED).commit()
+                runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
+            }.isSuccess
+            // Drive backups move to the new password as in changePassword (L-16 then deletes the old ones).
+            val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
+            val driveMoved = runCatching {
+                val copy = key.copyOf()
+                try { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), replacement, copy) }
+                finally { copy.fill(0) }
+            }.isSuccess
+            if (driveBackup) requestDriveBackup(force = true)
+            val message = listOfNotNull(
+                forgotText(R.string.forgot_password_done),
+                when {
+                    !driveBackup -> null
+                    driveMoved -> forgotText(R.string.forgot_password_done_drive)
+                    else -> forgotText(R.string.forgot_password_done_drive_failed)
+                },
+                forgotText(R.string.forgot_password_done_files),
+                when {
+                    group == null -> null
+                    checkSaved -> forgotText(R.string.forgot_password_done_devices)
+                    else -> forgotText(R.string.forgot_password_done_devices_later)
+                },
+            ).joinToString(" ")
+            notify(message, if (checkSaved && (driveMoved || !driveBackup)) StatusKind.SUCCESS else StatusKind.WARNING)
+        } finally {
+            proven?.fill(0); open?.fill(0); replacement.fill('\u0000')
+        }
+    }
+
+    private fun forgotText(id: Int): String = getApplication<Application>().getString(id)
 
     /**
      * The managing device's password check for [password] ([com.privatevault.app.sync.MasterPasswordRules]): a fresh

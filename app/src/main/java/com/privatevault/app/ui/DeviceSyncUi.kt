@@ -525,12 +525,13 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     var link by remember { mutableStateOf("") }
     var showLink by rememberSaveable { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
-    var joinLink by rememberSaveable { mutableStateOf<String?>(null) }
-    var joinPassword by rememberSaveable { mutableStateOf("") }
-    var changeJoinPassword by rememberSaveable { mutableStateOf(false) }
-    var oldJoinPassword by rememberSaveable { mutableStateOf("") }
-    var newJoinPassword by rememberSaveable { mutableStateOf("") }
-    var confirmJoinPassword by rememberSaveable { mutableStateOf("") }
+    // The pairing link and master passwords stay out of the system's saved state (review AND-1).
+    var joinLink by remember { mutableStateOf<String?>(null) }
+    var joinPassword by remember { mutableStateOf("") }
+    var changeJoinPassword by remember { mutableStateOf(false) }
+    var oldJoinPassword by remember { mutableStateOf("") }
+    var newJoinPassword by remember { mutableStateOf("") }
+    var confirmJoinPassword by remember { mutableStateOf("") }
     var joinError by remember { mutableStateOf<String?>(null) }
     var joining by remember { mutableStateOf(false) }
     var reviewConflictId by rememberSaveable { mutableStateOf<String?>(null) }

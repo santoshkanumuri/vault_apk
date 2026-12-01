@@ -114,6 +114,12 @@ class MainActivity : FragmentActivity() {
         viewModel.onAppForegrounded()
     }
 
+    /** Keys on a hardware keyboard count as activity for the inactivity lock, as touches do (review AND-3). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        viewModel.touchFromUser()
+    }
+
     override fun onDestroy() {
         nfcReader.stop()
         screenOffReceiver?.let { unregisterReceiver(it) }

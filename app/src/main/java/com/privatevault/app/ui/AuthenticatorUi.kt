@@ -190,16 +190,19 @@ private fun MoreItem(row: MoreRow, index: Int, count: Int) {
 @Composable
 internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>, initialGroups: Set<String>, viewModel: VaultViewModel, onDismiss: () -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
     val photoDraft = rememberPhotoDraftEditor(viewModel)
-    var issuer by remember { mutableStateOf(existing?.title.orEmpty()) }
-    var account by remember { mutableStateOf(existing?.primaryValue.orEmpty()) }
-    var secret by remember { mutableStateOf(existing?.secondaryValue.orEmpty()) }
-    var algorithm by remember { mutableStateOf(existing?.totpAlgorithm ?: "SHA1") }
-    var digits by remember { mutableStateOf((existing?.totpDigits ?: 6).toString()) }
-    var period by remember { mutableStateOf((existing?.totpPeriod ?: 30).toString()) }
-    var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
-    var linkedApps by remember { mutableStateOf(existing?.linkedApps.orEmpty()) }
+    // The fields live in the view model's draft, not in the screen (EditorDrafts).
+    val draft = viewModel.editorDrafts.draftFor(existing, EntryType.AUTHENTICATOR)
+    KeepDraftEffects(draft, photoDraft)
+    var issuer by draft.text("title") { existing?.title.orEmpty() }
+    var account by draft.text("account") { existing?.primaryValue.orEmpty() }
+    var secret by draft.text("secret") { existing?.secondaryValue.orEmpty() }
+    var algorithm by draft.text("algorithm") { existing?.totpAlgorithm ?: "SHA1" }
+    var digits by draft.text("digits") { (existing?.totpDigits ?: 6).toString() }
+    var period by draft.text("period") { (existing?.totpPeriod ?: 30).toString() }
+    var notes by draft.text("notes") { existing?.notes.orEmpty() }
+    var linkedApps by draft.text("linkedApps") { existing?.linkedApps.orEmpty() }
     var linkApps by remember { mutableStateOf(false) }
-    var selectedGroups by remember { mutableStateOf(initialGroups) }
+    var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
     var error by remember { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Item editor drafts kept through a lock (review AND-3). -->
+    <!-- Notice on the lock screen when the vault locked with unsaved changes in the editor. -->
+    <string name="keep_drafts_kept">Your unsaved changes are kept. Unlock to restore them.</string>
+    <!-- Dialog after the next unlock. %1$s is the title typed in the editor. -->
+    <string name="keep_drafts_restore_title">Restore unsaved changes?</string>
+    <string name="keep_drafts_restore_saved_item">The vault locked before you saved your changes to %1$s. Nuvori kept them encrypted with the rest of your vault.</string>
+    <string name="keep_drafts_restore_new_item">The vault locked before you saved the new item %1$s. Nuvori kept it encrypted with the rest of your vault.</string>
+    <string name="keep_drafts_restore_unnamed">The vault locked before you saved your changes. Nuvori kept them encrypted with the rest of your vault.</string>
+    <string name="keep_drafts_restore_photos">Photos you added weren\'t kept. Add them again before you save.</string>
+    <string name="keep_drafts_restore">Restore</string>
+    <string name="keep_drafts_reopened_as_new">That item was deleted, so your changes open as a new item.</string>
+    <!-- Over the editor, about 15 seconds before the vault locks after inactivity. Its button is "Keep editing". -->
+    <string name="keep_drafts_locking_soon">Locking soon. Keep editing to stay unlocked.</string>
+</resources>

@@ -583,6 +583,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val securitySettings = _securitySettings.asStateFlow()
     @Volatile private var backgrounded = false
     private var externalReturnPending = false
+    /** The item editor's draft: kept through screen rebuilds, sealed at lock, offered after unlock (AND-1, AND-3). */
+    internal val editorDrafts = EditorDrafts(com.privatevault.app.drafts.SealedDraftFile(application.noBackupFilesDir),
+        typed = { touchFromUser() },
+        kept = { notify(getApplication<Application>().getString(R.string.keep_drafts_kept), StatusKind.INFO) })
 
     private val _status = MutableStateFlow<VaultStatus>(
         if (keyManager.isInitialized) VaultStatus.Locked(LockReason.STARTUP, biometricGate.hasValidDailySession) else VaultStatus.NeedsSetup
@@ -952,6 +956,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _securitySettings.value = options
         _status.value = VaultStatus.Unlocked
         refresh()
+        editorDrafts.unlocked(key)
         // Website icons other devices shared: in memory only while unlocked. Icons of sites without a login or
         // passkey are deleted first.
         viewModelScope.launch {
@@ -1130,6 +1135,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _canHostDevicePairing.value = false
         _syncConflicts.value = emptyList()
         _rejectedSyncChanges.value = 0
+        // Unsaved editor changes are sealed under the vault key before it is wiped; a restored backup drops them.
+        editorDrafts.lock(sessionKey, keep = reason != LockReason.RESTORED)
         sessionKey?.fill(0)
         sessionKey = null
         _requestDailyBiometric.value = false
@@ -1154,7 +1161,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val remaining = inactivityDeadline - android.os.SystemClock.elapsedRealtime()
         if (remaining <= 0) { lock(LockReason.INACTIVITY); return }
         inactivityJob = viewModelScope.launch {
-            delay(remaining)
+            editorDrafts.waitForLock(remaining)
             // Locking cancels pairing, which closes the QR listener while the other device is still
             // scanning or receiving. Pairing has its own two-minute expiry, so it counts as activity.
             if (devicePairingActive()) {
@@ -1171,6 +1178,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         backgrounded = true
         runCatching { com.privatevault.app.sync.LanSyncService.onAppLeft(getApplication()) }
         if (_status.value !is VaultStatus.Unlocked) return
+        sessionKey?.let(editorDrafts::keepCopy)
         val now = android.os.SystemClock.elapsedRealtime()
         if (externalFlowActive) externalReturnPending = true
         val deadline = com.privatevault.app.security.backgroundLockDeadline(now, inactivityDeadline, externalFlowActive, _securitySettings.value.backgroundTimeoutMs)
@@ -1204,6 +1212,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         // Opening Nuvori syncs on its own (Wi-Fi and Google Drive), locked or not, unless turned off.
         com.privatevault.app.sync.LanSyncService.syncOnOpen(getApplication())
         if (_status.value is VaultStatus.Unlocked) {
+            editorDrafts.dropCopy()
             scheduleInactivity()
             com.privatevault.app.sync.CloudSyncRunner.request(getApplication())
         }
@@ -1586,6 +1595,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
             }.isSuccess
             biometricGate.clearDailySession()
+            editorDrafts.forgetSaved()
             _requestDailyBiometric.value = true
             val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
             // Later Drive backups open with the new password. Once one is saved, this phone's Drive backups with the
@@ -1659,6 +1669,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, password) }
                     com.privatevault.app.sync.MasterPasswordSync.writeSwitched(db, deviceIdentityStore, key, pending.epoch)
                     biometricGate.clearDailySession()
+                    editorDrafts.forgetSaved()
                     _requestDailyBiometric.value = true
                     // Drive backups move to the new password too, as on the managing device.
                     val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
@@ -2203,6 +2214,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 keyManager.changePassword(current, replacement)
             }
             biometricGate.clearDailySession()
+            editorDrafts.forgetSaved()
             devicePairing.join(db, requireNotNull(sessionKey), link, replacement)
         } finally { current.fill('\u0000'); replacement.fill('\u0000') }
     }
@@ -2490,6 +2502,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (deviceId == null && !wasPaused) runCatching { com.privatevault.app.sync.LanSyncService.start(getApplication()) }
         _securitySettings.value = requireNotNull(dao().settings())
+        editorDrafts.forgetSaved()
         refresh()
         if (deviceId == null && wasManager) notify("This device started a separate sync group and keeps its items. Your other devices stay in the old group until they leave it.", StatusKind.SUCCESS)
         else if (deviceId == null && emptyItems) notify("This device left the sync group and is empty, ready to pair again. Its items are in Recently deleted for 30 days. The managing device is told when it can be reached.", StatusKind.SUCCESS)

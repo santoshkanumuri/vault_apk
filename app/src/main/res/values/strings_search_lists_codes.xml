@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Type lists with folder filters and Windows' sort choices (UI-5), and code tiles that copy on tap (UI-3, PK-9). -->
+<resources>
+    <string name="lists_sort_recent">Recent first</string>
+    <string name="lists_sort_name">Name A–Z</string>
+    <string name="lists_sort_favorites">Favorites first</string>
+    <string name="lists_sort_most_used">Most used</string>
+
+    <string name="lists_folder_all">All</string>
+    <plurals name="lists_folder_all_description">
+        <item quantity="one">All folders, %1$d item</item>
+        <item quantity="other">All folders, %1$d items</item>
+    </plurals>
+    <plurals name="lists_folder_description">
+        <item quantity="one">Folder %1$s, %2$d item</item>
+        <item quantity="other">Folder %1$s, %2$d items</item>
+    </plurals>
+    <string name="lists_new_folder">New folder</string>
+    <string name="lists_folder_actions">Actions for folder %1$s</string>
+    <string name="lists_rename_folder">Rename folder</string>
+    <string name="lists_delete_folder">Delete folder</string>
+
+    <plurals name="lists_count_passwords">
+        <item quantity="one">%1$d password</item>
+        <item quantity="other">%1$d passwords</item>
+    </plurals>
+    <plurals name="lists_count_passwords_of">
+        <item quantity="one">%1$d of %2$d password</item>
+        <item quantity="other">%1$d of %2$d passwords</item>
+    </plurals>
+    <plurals name="lists_count_codes">
+        <item quantity="one">%1$d code</item>
+        <item quantity="other">%1$d codes</item>
+    </plurals>
+    <plurals name="lists_count_codes_of">
+        <item quantity="one">%1$d of %2$d code</item>
+        <item quantity="other">%1$d of %2$d codes</item>
+    </plurals>
+    <plurals name="lists_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="lists_count_notes_of">
+        <item quantity="one">%1$d of %2$d note</item>
+        <item quantity="other">%1$d of %2$d notes</item>
+    </plurals>
+    <plurals name="lists_count_questions">
+        <item quantity="one">%1$d security question</item>
+        <item quantity="other">%1$d security questions</item>
+    </plurals>
+    <plurals name="lists_count_questions_of">
+        <item quantity="one">%1$d of %2$d security question</item>
+        <item quantity="other">%1$d of %2$d security questions</item>
+    </plurals>
+    <plurals name="lists_count_profiles">
+        <item quantity="one">%1$d profile</item>
+        <item quantity="other">%1$d profiles</item>
+    </plurals>
+    <plurals name="lists_count_profiles_of">
+        <item quantity="one">%1$d of %2$d profile</item>
+        <item quantity="other">%1$d of %2$d profiles</item>
+    </plurals>
+    <plurals name="lists_count_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="lists_count_items_of">
+        <item quantity="one">%1$d of %2$d item</item>
+        <item quantity="other">%1$d of %2$d items</item>
+    </plurals>
+
+    <!-- %1$s is the list's name in lower case, such as "passwords". -->
+    <string name="lists_empty_none">No %1$s yet</string>
+    <string name="lists_empty_no_match">No matching %1$s</string>
+    <string name="lists_empty_no_match_body">Try a different name or keyword.</string>
+    <string name="lists_empty_no_match_in_folder_body">Try another word, or choose All to search every folder.</string>
+    <string name="lists_empty_folder">This folder is empty</string>
+    <string name="lists_empty_folder_body">Edit an item to move it here.</string>
+    <!-- %1$s is one item's name in lower case, such as "password". -->
+    <string name="lists_add_item">Add %1$s</string>
+
+    <string name="codes_tile_clip_label">Authenticator code</string>
+    <string name="codes_tile_copy_action">Copy code</string>
+    <string name="codes_tile_open">Open %1$s</string>
+    <string name="codes_tile_untitled">Untitled</string>
+    <!-- %1$s is the next code, such as "123 456". -->
+    <string name="codes_tile_next">Next %1$s</string>
+</resources>

@@ -532,14 +532,12 @@ class BiometricActionGate {
     /** A cipher from the saved key, or from a new one when there is none or Android invalidated it. */
     private fun cipher(keyAlias: String, generate: () -> SecretKey): Cipher {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        try {
-            val saved = keyStore.getKey(keyAlias, null) as? SecretKey
-            if (saved != null) return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, saved) }
-        } catch (failure: Exception) {
-            if (!gateKeyNeedsNewKey(failure)) throw failure
-            keyStore.deleteEntry(keyAlias)
-        }
-        return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, generate()) }
+        return startGateKey(
+            load = { keyStore.getKey(keyAlias, null) as? SecretKey },
+            start = { key -> Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) } },
+            delete = { keyStore.deleteEntry(keyAlias) },
+            generate = generate,
+        )
     }
 
     /** The screen lock key: the PIN, pattern or password for each use. */

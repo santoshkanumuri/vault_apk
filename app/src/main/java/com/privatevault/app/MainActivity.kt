@@ -213,12 +213,16 @@ class MainActivity : FragmentActivity() {
                     // screen lock without one), so only a real check lets this cipher encrypt. A faked callback can't pass.
                     val proven = runCatching { result.cryptoObject?.cipher?.doFinal(ByteArray(16))?.isNotEmpty() == true }.getOrDefault(false)
                     if (proven) onSuccess()
-                    else viewModel.notify("Fingerprint check did not complete.", StatusKind.WARNING)
+                    else viewModel.notify(if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_incomplete)
+                        else "Fingerprint check did not complete.", StatusKind.WARNING)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     if (!biometricDismissed(errorCode))
-                        viewModel.notify(errString.toString().ifBlank { "Fingerprint or face check didn't finish." }, StatusKind.WARNING)
+                        viewModel.notify(errString.toString().ifBlank {
+                            if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_unfinished)
+                            else "Fingerprint or face check didn't finish."
+                        }, StatusKind.WARNING)
                 }
             })
         val info = BiometricPrompt.PromptInfo.Builder().setTitle("Reveal CVV")

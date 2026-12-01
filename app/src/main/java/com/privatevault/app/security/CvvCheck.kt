@@ -11,7 +11,7 @@ internal enum class CvvCheck {
     SCREEN_LOCK,
     /** No screen lock, so Android can't confirm anyone: the CVV stays hidden until one is set up. */
     SET_UP_SCREEN_LOCK,
-    /** Android 10 can't prove a screen lock check to a key: the CVV stays hidden until a fingerprint is set up. */
+    /** Android 10 can't prove a screen lock check to a key: the CVV stays hidden until fingerprint or face unlock is set up. */
     SET_UP_FINGERPRINT,
     /** A fingerprint is set up but its key couldn't be made on Android 10. */
     TRY_AGAIN,
@@ -38,3 +38,19 @@ internal fun cvvCheck(strongEnrolled: Boolean, strongKeyReady: Boolean, screenLo
  */
 internal fun gateKeyNeedsNewKey(failure: Throwable): Boolean =
     failure is InvalidKeyException || failure is UnrecoverableKeyException
+
+/**
+ * Starts the gate with the saved key ([load], [start]), or with a new one ([generate]) when there is none or the
+ * saved one must be replaced ([gateKeyNeedsNewKey]; [delete] removes it first). A new key that fails is not retried.
+ * Pure, so the replacement can be tested without Keystore.
+ */
+internal fun <K : Any, C> startGateKey(load: () -> K?, start: (K) -> C, delete: () -> Unit, generate: () -> K): C {
+    try {
+        val saved = load()
+        if (saved != null) return start(saved)
+    } catch (failure: Exception) {
+        if (!gateKeyNeedsNewKey(failure)) throw failure
+        delete()
+    }
+    return start(generate())
+}

@@ -75,7 +75,6 @@ import com.privatevault.app.security.Totp
 import com.privatevault.app.security.VaultKeyManager
 import com.privatevault.app.security.recentCodeApp
 import com.privatevault.app.security.appSigningIdentity
-import com.privatevault.app.security.loginAuthorized
 import com.privatevault.app.security.loginAuthorizedForDestination
 import com.privatevault.app.security.possibleLoginMatches
 import com.privatevault.app.security.pickerBrowsing
@@ -1109,7 +1108,7 @@ class VaultCodesActivity : FragmentActivity() {
             dismissButton = { TextButton(enabled = !busy, onClick = { generating = false }) { Text(stringResource(R.string.cancel)) } })
         selectedUpdate?.let { entry ->
             AlertDialog(onDismissRequest = { selectedUpdate = null }, title = { Text(stringResource(R.string.update_saved_password)) },
-                text = { Text(stringResource(R.string.replace_the_saved_password_for_at_in_the, entry.primaryValue.toString(), (loginSave?.let(::saveDestination).orEmpty()).toString(), entry.title.toString())) },
+                text = { LoginUpdateMessage(entry, loginSave?.let(::saveDestination).orEmpty(), loginSave?.origin) },
                 confirmButton = { Button(enabled = !busy, onClick = { selectedUpdate = null; saveLogin(entry) }) { Text(stringResource(R.string.replace_password)) } },
                 dismissButton = { TextButton(onClick = { selectedUpdate = null }) { Text(stringResource(R.string.cancel)) } })
         }
@@ -1492,12 +1491,9 @@ class VaultCodesActivity : FragmentActivity() {
         var showPassword by remember(request) { mutableStateOf(false) }
         // Some forms have no username field, or only a guessed one. Then the user types or confirms it, or updates a login that has one.
         val needsUsername = request.username.isBlank() || !request.usernameConfirmed
-        val candidates = entries.filter { entry ->
-            entry.type == EntryType.PASSWORD &&
-                (if (needsUsername) entry.primaryValue.isNotBlank() else com.privatevault.app.security.sameAccount(entry.primaryValue, request.username)) &&
-                (if (request.origin != null) httpsOrigin(entry.tertiaryValue) == request.origin
-                 else loginAuthorized(entry, request.packageName, request.identity))
-        }
+        // The same account at this website, a linked one or another page of the same site, or linked to this app.
+        val candidates = com.privatevault.app.security.loginSaveCandidates(entries, request.origin, request.packageName,
+            request.identity, request.username, anyAccount = needsUsername)
         val identical = candidates.filter { samePassword(it, request.password) }
         val different = candidates.filter { candidate -> identical.none { it.id == candidate.id } }
         val canCreate = !needsUsername || (typedUsername.isNotBlank() && typedUsername.length <= 1024)

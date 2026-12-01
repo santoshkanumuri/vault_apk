@@ -423,7 +423,6 @@
     <!-- Text passed to composables as arguments, including text that fills in values. -->
     <string name="save_the_username_or_email_generated_pas">Save the username or email, generated password, and website link for %1$s before filling. Submit the website form to finish. If it rejects the password, remove the generated login. Your old login will remain unchanged.</string>
     <string name="save_new_login_and_fill">Save new login and fill</string>
-    <string name="replace_the_saved_password_for_at_in_the">Replace the saved password for %1$s at %2$s in \"%3$s\"? The old password is replaced and can\'t be recovered. Groups, photos and the linked authenticator code stay unchanged.</string>
     <string name="fill_and_link">Fill and link</string>
     <string name="showing">showing %1$s</string>
     <string name="nuvori_can_t_confirm_this_page">Nuvori can\'t confirm this page</string>

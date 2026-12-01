@@ -16,12 +16,13 @@
     <string name="backup_health_backing_up">Backing up…</string>
     <string name="backup_health_sign_in_again">Sign in again</string>
     <string name="backup_health_open_settings">Open backup settings</string>
+    <string name="backup_health_allow_notifications">Allow notifications</string>
     <string name="backup_health_notice_failing_title">Google Drive backups aren\'t finishing</string>
     <string name="backup_health_notice_text">Open Nuvori to back up again.</string>
     <string name="backup_health_nudge_title">Protect against a lost phone</string>
     <plurals name="backup_health_nudge_body">
-        <item quantity="one">Your %1$d item is only on this phone. Keep an encrypted backup in Google Drive, or pair a computer so it\'s on two devices.</item>
-        <item quantity="other">Your %1$d items are only on this phone. Keep an encrypted backup in Google Drive, or pair a computer so they\'re on two devices.</item>
+        <item quantity="one">Your %1$d item has no recent copy anywhere else. Keep an encrypted backup in Google Drive, or pair a computer so it\'s on two devices.</item>
+        <item quantity="other">Your %1$d items have no recent copy anywhere else. Keep an encrypted backup in Google Drive, or pair a computer so they\'re on two devices.</item>
     </plurals>
     <string name="backup_health_nudge_turn_on">Turn on Google Drive backup</string>
     <string name="backup_health_nudge_pair">Pair a computer</string>

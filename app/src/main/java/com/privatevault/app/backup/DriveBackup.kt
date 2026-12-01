@@ -332,6 +332,8 @@ internal object DriveBackupRunner {
                 .putLong(BackupHealthKeys.ENABLED_AT, System.currentTimeMillis()).putInt(BackupHealthKeys.FAILED_IN_A_ROW, 0).commit()
         }
         load(context)
+        // So the stale-backup notification can reach this person (Android 13 and later).
+        BackupNoticePermission.request()
     }
 
     /**

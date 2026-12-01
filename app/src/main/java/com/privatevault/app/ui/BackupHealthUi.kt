@@ -1,7 +1,20 @@
 package com.privatevault.app
 
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,9 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -31,13 +46,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privatevault.app.backup.BackupHealthNotice
 import com.privatevault.app.backup.BackupHealthRules
+import com.privatevault.app.backup.BackupNoticePermission
 import com.privatevault.app.backup.BackupNudgeStore
 import com.privatevault.app.backup.BackupWarning
 import com.privatevault.app.backup.DriveBackupRunner
 import com.privatevault.app.backup.DriveBackupStatus
 import com.privatevault.app.controls.TextButton
+import com.privatevault.app.sync.CloudSignInAlert
 import com.privatevault.app.sync.MemberStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -64,13 +87,27 @@ internal object BackupSettingsRequest {
     fun consume() { pending.value = false }
 }
 
-/** Opens Backup and import with [open] once the notification asked for it. Call it once in the unlocked vault. */
+/**
+ * Call once in the unlocked vault. Opens Backup and import with [openBackupSettings] once the
+ * notification asked for it, and asks for Android's notification permission once Google Drive
+ * backup was turned on ([BackupNoticePermission]).
+ */
 @Composable
-internal fun BackupSettingsRequestEffect(open: () -> Unit) {
+internal fun BackupHealthEffects(openBackupSettings: () -> Unit) {
     val requested by BackupSettingsRequest.requested.collectAsStateWithLifecycle()
-    val latest by rememberUpdatedState(open)
+    val latest by rememberUpdatedState(openBackupSettings)
     LaunchedEffect(requested) {
         if (requested) { BackupSettingsRequest.consume(); latest() }
+    }
+    val context = LocalContext.current
+    val askPermission by BackupNoticePermission.pending.collectAsStateWithLifecycle()
+    // Nothing to do with the answer: a later warning posts the notification only if it was allowed.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(askPermission) {
+        if (!askPermission) return@LaunchedEffect
+        BackupNoticePermission.consume()
+        if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionGranted(context))
+            runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 }
 
@@ -102,7 +139,8 @@ internal fun BackupHealthHome(viewModel: VaultViewModel, itemCount: Int, openSet
 
 /**
  * Whether the "Protect against a lost phone" nudge is due ([BackupHealthRules.protectNudge]). False
- * until the paired devices and the saved facts are known, so it never flashes for a paired phone.
+ * until the paired devices, Drive backup's state and the saved facts are known, so it never flashes
+ * for a phone that is paired or already backs up.
  */
 @Composable
 internal fun rememberProtectNudgeDue(viewModel: VaultViewModel, itemCount: Int): Boolean {
@@ -112,7 +150,15 @@ internal fun rememberProtectNudgeDue(viewModel: VaultViewModel, itemCount: Int):
     val members by viewModel.pairedDevices.collectAsStateWithLifecycle()
     // Set by the same refresh that reads the paired devices, so it tells that they are known.
     val local by viewModel.localSyncDevice.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { BackupNudgeStore.load(context.applicationContext) } } }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // Whether Drive backup is on comes first, so the nudge never shows for a moment before it is known.
+                DriveBackupRunner.load(context.applicationContext)
+                BackupNudgeStore.load(context.applicationContext)
+            }
+        }
+    }
     if (!facts.loaded || local == null) return false
     return BackupHealthRules.protectNudge(itemCount, members.count { it.status == MemberStatus.ACTIVE.name },
         status.enabled, status.lastBackupAt, facts.lastExportAt, facts.dismissed, System.currentTimeMillis())
@@ -142,10 +188,16 @@ internal fun ProtectNudgeCard(itemCount: Int, onTurnOnBackup: () -> Unit, onPair
     }
 }
 
-/** The warning row: what is wrong, the fix in one sentence, and the one action that helps. */
+/**
+ * The warning row: what is wrong, the fix in one sentence, and the one action that helps. While
+ * Android blocks the backup notification it also offers to allow it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackupWarningBanner(warning: BackupWarning, status: DriveBackupStatus, onOpen: () -> Unit, onBackUpNow: () -> Unit) {
     val resources = LocalContext.current.resources
+    val noticesAllowed = rememberBackupNoticesAllowed()
+    val allowNotices = rememberAllowBackupNotices()
     val title = when (warning) {
         is BackupWarning.Failing -> resources.getQuantityString(R.plurals.backup_health_failed_in_a_row, warning.attempts, warning.attempts)
         is BackupWarning.Stale -> if (warning.never) stringResource(R.string.backup_health_never_title)
@@ -166,21 +218,84 @@ private fun BackupWarningBanner(warning: BackupWarning, status: DriveBackupStatu
                 Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                when {
-                    status.running -> Text(stringResource(R.string.backup_health_backing_up), Modifier.padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.labelLarge, color = colors.accent)
-                    status.needsSignIn -> TextButton(onClick = onOpen) {
-                        Text(stringResource(R.string.backup_health_sign_in_again), color = colors.accent)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    when {
+                        status.running -> Text(stringResource(R.string.backup_health_backing_up), Modifier.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.labelLarge, color = colors.accent)
+                        status.needsSignIn -> TextButton(onClick = onOpen) {
+                            Text(stringResource(R.string.backup_health_sign_in_again), color = colors.accent)
+                        }
+                        // A key this vault can't open needs backups turned off and on, in settings.
+                        status.lastError == DriveBackupRunner.KEY_MISSING -> TextButton(onClick = onOpen) {
+                            Text(stringResource(R.string.backup_health_open_settings), color = colors.accent)
+                        }
+                        else -> TextButton(onClick = onBackUpNow) {
+                            Text(stringResource(R.string.backup_health_back_up_now), color = colors.accent)
+                        }
                     }
-                    // A key this vault can't open needs backups turned off and on, in settings.
-                    status.lastError == DriveBackupRunner.KEY_MISSING -> TextButton(onClick = onOpen) {
-                        Text(stringResource(R.string.backup_health_open_settings), color = colors.accent)
-                    }
-                    else -> TextButton(onClick = onBackUpNow) {
-                        Text(stringResource(R.string.backup_health_back_up_now), color = colors.accent)
+                    if (!noticesAllowed) TextButton(onClick = allowNotices) {
+                        Text(stringResource(R.string.backup_health_allow_notifications), color = colors.accent)
                     }
                 }
             }
         }
     }
+}
+
+/** True while Android lets the backup notification show. Checked again each time the screen resumes. */
+@Composable
+private fun rememberBackupNoticesAllowed(): Boolean {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(BackupHealthNotice.allowed(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) allowed = BackupHealthNotice.allowed(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return allowed
+}
+
+/**
+ * A way back for someone who said no: Android's own question while it still asks (Android 13 and
+ * later), and otherwise Nuvori's notification settings.
+ */
+@Composable
+private fun rememberAllowBackupNotices(): () -> Unit {
+    val context = LocalContext.current
+    var askedBefore by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // No answer and no question shown: Android no longer asks, so only settings can allow it.
+        val activity = context.findActivity()
+        if (!granted && !askedBefore && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS))
+            openNotificationSettings(context)
+    }
+    return {
+        val activity = context.findActivity()
+        if (Build.VERSION.SDK_INT >= 33 && activity != null && !notificationPermissionGranted(context)) {
+            askedBefore = ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+            runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure { openNotificationSettings(context) }
+        } else openNotificationSettings(context)
+    }
+}
+
+private fun notificationPermissionGranted(context: Context) =
+    Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+/** Nuvori's notification settings, or the "Sync needs you" channel's when only that channel is blocked. */
+private fun openNotificationSettings(context: Context) {
+    val appAllowed = context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
+    val intent = if (appAllowed) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CloudSignInAlert.CHANNEL)
+        else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    runCatching { context.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -136,11 +136,31 @@ internal object BackupNudgeStore {
 }
 
 /**
+ * Turning on Google Drive backup asks once for Android's notification permission (Android 13 and
+ * later), so the stale-backup notification can reach someone who never turned on Wi-Fi sync. The
+ * unlocked vault's screen makes the request ([com.privatevault.app.BackupHealthEffects]).
+ */
+internal object BackupNoticePermission {
+    private val mutablePending = MutableStateFlow(false)
+    val pending: StateFlow<Boolean> = mutablePending.asStateFlow()
+    fun request() { mutablePending.value = true }
+    fun consume() { mutablePending.value = false }
+}
+
+/**
  * The stale-backup notification, on the "Sync needs you" channel ([CloudSignInAlert]). It names no
  * account or file, and it opens Backup and import.
  */
 internal object BackupHealthNotice {
     private const val NOTIFICATION_ID = 413
+
+    /** True when Android lets the notification show: notifications on for Nuvori and the channel not blocked. */
+    fun allowed(context: Context): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = manager.getNotificationChannel(CloudSignInAlert.CHANNEL) ?: return true
+        return channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     /** Posts the notification when [warning] calls for one and none was posted this week; clears it when healthy. */
     fun update(context: Context, saved: SharedPreferences, warning: BackupWarning?, now: Long) {
@@ -156,7 +176,7 @@ internal object BackupHealthNotice {
     /** True when the notification was handed to Android. */
     private fun post(context: Context, warning: BackupWarning): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        if (!manager.areNotificationsEnabled()) return false
+        if (!allowed(context)) return false
         CloudSignInAlert.createChannel(manager)
         val resources = context.resources
         val title = when (warning) {

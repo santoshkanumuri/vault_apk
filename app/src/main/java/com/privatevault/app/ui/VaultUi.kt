@@ -519,7 +519,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val openSettings: (String?) -> Unit = { page -> navigate {
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
-    BackupSettingsRequestEffect { openSettings("Backup and import") }
+    BackupHealthEffects { openSettings("Backup and import") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPick) {
         // A file chosen while the vault locked: its page continues the action (see SettingsDialog).

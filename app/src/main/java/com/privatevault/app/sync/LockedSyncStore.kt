@@ -1171,6 +1171,10 @@ internal class LockedSyncStore(private val context: Context,
 
     @Synchronized fun queuedCount(): Int = incoming.listFiles().orEmpty().count { it.name.matches(HASH) }
 
+    /** PK-1: a waiting change from another device may add a passkey, so the passkey site index can be behind. */
+    @Synchronized fun queuesPasskeyChange(): Boolean =
+        queuedCount() > 0 && incomingPointers().any { it.meta.entityType == "passkey" && it.meta.kind != "delete" }
+
     @Synchronized fun rejectedCount(): Int = rejected.listFiles().orEmpty().count {
         it.name.matches(HASH)
     }

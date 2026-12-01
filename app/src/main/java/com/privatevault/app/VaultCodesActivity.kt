@@ -183,6 +183,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var autofillMode = false
     /** Set when a "Just signed in" tap came too late: the section hides and the normal list remains. */
     private var codeAfterLoginRefused by mutableStateOf(false)
+    /** AF-4: set at unlock; the first moment this window is in front, the only matching login fills. */
+    private var singleMatchPending = false
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable { dismissPicker() }
     private var inactivityTimeoutMs = 60_000L
@@ -324,6 +326,9 @@ class VaultCodesActivity : FragmentActivity() {
                         // Profile and card fills skip it: they never read passwords.
                         if (profileFill == null && cardFill == null)
                             com.privatevault.app.sync.UnlockedSyncApply.applyWaiting(applicationContext, database, requireNotNull(key))
+                        // PK-1: the passkey sheet's site index follows this unlock and what it just applied.
+                        if (profileFill == null && cardFill == null) com.privatevault.app.passkeys.PasskeySiteIndexStore
+                            .refresh(applicationContext) { database.dao().passkeySummaries().map { it.rpId } }
                         loadedIcons = runCatching { database.syncedSiteIcons().all() }.getOrDefault(emptyList())
                         val settings = database.dao().settings()
                         masterInterval = com.privatevault.app.security.capMasterPasswordInterval(settings?.masterPasswordIntervalMs ?: 86_400_000L)
@@ -367,6 +372,8 @@ class VaultCodesActivity : FragmentActivity() {
                     com.privatevault.app.sync.SyncedSiteIconCache.open(SITE_ICON_CACHE_OWNER, loadedIcons)
                     entries = loaded; unlocked = true; onUserInteraction()
                     if (intent.getBooleanExtra("keyboard_suggestions", false)) returnKeyboardSuggestions()
+                    singleMatchPending = loginFill != null
+                    fillSingleMatchWhenFocused()
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
@@ -686,6 +693,8 @@ class VaultCodesActivity : FragmentActivity() {
                                 appLabel(caller) ?: caller, appIconPng(caller))
                             com.privatevault.app.sync.LocalPasskeyChangeWriter(db,
                                 com.privatevault.app.sync.AndroidDeviceIdentityStore(applicationContext)).save(created, key, origin)
+                            // PK-1: the passkey sheet offers Nuvori for this site from now on.
+                            com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(applicationContext) { db.dao().passkeySummaries().map { it.rpId } }
                             com.privatevault.app.sync.LanSyncService.publishCredentialChanges(applicationContext, db)
                             Intent().also { androidx.credentials.provider.PendingIntentHandler.setCreateCredentialResponse(it, androidx.credentials.CreatePublicKeyCredentialResponse(response)) }
                         } else {
@@ -760,6 +769,7 @@ class VaultCodesActivity : FragmentActivity() {
         generatedUsername: String? = null,
         confirmedDialogAction: Boolean = false,
         grant: PickerFillGrant = PickerFillGrant.LINKED,
+        announce: Boolean = false,
     ) {
         val request = loginFill ?: return
         if (!pickerVisible || !unlocked || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
@@ -855,10 +865,44 @@ class VaultCodesActivity : FragmentActivity() {
             val codeNext = rememberForCodeStep(entry, request)
             // The optional clipboard fallback runs while this window is still in front.
             val copied = copyLinkedCode(entry)
-            if (copied != null) toast("Login filled. Code for $copied copied.", long = true)
-            else if (codeNext) toast("Login filled. If the next screen asks for a code, choose Nuvori there.", long = true)
-        } else RecentLoginFills.clear()
+            // AF-4: a fill nobody tapped names the account it used.
+            val account = entry.primaryValue.ifBlank { entry.title }
+            if (copied != null) toast(if (announce) getString(R.string.fewer_taps_filled_code_copied, account, copied) else "Login filled. Code for $copied copied.", long = true)
+            else if (codeNext) toast(if (announce) getString(R.string.fewer_taps_filled_code_next, account) else "Login filled. If the next screen asks for a code, choose Nuvori there.", long = true)
+            else if (announce) toast(getString(R.string.fewer_taps_filled, account))
+        } else {
+            RecentLoginFills.clear()
+            if (announce && entry != null) toast(getString(R.string.fewer_taps_filled, entry.primaryValue.ifBlank { entry.title }))
+        }
         dismissPicker()
+    }
+
+    /**
+     * AF-4 ([singleMatchLogin]): once after unlock, as soon as this window is in front again, fill the only login the
+     * list would show. Everything else (two or more logins, codes, new passwords, pages Nuvori can't confirm, in-app
+     * pages, a sign-in reminder, the setting off) keeps the list. [fillLogin] makes every check a tap would.
+     */
+    private fun fillSingleMatchWhenFocused() {
+        if (!singleMatchPending || !hasWindowFocus() || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        singleMatchPending = false
+        val request = loginFill ?: return
+        if (busy || !pickerVisible || !unlocked || pendingLoginLink != null || generating) return
+        val rules = com.privatevault.app.autofill.SingleMatchRequest(
+            enabled = com.privatevault.app.autofill.SingleMatchFill.enabled(this),
+            accountPicker = intent.hasExtra("login_fill_token") && passwordCredentialOperation == null &&
+                !intent.getBooleanExtra("keyboard_suggestions", false),
+            codeRequest = request.otp != null,
+            newPassword = request.newPasswords.isNotEmpty(),
+            unverified = request.unverified,
+            embeddedWebView = request.embeddedWebView,
+            signInReminder = signInReminder != null,
+        )
+        com.privatevault.app.autofill.singleMatchLogin(request, entries, rules)?.let { fillLogin(it, announce = true) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fillSingleMatchWhenFocused()
     }
 
     /**

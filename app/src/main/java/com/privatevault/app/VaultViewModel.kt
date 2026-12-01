@@ -1099,6 +1099,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         // "Lock now" also ends Quick copy. Background and inactivity locks of this app leave it alone: Quick copy is a
         // separate session, and it must not end while you paste on a payment page. It has its own 3-minute limit.
         if (reason == LockReason.MANUAL) com.privatevault.app.QuickCopySession.end(getApplication())
+        // A copied value leaves the clipboard on "Lock now" and screen off, even when the vault was already locked.
+        if (com.privatevault.app.security.lockClearsClipboard(reason))
+            com.privatevault.app.security.ClipboardGuard.clearIfPending(getApplication())
         devicePairing.cancel()
         cancelPasswordImport()
         cancelPasswordDuplicateReview()

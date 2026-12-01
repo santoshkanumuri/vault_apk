@@ -1,28 +1,24 @@
 package com.privatevault.app
 
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.PersistableBundle
 import android.service.quicksettings.TileService
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
-import androidx.core.content.getSystemService
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
@@ -31,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import com.privatevault.app.nfc.NfcCardReader
+import com.privatevault.app.notes.rememberSensitiveClipboard
 import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.BiometricActionGate
 
@@ -71,16 +68,20 @@ class MainActivity : FragmentActivity() {
             }
         }.also { registerReceiver(it, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
         setContent {
-            PrivateVaultApp(
-                viewModel = viewModel,
-                biometricAvailable = biometricAvailable(),
-                onBiometricUnlock = ::showBiometricPrompt,
-                onEnableDailyBiometric = ::enableDailyBiometric,
-                onBiometricAction = ::showBiometricAction,
-                onCopySecret = ::copySecret,
-                openSyncSettings = syncSettingsRequested,
-                onSyncSettingsOpened = { syncSettingsRequested = false }
-            )
+            // Copy or cut in any text field (a shown password or answer, a card number, the master password) goes
+            // through ClipboardGuard too, like the copy buttons.
+            CompositionLocalProvider(LocalClipboardManager provides rememberSensitiveClipboard("Text")) {
+                PrivateVaultApp(
+                    viewModel = viewModel,
+                    biometricAvailable = biometricAvailable(),
+                    onBiometricUnlock = ::showBiometricPrompt,
+                    onEnableDailyBiometric = ::enableDailyBiometric,
+                    onBiometricAction = ::showBiometricAction,
+                    onCopySecret = ::copySecret,
+                    openSyncSettings = syncSettingsRequested,
+                    onSyncSettingsOpened = { syncSettingsRequested = false }
+                )
+            }
         }
     }
 
@@ -209,23 +210,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun copySecret(label: String, value: String) {
-        val clipboard = getSystemService<ClipboardManager>() ?: return
-        val token = java.util.UUID.randomUUID().toString()
-        val clip = ClipData.newPlainText(label, value)
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
-            putString("vault_clip_token", token)
-        }
-        if (runCatching { clipboard.setPrimaryClip(clip) }.isFailure) {
+        if (runCatching { com.privatevault.app.security.ClipboardGuard.copy(this, label, value) }.isFailure) {
             viewModel.notify("Couldn't copy $label.", StatusKind.ERROR)
             return
         }
-        // Android may deny background clipboard access. Never erase a newer clipboard item.
-        Handler(Looper.getMainLooper()).postDelayed({
-            runCatching {
-                if (clipboard.primaryClipDescription?.extras?.getString("vault_clip_token") == token) clipboard.clearPrimaryClip()
-            }
-        }, 30_000)
         viewModel.notify("$label copied", StatusKind.SUCCESS)
     }
 }

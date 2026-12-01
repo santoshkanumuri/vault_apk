@@ -61,6 +61,7 @@
             <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
         </service>
         <receiver android:name=".QuickCopyReceiver" android:exported="false" />
+        <receiver android:name=".security.ClipboardClearReceiver" android:exported="false" />
         <service android:name=".VaultCodesTileService" android:exported="true"
             android:label="Quick copy" android:icon="@drawable/ic_vault_codes"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

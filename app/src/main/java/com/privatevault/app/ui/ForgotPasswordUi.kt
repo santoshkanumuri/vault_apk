@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import androidx.fragment.app.FragmentActivity
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.security.PasswordCrypto
+import kotlinx.coroutines.flow.first
 import javax.crypto.Cipher
 
 /*
@@ -105,6 +107,15 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
     var replacement by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var prompting by remember { mutableStateOf(false) }
+    // Closes once a new password is submitted. After the screen rotates during the fingerprint or face prompt, the
+    // prompt still answers the dialog shown before, so the one shown now closes here instead of staying open empty.
+    val currentOnClose by rememberUpdatedState(onClose)
+    LaunchedEffect(Unit) {
+        val shown = viewModel.forgotPasswordSubmissions.value
+        viewModel.forgotPasswordSubmissions.first { it != shown }
+        prompting = false; replacement = ""; confirm = ""
+        currentOnClose()
+    }
     val check = found
     val option = check?.let {
         forgotPasswordOption(unlocked = true, biometricSession = it.biometricSession && strongBiometric && activity != null, role = it.role)

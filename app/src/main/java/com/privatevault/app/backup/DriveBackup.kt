@@ -228,6 +228,9 @@ internal object DriveBackupRunner {
     private const val KEY_FILE = "drive-backup-key.bin"
     /** When the master password last changed while this phone may still have backups with the old one (L-16). */
     private const val PASSWORD_CHANGED_AT = "password_changed_at"
+    /** Forgot it? (SEC-3a): this phone's newest backup made before this time stays until the next ([OldPasswordBackupHold]). */
+    private const val OLD_PASSWORD_HELD_BEFORE = "old_password_held_before"
+    private const val OLD_PASSWORD_HELD_UNTIL = "old_password_held_until"
     /** A backup may be large (photos); a download above this is refused. */
     private const val MAX_DOWNLOAD = 4L * 1024 * 1024 * 1024
 
@@ -290,11 +293,18 @@ internal object DriveBackupRunner {
      * After a master password change: the next backups open with [password], and (security review
      * L-16) once one of them is in the Drive, this phone's backups that open with the old password
      * are deleted. The time is kept even while backups are off, so turning them on later still
-     * removes the old files after the first new backup.
+     * removes the old files after the first new backup. [holdOldBackup] (Forgot it?) keeps this
+     * phone's newest backup with the old password for 30 days first ([OldPasswordBackupHold]).
      */
-    suspend fun changePassword(context: Context, password: CharArray, vaultKey: ByteArray) = withContext(Dispatchers.Default) {
+    suspend fun changePassword(context: Context, password: CharArray, vaultKey: ByteArray,
+        holdOldBackup: Boolean = false) = withContext(Dispatchers.Default) {
         mutex.withLock {
-            preferences(context).edit().putLong(PASSWORD_CHANGED_AT, System.currentTimeMillis()).commit()
+            val saved = preferences(context)
+            val now = System.currentTimeMillis()
+            saved.edit().putLong(PASSWORD_CHANGED_AT, now).apply {
+                if (holdOldBackup) OldPasswordBackupHold.after(now, saved.getLong(OLD_PASSWORD_HELD_BEFORE, 0L),
+                    saved.getLong(OLD_PASSWORD_HELD_UNTIL, 0L)).let { putLong(OLD_PASSWORD_HELD_BEFORE, it.before).putLong(OLD_PASSWORD_HELD_UNTIL, it.until) }
+            }.commit()
             if (status.value.enabled) BackupCipher.create(password, vaultKdf(context)).use { key -> keyFile(context).save(key, vaultKey) }
         }
     }
@@ -367,7 +377,8 @@ internal object DriveBackupRunner {
                 error = KEY_MISSING
             } else key.use {
                 val temporary = File(app.cacheDir, "drive-backup-${java.util.UUID.randomUUID()}.tmp")
-                val drive = GoogleBackupDrive(GoogleDrive(GoogleDriveAccess(app)))
+                val drive = HoldingBackupDrive(GoogleBackupDrive(GoogleDrive(GoogleDriveAccess(app))), backupId,
+                    saved.getLong(OLD_PASSWORD_HELD_BEFORE, 0L), saved.getLong(OLD_PASSWORD_HELD_UNTIL, 0L), now)
                 val changedAt = saved.getLong(PASSWORD_CHANGED_AT, 0L)
                 val uploaded = DriveBackupPass.run(drive, backupId, now, temporary, changedAt) { output ->
                     manager.export(output, it, vaultKey)
@@ -420,5 +431,22 @@ internal object DriveBackupRunner {
         CloudError.QUOTA -> "Your Google Drive is full. Free some space, then back up again."
         CloudError.BUSY -> "Google Drive is busy. The backup runs again later."
         CloudError.NOT_FOUND, CloudError.OTHER -> "The backup didn't finish. It runs again later."
+    }
+}
+
+/**
+ * Forgot it? safety net ([OldPasswordBackupHold]): [drive], except that it never deletes the backup held for the old
+ * master password while the hold runs ([heldBefore], [heldUntil]). Each backup uses a new one with its own [now].
+ */
+internal class HoldingBackupDrive(private val drive: BackupDrive, private val backupId: String,
+    private val heldBefore: Long, private val heldUntil: Long, private val now: Long) : BackupDrive by drive {
+    private val held by lazy {
+        val own = DriveBackupPlan.available(drive.list()).filter { it.backupId == backupId }
+        OldPasswordBackupHold.held(own.map { it.fileId to it.createdAt }, heldBefore, heldUntil, now)
+    }
+
+    override fun delete(id: String) {
+        if (heldBefore > 0 && now < heldUntil && id == held) return
+        drive.delete(id)
     }
 }

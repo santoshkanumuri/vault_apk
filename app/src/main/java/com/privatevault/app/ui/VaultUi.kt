@@ -2605,8 +2605,12 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     SettingsSecondaryButton("Change master password", icon = NuvoriIcons.Password, enabled = !hasPairedDevices,
                         onClick = { action = "password" })
                     // Change stays off while paired; Forgot it? follows the group's rules (only the managing device sets one).
-                    if (hasPairedDevices) TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.forgot_password_title))
+                    if (hasPairedDevices) {
+                        TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.forgot_password_title))
+                        }
+                        Text(stringResource(R.string.forgot_password_paired_note), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

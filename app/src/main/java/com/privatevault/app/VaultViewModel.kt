@@ -1618,6 +1618,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** When the lock screen's Forgot it? asked for a fingerprint or face unlock (elapsed realtime), or 0. */
     @Volatile private var forgotPasswordRequestedAt = 0L
 
+    /**
+     * Counts [setForgottenPassword] calls. The new password dialog closes when it changes, so one shown again after the
+     * screen rotated during the fingerprint or face prompt closes as well ([ForgotMasterPasswordDialog]).
+     */
+    private val _forgotPasswordSubmissions = MutableStateFlow(0)
+    val forgotPasswordSubmissions: kotlinx.coroutines.flow.StateFlow<Int> = _forgotPasswordSubmissions.asStateFlow()
+
     /** The lock screen's Forgot it?: the new password dialog opens after the fingerprint or face unlock that follows. */
     fun requestForgotPasswordAfterUnlock() { forgotPasswordRequestedAt = android.os.SystemClock.elapsedRealtime() }
 
@@ -1660,6 +1667,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * own end, and this flow never makes it last longer.
      */
     fun setForgottenPassword(authenticated: Cipher, replacement: CharArray) = securedLaunch(forgotText(R.string.forgot_password_failed)) {
+        _forgotPasswordSubmissions.value += 1
         val open = sessionKey?.copyOf()
         var proven: ByteArray? = null
         try {
@@ -1678,25 +1686,33 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             // password writes it.
             if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, replacement) }
+            // Wrong tries with the old password no longer count: the new one works at once, as after an unlock.
+            preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
             val checkSaved = group == null || runCatching {
                 val copy = key.copyOf()
                 try { writeMasterPasswordCheck(db, copy, group, replacement) } finally { copy.fill(0) }
                 preferences.edit().remove(MASTER_PASSWORD_CHECK_OWED).commit()
                 runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
             }.isSuccess
-            // Drive backups move to the new password as in changePassword (L-16 then deletes the old ones).
+            // Drive backups move to the new password as in changePassword (L-16 then deletes the old ones), except that
+            // this phone's newest backup with the old password stays for 30 days (OldPasswordBackupHold).
             val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
             val driveMoved = runCatching {
                 val copy = key.copyOf()
-                try { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), replacement, copy) }
+                try { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), replacement, copy, holdOldBackup = true) }
                 finally { copy.fill(0) }
             }.isSuccess
-            if (driveBackup) requestDriveBackup(force = true)
+            // A backup key still under the old password must make no more backups with a password the user forgot:
+            // Drive backup turns off (its files stay) until it's turned on again with the new password.
+            val driveOff = driveBackup && !driveMoved &&
+                runCatching { com.privatevault.app.backup.DriveBackupRunner.turnOff(getApplication()) }.isSuccess
+            if (driveBackup && driveMoved) requestDriveBackup(force = true)
             val message = listOfNotNull(
                 forgotText(R.string.forgot_password_done),
                 when {
                     !driveBackup -> null
                     driveMoved -> forgotText(R.string.forgot_password_done_drive)
+                    driveOff -> forgotText(R.string.forgot_password_done_drive_off)
                     else -> forgotText(R.string.forgot_password_done_drive_failed)
                 },
                 forgotText(R.string.forgot_password_done_files),

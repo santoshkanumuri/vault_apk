@@ -519,6 +519,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val openSettings: (String?) -> Unit = { page -> navigate {
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
+    BackupSettingsRequestEffect { openSettings("Backup and import") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPick) {
         // A file chosen while the vault locked: its page continues the action (see SettingsDialog).
@@ -603,7 +604,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
                 openDevices = { openSettings("Android devices") },
                 onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-                switchBanner = { MasterPasswordSwitchBanner(viewModel) })
+                switchBanner = { MasterPasswordSwitchBanner(viewModel); BackupHealthHome(viewModel, entries.size, openSettings) })
             else {
                 val results = remember(entries, searchQuery) { entriesForTab(entries, VaultTab.HOME, searchQuery, "Default") }
                 GlobalSearchResults(results, groups.filter { it.folderType != null &&

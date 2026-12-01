@@ -1055,6 +1055,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         driveBackupJob?.cancel()
         driveBackupJob = viewModelScope.launch {
             com.privatevault.app.backup.DriveBackupRunner.load(getApplication())
+            // SYNC-1: a due backup starts from this unlock even if the app is left or locked right away.
+            sessionKey?.copyOf()?.let { com.privatevault.app.backup.DriveBackupRunner.requestAfterUnlock(getApplication(), it) }
             delay(DRIVE_BACKUP_FIRST_CHECK_MS)
             while (database === db && _status.value is VaultStatus.Unlocked) {
                 if (!backgrounded) requestDriveBackup(force = false)
@@ -1730,6 +1732,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
             val output = requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "w"))
             output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, requireNotNull(sessionKey)) }
+            com.privatevault.app.backup.BackupNudgeStore.exported(getApplication())
             notify("Encrypted backup created.", StatusKind.SUCCESS)
         } finally {
             password.fill('\u0000')

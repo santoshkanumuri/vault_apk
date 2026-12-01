@@ -37,6 +37,8 @@ import com.privatevault.app.security.BiometricActionGate
 class MainActivity : FragmentActivity() {
     companion object {
         const val ACTION_OPEN_SYNC_SETTINGS = "com.privatevault.app.OPEN_SYNC_SETTINGS"
+        /** The stale-backup notification: opens Backup and import ([BackupSettingsRequest]). */
+        const val ACTION_OPEN_BACKUP_SETTINGS = "com.privatevault.app.OPEN_BACKUP_SETTINGS"
     }
 
     private lateinit var viewModel: VaultViewModel
@@ -50,6 +52,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         syncSettingsRequested = opensSyncSettings(intent)
+        if (savedInstanceState == null && intent?.action == ACTION_OPEN_BACKUP_SETTINGS) BackupSettingsRequest.request()
         val emulatorDebug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             Build.FINGERPRINT.contains("sdk_gphone")
         if (!emulatorDebug) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -88,6 +91,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (opensSyncSettings(intent)) syncSettingsRequested = true
+        if (intent.action == ACTION_OPEN_BACKUP_SETTINGS) BackupSettingsRequest.request()
     }
 
     @Suppress("DEPRECATION")

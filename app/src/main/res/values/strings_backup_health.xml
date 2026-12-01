@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backup health on Home and in the notification (SYNC-1). -->
+<resources>
+    <plurals name="backup_health_last_backup_days">
+        <item quantity="one">Your last backup was %1$d day ago</item>
+        <item quantity="other">Your last backup was %1$d days ago</item>
+    </plurals>
+    <string name="backup_health_never_title">Your vault hasn\'t been backed up yet</string>
+    <plurals name="backup_health_failed_in_a_row">
+        <item quantity="one">Your last backup didn\'t finish</item>
+        <item quantity="other">Your last %1$d backups didn\'t finish</item>
+    </plurals>
+    <string name="backup_health_stale_detail">A fresh backup keeps your recent changes safe if this phone is lost.</string>
+    <string name="backup_health_failing_detail">Open backup settings to see what needs fixing.</string>
+    <string name="backup_health_back_up_now">Back up now</string>
+    <string name="backup_health_backing_up">Backing up…</string>
+    <string name="backup_health_sign_in_again">Sign in again</string>
+    <string name="backup_health_open_settings">Open backup settings</string>
+    <string name="backup_health_notice_failing_title">Google Drive backups aren\'t finishing</string>
+    <string name="backup_health_notice_text">Open Nuvori to back up again.</string>
+    <string name="backup_health_nudge_title">Protect against a lost phone</string>
+    <plurals name="backup_health_nudge_body">
+        <item quantity="one">Your %1$d item is only on this phone. Keep an encrypted backup in Google Drive, or pair a computer so it\'s on two devices.</item>
+        <item quantity="other">Your %1$d items are only on this phone. Keep an encrypted backup in Google Drive, or pair a computer so they\'re on two devices.</item>
+    </plurals>
+    <string name="backup_health_nudge_turn_on">Turn on Google Drive backup</string>
+    <string name="backup_health_nudge_pair">Pair a computer</string>
+    <string name="backup_health_nudge_dismiss">Dismiss</string>
+</resources>

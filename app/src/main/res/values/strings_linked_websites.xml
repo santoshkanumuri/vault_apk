@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A login's linked websites (detail, editor and Open website) and the autofill Update saved password dialog. -->
+<resources>
+    <string name="linked_websites_also_fills_on">Also fills on</string>
+    <string name="linked_websites_detail_hint">Nuvori fills this login on these websites too. To remove one, edit the login.</string>
+    <string name="linked_websites_open_website">Open website</string>
+    <string name="linked_websites_open_named">Open %1$s</string>
+    <string name="linked_websites_cannot_open">No app on this phone can open this website.</string>
+    <string name="linked_websites_remove_named">Remove %1$s</string>
+    <string name="linked_websites_add">Add a website</string>
+    <string name="linked_websites_editor_hint">Nuvori fills this login on its website and on each website listed here. Add only websites of the same service, and remove any you don\'t recognize.</string>
+    <string name="linked_websites_add_title">Add a website</string>
+    <string name="linked_websites_add_text">This login will fill on this website like on its own. Add it only if it belongs to the same service.</string>
+    <string name="linked_websites_add_field">Website</string>
+    <string name="linked_websites_add_placeholder">accounts.example.com</string>
+    <string name="linked_websites_add_ready">Adds %1$s</string>
+    <string name="linked_websites_add_not_https">Enter an https website, like accounts.example.com.</string>
+    <string name="linked_websites_add_main">This is the login\'s own website. It fills there already.</string>
+    <string name="linked_websites_add_already">This website is already linked.</string>
+    <string name="linked_websites_add_confirm">Add</string>
+    <string name="login_update_replace">Replace the saved password for %1$s at %2$s in \"%3$s\"? The old password stays in Previous passwords on this phone. Groups, photos and the linked authenticator code stay unchanged.</string>
+    <string name="login_update_links_same_site">This login is saved for %1$s, another page of the same site. After the update it also fills on %2$s.</string>
+    <string name="login_update_links">After the update it also fills on %1$s.</string>
+</resources>

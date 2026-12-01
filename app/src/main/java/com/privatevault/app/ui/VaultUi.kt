@@ -1501,6 +1501,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = actionsMenuExpanded, onDismissRequest = { actionsMenuExpanded = false }) {
+                    OpenWebsiteMenuItem(item.entry, viewModel) { actionsMenuExpanded = false }
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_photo)) }, onClick = { actionsMenuExpanded = false; addPhoto() },
                         leadingIcon = { Icon(NuvoriIcons.AddPhoto, null, Modifier.size(18.dp)) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.camera)) }, onClick = { actionsMenuExpanded = false; openCamera() },
@@ -1565,6 +1566,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle("Security") }
                 item { SecretRow("Password", item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy) }
                 item { PreviousPasswords(viewModel, item.entry.id, item.entry.updatedAt, copy) }
+                linkedWebsiteItems(item.entry, viewModel) { SectionTitle(it) }
                 val linked = vaultEntries.firstOrNull { it.entry.id == item.entry.linkedAuthenticatorId && it.entry.type == EntryType.AUTHENTICATOR }?.entry
                 if (linked != null) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1832,6 +1834,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     var network by remember { mutableStateOf(existing?.network.orEmpty()) }
     var loginApps by remember { mutableStateOf(existing?.linkedApps.orEmpty()) }
     var loginSignatures by remember { mutableStateOf(existing?.autofillSignatures.orEmpty()) }
+    var loginOrigins by remember { mutableStateOf(existing?.autofillOrigins.orEmpty()) }
     var linkedCode by remember { mutableStateOf(existing?.linkedAuthenticatorId.orEmpty()) }
     val nfcEnabled by viewModel.nfcEnabled.collectAsStateWithLifecycle()
     val scanning by viewModel.nfcScanning.collectAsStateWithLifecycle()
@@ -1878,7 +1881,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                         Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = {
-                    val edited = (existing ?: VaultEntry(type = type, title = title)).copy(title = title.trim(), primaryValue = if (type == EntryType.AUTOFILL) profile.encode() else primary.trim(), secondaryValue = if (type == EntryType.CARD) secondary.trim() else secondary, tertiaryValue = tertiary.trim(), fourthValue = fourth.trim(), cardKind = cardKind, network = network.trim(), notes = notes.trim(), tags = tags.trim(), color = color, linkedApps = loginApps, autofillSignatures = loginSignatures, linkedAuthenticatorId = linkedCode)
+                    val edited = (existing ?: VaultEntry(type = type, title = title)).copy(title = title.trim(), primaryValue = if (type == EntryType.AUTOFILL) profile.encode() else primary.trim(), secondaryValue = if (type == EntryType.CARD) secondary.trim() else secondary, tertiaryValue = tertiary.trim(), fourthValue = fourth.trim(), cardKind = cardKind, network = network.trim(), notes = notes.trim(), tags = tags.trim(), color = color, linkedApps = loginApps, autofillSignatures = loginSignatures, autofillOrigins = loginOrigins, linkedAuthenticatorId = linkedCode)
                     val saved = if (noteState == null) edited else try { RichNotes.applyTo(edited, noteState.document()) }
                         catch (error: RichNoteTooLargeException) { noteError = error.message; null }
                     if (saved != null) onSave(saved, selectedGroups, photoDraft.takeForSave())
@@ -1927,6 +1930,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.username)) }, modifier = Modifier.fillMaxWidth()) }
                     item { SecretField("Password", secondary) { secondary = it } }
                     item { OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.website_url)) }, supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                    item { LinkedWebsitesEditor(tertiary, loginOrigins) { loginOrigins = it } }
                     item { LoginOptions(loginApps, loginSignatures, linkedCode,
                         vaultEntries.map { it.entry }.filter { it.type == EntryType.AUTHENTICATOR },
                         onApps = { apps, signatures -> loginApps = apps; loginSignatures = signatures },

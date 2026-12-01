@@ -343,9 +343,10 @@ interface VaultDao {
         } else {
             val current = entry(expected.id)?.entry
             check(current == expected) { "This login changed. Cancel and try saving again." }
+            // The same account at this website, a linked one or another page of the same site, which it then links.
             require(expected.type == EntryType.PASSWORD && expected.primaryValue == username &&
-                com.privatevault.app.security.httpsOrigin(expected.tertiaryValue) == origin)
-            updateEntry(expected.copy(secondaryValue = password, updatedAt = System.currentTimeMillis()))
+                com.privatevault.app.security.browserSaveMatch(expected, origin) != null)
+            updateEntry(com.privatevault.app.security.updatedForBrowserSave(expected, origin, password, System.currentTimeMillis()))
         }
     }
 
@@ -373,8 +374,9 @@ interface VaultDao {
         val previous = expected?.let { entry(it.id) }
         if (expected != null) {
             check(previous?.entry == expected)
+            // The picker offers this for logins linked to the origin, by their website or a linked website.
             require(expected.type == EntryType.PASSWORD && expected.primaryValue == username &&
-                com.privatevault.app.security.httpsOrigin(expected.tertiaryValue) == origin)
+                com.privatevault.app.security.browserSaveMatch(expected, origin) == com.privatevault.app.security.SaveMatch.EXACT)
         }
         val generated = VaultEntry(type = EntryType.PASSWORD, title = "${expected?.title ?: origin.removePrefix("https://")} (generated)",
             primaryValue = username, secondaryValue = password, tertiaryValue = origin,

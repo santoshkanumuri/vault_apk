@@ -45,8 +45,7 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsSection("Autofill service") {
             if (autofillEnabled) {
-                StatusBanner(kind = StatusKind.SUCCESS, title = "Nuvori is your Autofill service",
-                    message = "Linked native apps and exact HTTPS sites in verified Chrome and Brave releases can offer logins. Supported browser forms can offer Save after you unlock and confirm.")
+                BrowserAutofillStatusSection()
             } else {
                 StatusBanner(kind = StatusKind.WARNING, title = "Nuvori is not your Autofill service",
                     message = "Choose Nuvori in Android to fill saved logins in supported apps and websites. This replaces your current Autofill provider.")

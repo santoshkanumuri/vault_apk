@@ -54,14 +54,17 @@ class LoginWebsiteRulesTest {
         assertEquals(SaveMatch.SAME_SITE, browserSaveMatch(login("https://accounts.example.com"), "https://example.com"))
         assertEquals(SaveMatch.SAME_SITE, browserSaveMatch(login("https://www.example.co.uk"), "https://login.example.co.uk"))
         assertEquals(SaveMatch.SAME_SITE, browserSaveMatch(login("", "https://id.example.com"), origin))
+        // The www. twin fills without asking, so saving there finds the login as exact; an http website counts as https.
+        assertEquals(SaveMatch.EXACT, browserSaveMatch(login("https://example.com"), "https://www.example.com"))
+        assertEquals(SaveMatch.EXACT, browserSaveMatch(login("http://accounts.example.com"), origin))
+        assertEquals(SaveMatch.SAME_SITE, browserSaveMatch(login("http://example.com"), origin))
+        assertEquals("https://example.com", sameSiteSavedWebsite(login("http://example.com"), origin))
     }
 
     @Test fun saveNeverMatchesOtherSitesHttpOrNonLogins() {
         val origin = "https://accounts.example.com"
         assertNull(browserSaveMatch(login("https://example.net"), origin))
         assertNull(browserSaveMatch(login("https://example.com.attacker.test"), origin))
-        assertNull(browserSaveMatch(login("http://accounts.example.com"), origin))
-        assertNull(browserSaveMatch(login("http://example.com"), origin))
         assertNull(browserSaveMatch(login(""), origin))
         // The Public Suffix List's private section keeps customers of shared hosting apart.
         assertNull(browserSaveMatch(login("https://a.github.io"), "https://b.github.io"))
@@ -129,10 +132,12 @@ class LoginWebsiteRulesTest {
         assertEquals("https://id.example.com\nhttps://accounts.example.com", linkedHere.autofillOrigins)
         assertEquals(sameSite.copy(secondaryValue = "new-secret", updatedAt = 99L, autofillOrigins = linkedHere.autofillOrigins), linkedHere)
 
-        // A bare host fills only after a confirmation today, so the update links its https origin too.
-        val bare = login("accounts.example.com")
-        assertTrue(browserUpdateLinks(bare, origin))
-        assertEquals(origin, updatedForBrowserSave(bare, origin, "new-secret", 99L).autofillOrigins)
+        // A bare host, an http website and the www. twin already fill here, so the update links nothing.
+        for (filling in listOf(login("accounts.example.com"), login("http://accounts.example.com"))) {
+            assertFalse(browserUpdateLinks(filling, origin))
+            assertEquals("", updatedForBrowserSave(filling, origin, "new-secret", 99L).autofillOrigins)
+        }
+        assertFalse(browserUpdateLinks(login("https://example.com"), "https://www.example.com"))
     }
 
     @Test fun anUpdateRefusesOtherSitesAndEmptyPasswords() {

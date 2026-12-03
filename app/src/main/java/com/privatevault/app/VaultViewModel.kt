@@ -1892,6 +1892,110 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** One unencrypted export the master password approved in this unlock; see [approvePlainExport]. */
+    private class PlainExportApproval(
+        val kind: com.privatevault.app.security.PlainExportKind,
+        val includeCodes: Boolean,
+        val session: ByteArray,
+    )
+    private var plainExportApproval: PlainExportApproval? = null
+
+    /**
+     * Checks [password] for one unencrypted export (Settings > Backup and import). Only the master password counts,
+     * never fingerprint or screen lock, because the file holds secrets anyone can read. True approves one
+     * [writePlainExport] or [codeTransferPages] while the vault stays unlocked; false for a wrong password; null when
+     * the check couldn't run (a notice says so).
+     */
+    internal suspend fun approvePlainExport(
+        kind: com.privatevault.app.security.PlainExportKind, includeCodes: Boolean, password: CharArray,
+    ): Boolean? {
+        plainExportApproval = null
+        touch()
+        try {
+            val session = sessionKey ?: return null
+            if (_status.value !is VaultStatus.Unlocked) return null
+            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
+            val matches = try { java.security.MessageDigest.isEqual(verified, session) } finally { verified.fill(0) }
+            if (!matches) return false
+            if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return null
+            plainExportApproval = PlainExportApproval(kind, includeCodes, session)
+            return true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: java.security.GeneralSecurityException) {
+            return false
+        } catch (_: Exception) {
+            notify("Couldn't check the master password. Try again.", StatusKind.ERROR)
+            return null
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    /** Drops an approval whose file picker was cancelled. */
+    internal fun cancelPlainExport() { plainExportApproval = null }
+
+    /** Takes the approval for [kind], once, if it belongs to this unlock. */
+    private fun takePlainExportApproval(kind: com.privatevault.app.security.PlainExportKind): PlainExportApproval? {
+        val approval = plainExportApproval
+        plainExportApproval = null
+        return approval?.takeIf { it.kind == kind && it.session === sessionKey && _status.value is VaultStatus.Unlocked }
+    }
+
+    /** Writes the approved unencrypted export to [uri], the file the user just created in the system file picker. */
+    internal fun writePlainExport(uri: Uri) = securedLaunch("Couldn't save the export.") {
+        val approval = plainExportApproval?.kind?.let(::takePlainExportApproval)
+            ?: throw IllegalArgumentException("Enter your master password again to export.")
+        val entries = dao().allEntries()
+        val resolver = getApplication<Application>().contentResolver
+        val saved = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { out ->
+                    when (approval.kind) {
+                        com.privatevault.app.security.PlainExportKind.LOGINS ->
+                            com.privatevault.app.security.exportedLogins(entries, approval.includeCodes)
+                                .also { com.privatevault.app.security.writeLoginsCsv(it, approval.includeCodes, out) }.size
+                        com.privatevault.app.security.PlainExportKind.CODES ->
+                            com.privatevault.app.security.exportedCodes(entries)
+                                .also { com.privatevault.app.security.writeCodesText(it, out) }.size
+                    }
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }
+            throw cancelled
+        } catch (_: Exception) {
+            // Leave no half-written readable file behind, or say where it is.
+            val deleted = runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+            throw IllegalStateException(if (deleted) "Couldn't save the export. The unfinished file was deleted."
+                else "Couldn't save the export. Delete the unfinished file where you chose to save it.")
+        }
+        val codesInVault = entries.count { it.entry.type == EntryType.AUTHENTICATOR }
+        notify(when (approval.kind) {
+            com.privatevault.app.security.PlainExportKind.LOGINS ->
+                "Saved ${quantity(saved, "login")} in a file that isn't encrypted. Delete it once you've imported it."
+            com.privatevault.app.security.PlainExportKind.CODES ->
+                "Saved ${quantity(saved, "code")} in a file that isn't encrypted. Delete it once you've imported it." +
+                    (if (saved < codesInVault) " ${quantity(codesInVault - saved, "code")} with an unreadable setup key left out." else "")
+        }, StatusKind.SUCCESS)
+    }
+
+    /** Google Authenticator transfer QR codes for every code, after [approvePlainExport] for codes. Null without one. */
+    internal suspend fun codeTransferPages(): com.privatevault.app.security.CodeTransferPages? {
+        takePlainExportApproval(com.privatevault.app.security.PlainExportKind.CODES) ?: return null
+        return try {
+            val codes = com.privatevault.app.security.exportedCodes(dao().allEntries())
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.security.googleAuthenticatorTransfer(codes, java.security.SecureRandom().nextInt())
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            notify("Couldn't make the transfer QR codes. Try again.", StatusKind.ERROR)
+            null
+        }
+    }
+
     fun restoreBackup(uri: Uri, password: CharArray) = securedLaunch("Couldn't open that backup. Check the file and its password.") {
         try {
             cancelRestore()

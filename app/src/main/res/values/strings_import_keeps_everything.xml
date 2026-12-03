@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Password import review: what the file brings beyond logins. -->
+    <string name="import_extras_also">Also in this file: %1$s</string>
+    <plurals name="import_count_codes">
+        <item quantity="one">%d 2FA code</item>
+        <item quantity="other">%d 2FA codes</item>
+    </plurals>
+    <plurals name="import_count_folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="import_count_cards">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="import_count_favorites">
+        <item quantity="one">%d favorite</item>
+        <item quantity="other">%d favorites</item>
+    </plurals>
+    <plurals name="import_count_linked_websites">
+        <item quantity="one">%d linked website</item>
+        <item quantity="other">%d linked websites</item>
+    </plurals>
+    <string name="import_codes_explained">2FA codes are saved in Codes and linked to their logins. A code you already have is linked, not saved twice.</string>
+    <plurals name="import_separate_codes">
+        <item quantity="one">%d code belongs to a login without a password. It is saved on its own.</item>
+        <item quantity="other">%d codes belong to logins without a password. They are saved on their own.</item>
+    </plurals>
+    <plurals name="import_code_conflicts">
+        <item quantity="one">%d code will be skipped: a saved code has the same name and a different setup key.</item>
+        <item quantity="other">%d codes will be skipped: a saved code has the same name and a different setup key.</item>
+    </plurals>
+    <string name="import_folders_explained">Folders become tags, such as Imported: Work.</string>
+    <string name="import_websites_explained">A login\'s other https websites become linked websites, so autofill offers the login there too. Other websites, extra columns and custom fields go into the login\'s notes.</string>
+    <plurals name="import_hidden_fields">
+        <item quantity="one">%d hidden custom field goes into notes, which show without a tap.</item>
+        <item quantity="other">%d hidden custom fields go into notes, which show without a tap.</item>
+    </plurals>
+    <!-- %1$d: how many; %2$s: one of the import_code_reason_* texts. -->
+    <plurals name="import_codes_in_notes">
+        <item quantity="one">%1$d 2FA value stays in its login\'s notes: %2$s.</item>
+        <item quantity="other">%1$d 2FA values stay in their logins\' notes: %2$s.</item>
+    </plurals>
+    <string name="import_code_reason_hotp">HOTP isn\'t supported</string>
+    <string name="import_code_reason_steam">Steam Guard codes aren\'t supported</string>
+    <string name="import_code_reason_other_type">this kind of code isn\'t supported</string>
+    <string name="import_code_reason_unreadable">the setup key couldn\'t be read</string>
+    <string name="import_code_reason_over_limit">more than 1,000 codes in one import</string>
+
+    <!-- What was not imported, as one sentence. -->
+    <string name="import_not_imported">Not imported: %1$s.</string>
+    <plurals name="import_left_secure_notes">
+        <item quantity="one">%d secure note</item>
+        <item quantity="other">%d secure notes</item>
+    </plurals>
+    <plurals name="import_left_identities">
+        <item quantity="one">%d identity</item>
+        <item quantity="other">%d identities</item>
+    </plurals>
+    <plurals name="import_left_cards">
+        <item quantity="one">%d card without card details</item>
+        <item quantity="other">%d cards without card details</item>
+    </plurals>
+    <plurals name="import_left_ssh_keys">
+        <item quantity="one">%d SSH key</item>
+        <item quantity="other">%d SSH keys</item>
+    </plurals>
+    <plurals name="import_left_passkeys">
+        <item quantity="one">%d passkey</item>
+        <item quantity="other">%d passkeys</item>
+    </plurals>
+    <plurals name="import_left_logins_without_password">
+        <item quantity="one">%d login without a password</item>
+        <item quantity="other">%d logins without a password</item>
+    </plurals>
+    <plurals name="import_left_other">
+        <item quantity="one">%d other item</item>
+        <item quantity="other">%d other items</item>
+    </plurals>
+    <string name="import_passkeys_hint">To bring passkeys, use Import passkeys from another manager on the Passkeys page, if your old manager offers it.</string>
+
+    <!-- Cards in the import review. The whole number and the security code are never shown. -->
+    <string name="import_cards_heading">Cards</string>
+    <string name="import_cards_explained">A card counts as already saved when its number and expiry match a saved card.</string>
+    <!-- %1$s: card name; %2$s: network and last four digits, for example "Visa •••• 4242"; %3$s: expiry. -->
+    <string name="import_card_row">%1$s · %2$s · %3$s</string>
+    <string name="import_card_digits">%1$s •••• %2$s</string>
+    <string name="import_card_new">New</string>
+    <string name="import_card_already_saved">Already saved</string>
+    <string name="import_card_select">Import %1$s</string>
+
+    <!-- Under a login in the review. -->
+    <string name="import_login_has_code">With its 2FA code</string>
+    <string name="import_login_also_fills">Also fills on %1$s</string>
+
+    <!-- Import authenticator codes: accounts that were left out. -->
+    <plurals name="import_codes_skipped_heading">
+        <item quantity="one">%d account can\'t be imported</item>
+        <item quantity="other">%d accounts can\'t be imported</item>
+    </plurals>
+    <!-- %1$s: the account's name, or the line number text; %2$s: one of the import_code_reason_* texts. -->
+    <string name="import_code_skipped_row">%1$s: %2$s</string>
+    <string name="import_code_line">Line %1$d</string>
+    <string name="import_code_unnamed">Unnamed account</string>
+    <plurals name="import_codes_skipped_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <plurals name="import_codes_listed_more">
+        <item quantity="one">%d more account</item>
+        <item quantity="other">%d more accounts</item>
+    </plurals>
+    <string name="import_codes_none_usable">None of these accounts can be imported.</string>
+    <string name="import_codes_too_many">Import up to 1,000 codes at a time. Export a smaller set.</string>
+    <string name="import_codes_file_hint">Use a OneAuth oneauth_04 JSON export or a text file with one otpauth://totp link per line.</string>
+</resources>

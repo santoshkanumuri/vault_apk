@@ -269,6 +269,9 @@ fun PrivateVaultApp(
     var showPrivacy by remember { mutableStateOf(false) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var firstRunChoice by rememberSaveable { mutableStateOf(FirstRunChoice.NEW) }
+    // Back from the next screen returns to "My old phone is gone" when the person came from there.
+    var fromPhoneGone by rememberSaveable { mutableStateOf(false) }
+    val setupBack: () -> Unit = { if (fromPhoneGone) { firstRunChoice = FirstRunChoice.LOST_PHONE; fromPhoneGone = false } else showSetup = false }
     LaunchedEffect(notice) {
         notice?.let { shown ->
             // Errors stay until dismissed, warnings and long explanations stay longer; confirmations dismiss themselves.
@@ -295,9 +298,11 @@ fun PrivateVaultApp(
             }) {
                 when (val state = status) {
                         VaultStatus.NeedsSetup -> when {
-                            !showSetup -> WelcomeScreen({ firstRunChoice = it; showSetup = true }, { showPrivacy = true })
-                            firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel) { showSetup = false }
-                            else -> SetupScreen(viewModel, firstRunChoice) { showSetup = false }
+                            !showSetup -> WelcomeScreen({ firstRunChoice = it; fromPhoneGone = false; showSetup = true }, { showPrivacy = true })
+                            firstRunChoice == FirstRunChoice.LOST_PHONE -> PhoneGoneScreen({ firstRunChoice = it; fromPhoneGone = true },
+                                { showSetup = false })
+                            firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel, setupBack)
+                            else -> SetupScreen(viewModel, firstRunChoice, setupBack)
                         }
                         is VaultStatus.Locked -> UnlockScreen(
                             viewModel, state,
@@ -334,25 +339,27 @@ private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoic
     var password by remember { mutableStateOf("") }
     var enableNfc by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
-    val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && password == confirm
+    val strength = rememberMasterPasswordCheck(password, remember { viewModel.masterPasswordContext() })
+    val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && password == confirm && strength.acceptable
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     val description = when (firstRunChoice) {
-        FirstRunChoice.NEW -> "Your master password cannot be recovered. To pair this empty device with an existing vault, use that vault's master password."
-        FirstRunChoice.JOIN -> "Use the same master password as your other phone or PC. Next, you'll scan a QR code on that device to copy your vault here. If the passwords differ, you can change this one on the pairing screen."
+        FirstRunChoice.NEW, FirstRunChoice.LOST_PHONE -> "Your master password cannot be recovered. To pair this empty device with an existing vault, use that vault's master password."
+        FirstRunChoice.JOIN -> "Use the same master password as your other phone or tablet. Next, you'll scan a QR code on that device to copy your vault here. If the passwords differ, you can change this one on the pairing screen."
         FirstRunChoice.RESTORE -> "Create a password for this phone. You will enter the backup's original password next."
         FirstRunChoice.BROWSER_IMPORT -> "Create your encrypted vault first. Then choose a password export from your browser or password manager."
+        FirstRunChoice.FROM_PC -> stringResource(R.string.phone_gone_setup_pc)
     }
     CenteredAuthCard(stringResource(R.string.create_your_private_vault), description, onBack = onBack) {
         val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), enableNfc); password = ""; confirm = "" } }
-        SecretField(stringResource(R.string.master_password), password, supporting = passwordStrengthHint(password)) { password = it }
+        SecretField(stringResource(R.string.master_password), password, supporting = strength.hint) { password = it }
         SecretField(stringResource(R.string.confirm_password), confirm,
             error = if (confirm.isNotEmpty() && confirm != password) "Passwords don't match." else null, onDone = create) { confirm = it }
-        Text(stringResource(R.string.use_at_least_characters_a_phrase_of_four, PasswordCrypto.MIN_PASSWORD_LENGTH.toString()), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.master_password_check_rule, PasswordCrypto.MIN_PASSWORD_LENGTH), style = MaterialTheme.typography.bodySmall)
         NfcPreference(enableNfc, viewModel.nfcSupported) { enableNfc = it }
         Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             if (checking) PasswordCheckProgress(stringResource(R.string.creating_vault))
-            else Text(if (firstRunChoice == FirstRunChoice.JOIN) "Create and continue" else "Create vault")
+            else Text(if (firstRunChoice == FirstRunChoice.JOIN || firstRunChoice == FirstRunChoice.FROM_PC) "Create and continue" else "Create vault")
         }
     }
 }
@@ -522,6 +529,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
     BackupHealthEffects { openSettings("Backup and import") }
+    WeakMasterPasswordPrompt(viewModel) { openSettings("Security") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPick) {
         // A file chosen while the vault locked: its page continues the action (see SettingsDialog).
@@ -584,6 +592,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
             if (editorType == EntryType.AUTHENTICATOR)
                 AuthenticatorEditor(editing, groups.filter { it.folderType == null }, editorGroups, viewModel, dismiss, save)
+            else if (editorType == EntryType.CARD) CardEditor(editing, groups, editorGroups, viewModel, dismiss, save)
             else EntryEditor(editing, editorType, groups, editorGroups, viewModel, dismiss, save)
         }
     }
@@ -616,9 +625,15 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
         }
     }
+    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     val tabContent: @Composable (VaultTab) -> Unit = { shownTab ->
         when (shownTab) {
             VaultTab.HOME -> homeContent(Modifier.fillMaxSize())
+            VaultTab.CARDS -> CardsWallet(
+                remember(entries) { entries.filter { it.entry.type == EntryType.CARD }.sortedBy { it.entry.sortOrder } },
+                listStates.getValue(VaultTab.CARDS), selectedId, selectEntry, onCopySecret, onBiometricAction,
+                { navigate { addType = EntryType.CARD } }, Modifier.fillMaxSize()
+            )
             VaultTab.MORE -> MoreScreen(groups.count { it.folderType == null }, entries, { showGroups = true },
                 { selectTab(VaultTab.QUESTIONS.ordinal) }, { selectTab(VaultTab.NOTES.ordinal) },
                 { selectTab(VaultTab.AUTOFILL.ordinal) }, { openSettings(null) },
@@ -637,7 +652,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                     { folderToEdit = it; folderName = it?.name.orEmpty(); showFolderEditor = true },
                     { folderToDelete = it }, selectedId, selectEntry, onCopySecret, onBiometricAction, Modifier.fillMaxSize(),
                     listState = listStates.getValue(shownTab), cardScroll = cardScroll,
-                    onAdd = { navigate { addType = shownTab.type } })
+                    onAdd = { navigate { addType = shownTab.type } },
+                    onPasswordHealth = { navigate { selectedId = null; showPasswordHealth = true } })
             }
         }
     }
@@ -655,7 +671,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null)
+        val covered = !wide && (editorOpen || selected != null) || showPasswordHealth
         Scaffold(
             modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
@@ -682,7 +698,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                     transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                     val item = entries.firstOrNull { it.entry.id == id }
                                     if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true)
+                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
                                     else EmptyDetail(Modifier.fillMaxSize())
                                 }
                             }
@@ -691,6 +707,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         }
+        // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
+        PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
+            openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
         androidx.compose.animation.AnimatedVisibility(!wide && selected != null && !editorOpen,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
@@ -713,7 +732,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize())
+                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry)
                     }
                 }
             }
@@ -748,7 +767,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {
             SettingsDialog(viewModel, initialImportChoice,
-                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage) {
+                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage,
+                openPasswordHealth = {
+                    showSettings = false; initialImportChoice = null; settingsPage = null
+                    selectedId = null; showPasswordHealth = true
+                }) {
                 showSettings = false; initialImportChoice = null; settingsPage = null
             }
         }
@@ -790,6 +813,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         if (preview.duplicateRows > 0) add("${preview.duplicateRows} repeated export rows consolidated")
                     }.joinToString(" · "))
                 }
+                importExtrasItems(preview.extras)
                 item {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PasswordImportFilter.entries.forEach { filter ->
@@ -833,6 +857,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                 PasswordImportStatus.AMBIGUOUS -> "Multiple matches"
                             }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
+                        ImportedLoginExtras(item)
                         if (item.status == PasswordImportStatus.PASSWORD_DIFFERS) {
                             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(
@@ -851,6 +876,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         }
                     }
                 }
+                importedCardItems(preview.extras.cards, viewModel::setImportedCardSelected)
                 item { Text(stringResource(R.string.the_export_file_contains_readable_passwo), style = MaterialTheme.typography.bodySmall) }
             } },
             confirmButton = { Button(
@@ -1445,7 +1471,7 @@ private fun CompactCardAction(label: String, accessibleLabel: String? = null, ac
 }
 
 @Composable
-internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false) {
+internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {}) {
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1528,7 +1554,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (item.entry.type == EntryType.CARD) {
+            // Cards use the calm wallet details (ui/cards); the older card rows below are no longer reached.
+            if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
+                CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
+            } else if (item.entry.type == EntryType.CARD) {
                 item {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CardFace(item.entry, Modifier.widthIn(max = 560.dp).fillMaxWidth().aspectRatio(CARD_ASPECT_RATIO), copy, authenticate) {}
@@ -1929,7 +1958,8 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                 }
                 EntryType.PASSWORD -> {
                     item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.username)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { SecretField(stringResource(R.string.password), secondary) { secondary = it } }
+                    item { SecretField(stringResource(R.string.password), secondary,
+                        supporting = passwordReuseHint(existing?.id, secondary, tertiary, title, vaultEntries)) { secondary = it } }
                     item { OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.website_url)) }, supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                     item { LinkedWebsitesEditor(tertiary, loginOrigins) { loginOrigins = it } }
                     item { LoginOptions(loginApps, loginSignatures, linkedCode,
@@ -2193,7 +2223,8 @@ private fun SecurityChoices(title: String, explanation: String, selected: Long, 
 
 @Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
-    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, close: () -> Unit) {
+    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, openPasswordHealth: (() -> Unit)? = null,
+    close: () -> Unit) {
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val savedAuthenticatorEntries by viewModel.entries.collectAsStateWithLifecycle()
@@ -2202,7 +2233,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var deletePasskey by remember { mutableStateOf<com.privatevault.app.data.PasskeySummary?>(null) }
     var confirmPasswordDuplicateDelete by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<String?>(when (initialImportChoice) {
-        FirstRunChoice.JOIN -> "Android devices"
+        FirstRunChoice.JOIN, FirstRunChoice.FROM_PC -> "Android devices"
         FirstRunChoice.RESTORE, FirstRunChoice.BROWSER_IMPORT -> "Backup and import"
         else -> initialPage
     }) }
@@ -2211,6 +2242,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var authenticatorBatchId by remember { mutableIntStateOf(0) }
     var authenticatorScanner by remember { mutableStateOf(false) }
     var authenticatorError by remember { mutableStateOf<String?>(null) }
+    // Accounts of a file or QR that had none to import, listed with why under the error.
+    var authenticatorSkipped by remember { mutableStateOf<List<com.privatevault.app.security.SkippedCode>>(emptyList()) }
     var oneAuthUri by remember { mutableStateOf<Uri?>(null) }
     var oneAuthPassword by remember { mutableStateOf("") }
     val hubScroll = rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
@@ -2235,7 +2268,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         if (page == "Passkeys") viewModel.refreshPasskeys()
         if (page == "Watch codes") viewModel.refreshWatchConnection()
         if (page != "Import authenticator codes") {
-            authenticatorPages = emptyMap(); authenticatorError = null
+            authenticatorPages = emptyMap(); authenticatorError = null; authenticatorSkipped = emptyList()
             oneAuthUri = null; oneAuthPassword = ""
         }
     }
@@ -2243,10 +2276,15 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     val context = LocalContext.current
     val transferScope = rememberCoroutineScope()
     fun acceptAuthenticatorPage(transfer: com.privatevault.app.security.AuthenticatorTransferPage) {
+        authenticatorSkipped = emptyList()
         if (authenticatorPages.isNotEmpty() && (transfer.batchId != authenticatorBatchId || transfer.batchSize != authenticatorPages.values.first().batchSize)) {
             authenticatorError = "This import belongs to a different transfer. Clear the current batch first."
-        } else if (authenticatorPages.filterKeys { it != transfer.batchIndex }.values.sumOf { it.accounts.size } + transfer.accounts.size > 100) {
-            authenticatorError = "Import up to 100 codes at a time. Export a smaller set."
+        } else if (authenticatorPages.filterKeys { it != transfer.batchIndex }.values.sumOf { it.accounts.size } + transfer.accounts.size >
+            com.privatevault.app.security.MAX_IMPORTED_CODES) {
+            authenticatorError = context.getString(R.string.import_codes_too_many)
+        } else if (transfer.batchSize == 1 && transfer.accounts.isEmpty()) {
+            authenticatorError = context.getString(R.string.import_codes_none_usable)
+            authenticatorSkipped = transfer.skipped
         } else {
             authenticatorBatchId = transfer.batchId
             authenticatorPages = authenticatorPages + (transfer.batchIndex to transfer)
@@ -2290,7 +2328,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             if (com.privatevault.app.security.isEncryptedOneAuthExport(content)) oneAuthUri = uri
             else runCatching { com.privatevault.app.security.parseAuthenticatorTransferText(content) }
                 .onSuccess(::acceptAuthenticatorPage)
-                .onFailure { authenticatorError = "Use a OneAuth oneauth_04 JSON export or a text file with one otpauth://totp link per line." }
+                .onFailure { authenticatorError = context.getString(R.string.import_codes_file_hint) }
         }.onFailure { authenticatorError = "Couldn't read that authenticator export file." }
     }
     val authenticatorFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2406,6 +2444,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
             if (page == "Recently deleted") RecentlyDeletedPage(viewModel)
             if (page == "Sign-ins") SignInMethodsPage(viewModel)
+            if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
                 joiningExisting = initialImportChoice == FirstRunChoice.JOIN)
             if (page == "Help") HelpPage { destination ->
@@ -2484,14 +2523,18 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     Text(stringResource(R.string.you_can_also_scan_a_standard_totp_setup), style = MaterialTheme.typography.bodySmall)
                     StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.plaintext_totp_files_contain_readable_se))
                     authenticatorError?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+                    SkippedCodesList(authenticatorSkipped)
                 }
                 if (authenticatorPages.isNotEmpty()) {
                     val expected = authenticatorPages.values.first().batchSize
                     // A file or single QR is one complete batch: "1 of 1 QR page scanned" would be wrong for a file.
                     SettingsSection(if (expected == 1) "Accounts to import" else "${authenticatorPages.size} of $expected QR pages scanned") {
                         val accounts = authenticatorPages.toSortedMap().values.flatMap { it.accounts }
-                        val statuses = com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
-                        accounts.zip(statuses).forEach { (account, status) ->
+                        val statuses = remember(authenticatorPages, savedAuthenticatorEntries) {
+                            com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
+                        }
+                        // Up to 1,000 codes: list the first 200, then a count, so the page stays quick.
+                        accounts.zip(statuses).take(200).forEach { (account, status) ->
                             val label = when (status) {
                                 com.privatevault.app.security.AuthenticatorImportStatus.NEW -> "New"
                                 com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> "Already saved"
@@ -2499,10 +2542,11 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                             }
                             Text("${account.issuer.ifBlank { account.account }} · ${account.account} · $label")
                         }
+                        ImportCodesFooter(accounts.size - 200, authenticatorPages.values.flatMap { it.skipped })
                         if (authenticatorPages.size < expected)
                             StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.scan_the_remaining_qr_pages_to_continue))
                         Text(stringResource(R.string.review_these_accounts_before_saving_impo), style = MaterialTheme.typography.bodySmall)
-                        SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected, onClick = {
+                        SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected && accounts.isNotEmpty(), onClick = {
                             viewModel.importAuthenticatorAccounts(accounts)
                             authenticatorPages = emptyMap()
                         })
@@ -2582,11 +2626,13 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 if (restoreFirst) DriveBackupCard(viewModel)
                 else DriveRestoreSection(viewModel, primary = false)
                 if (initialImportChoice != FirstRunChoice.BROWSER_IMPORT) browserImportContent()
+                PlainExportSection(viewModel)
                 SettingsSection(stringResource(R.string.exact_duplicate_passwords),
                     description = stringResource(R.string.find_password_entries_whose_saved_fields)) {
                     SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,
                         onClick = viewModel::checkPasswordDuplicates)
                 }
+                openPasswordHealth?.let { PasswordHealthSettingsSection(it) }
             }
             if (page == "Security") {
                 SettingsPrimaryButton(stringResource(R.string.lock_now), icon = NuvoriIcons.Lock,
@@ -2713,7 +2759,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     }
     deletePasskey?.let { key ->
         AlertDialog(onDismissRequest = { deletePasskey = null }, title = { Text(stringResource(R.string.delete_passkey_2)) },
-            text = { Text(stringResource(R.string.remove_the_passkey_for_at_make_sure_you, key.username.toString(), key.rpId.toString())) },
+            text = { Text(stringResource(R.string.passkey_trash_delete_message, key.username, key.rpId,
+                com.privatevault.app.sync.PasskeyTrashRules.DAYS)) },
             confirmButton = { DeleteButton(onClick = { viewModel.deletePasskey(key.id); deletePasskey = null }) },
             dismissButton = { TextButton(onClick = { deletePasskey = null }) { Text(stringResource(R.string.cancel)) } })
     }
@@ -2804,7 +2851,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
         val mismatch = replacementConfirm.isNotEmpty() && replacement != replacementConfirm
-        val canChange = current.isNotEmpty() && replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == replacementConfirm
+        val strength = rememberMasterPasswordCheck(replacement, remember { viewModel.masterPasswordContext() })
+        val canChange = current.isNotEmpty() && replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == replacementConfirm &&
+            strength.acceptable
         val submit = {
             if (canChange) {
                 viewModel.changePassword(current.toCharArray(), replacement.toCharArray())
@@ -2817,7 +2866,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             onDismissRequest = clearPasswordFields, title = { Text(stringResource(R.string.change_master_password)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecretField(stringResource(R.string.current_password), current) { current = it }
-                SecretField(stringResource(R.string.new_password), replacement, supporting = passwordStrengthHint(replacement)) { replacement = it }
+                SecretField(stringResource(R.string.new_password), replacement, supporting = strength.hint) { replacement = it }
                 SecretField(stringResource(R.string.confirm_new_password), replacementConfirm,
                     error = if (mismatch) "Passwords don't match." else null, onDone = submit) { replacementConfirm = it }
                 StatusBanner(kind = StatusKind.WARNING,
@@ -2883,36 +2932,6 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         modifier = Modifier.fillMaxWidth()
     )
-}
-
-/**
- * A rough, offline strength hint for a new master password, ported from the Windows app's
- * src/lib/strength.ts so both apps say the same thing. It only advises; it never blocks.
- */
-internal fun passwordStrengthHint(password: String): String? {
-    if (password.isEmpty()) return null
-    val lower = password.lowercase(Locale.ROOT)
-    var pool = 0
-    if (password.any { it in 'a'..'z' }) pool += 26
-    if (password.any { it in 'A'..'Z' }) pool += 26
-    if (password.any { it in '0'..'9' }) pool += 10
-    if (password.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' }) pool += 33
-    val unique = password.toSet().size.toDouble()
-    var bits = kotlin.math.log2(maxOf(pool, 1).toDouble()) * password.length *
-        minOf(1.0, unique / maxOf(4.0, password.length * 0.6))
-    val common = listOf("password", "123456", "qwerty", "letmein", "welcome", "admin", "iloveyou", "monkey", "dragon", "abc123", "nuvori")
-    if (common.any { lower.contains(it) }) bits -= 25
-    if (Regex("(.)\\1{2,}").containsMatchIn(password)) bits -= 10
-    if (Regex("^(?:[a-zA-Z]+|\\d+)$").matches(password)) bits -= 8
-    val score = when { bits < 35 -> 0; bits < 50 -> 1; bits < 65 -> 2; bits < 85 -> 3; else -> 4 }
-    val label = listOf("Weak", "Fair", "Good", "Strong", "Very strong")[score]
-    val hint = when {
-        password.length < PasswordCrypto.MIN_PASSWORD_LENGTH -> "Use at least ${PasswordCrypto.MIN_PASSWORD_LENGTH} characters."
-        score < 2 -> "Add more words, numbers or symbols."
-        score < 3 -> "A longer passphrase is even better."
-        else -> ""
-    }
-    return if (hint.isEmpty()) "Strength: $label." else "Strength: $label. $hint"
 }
 
 /** A field label inside a sentence ("Copy card number"); acronyms such as "CVV" keep their capitals. */

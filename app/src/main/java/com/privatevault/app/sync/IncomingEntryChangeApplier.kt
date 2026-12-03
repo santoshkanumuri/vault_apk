@@ -7,6 +7,8 @@ import com.privatevault.app.data.SyncedSiteIcon
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.PasskeyEventKind
 import com.privatevault.app.data.logPasskeyEvents
+import com.privatevault.app.data.keepDeletedPasskey
+import com.privatevault.app.data.passkeyBack
 import com.privatevault.app.data.SyncConflictEntity
 import com.privatevault.app.data.SyncAttachmentManifestEntity
 import com.privatevault.app.data.SyncDeviceHeadEntity
@@ -290,6 +292,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                                 detail = syncDao.membership(change.vaultId, change.deviceId)?.displayName.orEmpty())
                         }
                         else require(saved == passkey) { "Passkey credential ID conflict" }
+                        // Restored on a paired device: this device's kept copy and the old tombstone go.
+                        database.passkeyBack(passkey)
                     }
                     else if (photo != null && (skipPhoto || database.dao().entry(photo.entryId) == null)) {
                         // Record the version only; the image never reaches this device's photos.
@@ -334,6 +338,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                         }
                         else if (change.entityType == "passkey") {
                             database.dao().allPasskeys().firstOrNull { it.id == change.entityId }?.let { gone ->
+                                // Recently deleted on this device keeps its copy for 30 days, as for entries.
+                                database.keepDeletedPasskey(gone, elsewhere = true)
                                 database.logPasskeyEvents(listOf(gone), PasskeyEventKind.DELETED_ON_OTHER_DEVICE,
                                     detail = syncDao.membership(change.vaultId, change.deviceId)?.displayName.orEmpty())
                             }

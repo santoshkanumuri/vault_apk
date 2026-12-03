@@ -58,7 +58,7 @@ private val helpAnswers = listOf(
             "Changes made after that backup are lost. With no other device and no backup, Nuvori can't recover the vault.",
         "Android devices", "Open Devices & sync", "Lost or new phone"),
     HelpAnswer("Move to a new phone",
-        "Keep the old phone until the new one has everything.\n" +
+        "Keep the old phone until the new one has everything. Replace this phone in Devices & sync on the managing device lists these steps and shows which are done.\n" +
             "1. On the new phone, choose Join an existing vault when you set it up, and use the old phone's master password.\n" +
             "2. Put both phones on the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. Within 2 minutes, tap Scan QR on the new phone and confirm the matching code on both. If you chose a different password, tap Change this empty vault's password at the password step.\n" +
             "3. If the old phone is the managing device, tap Offer to [new phone] under Managing role on it. Let both sync, tap Accept managing role on the new phone, then tap Complete transfer on the old phone.\n" +
@@ -74,7 +74,7 @@ private val helpAnswers = listOf(
             "1. Open Backup and import and choose how often under Back up every.\n" +
             "2. Tap Turn on Google Drive backup and sign in to Google.\n" +
             "3. Enter your master password and tap Turn on.\n" +
-            "Check Last backup on that card now and then. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
+            "Check Last backup on that card now and then. Tap Check a backup there after a password change and every few months: it opens your newest backup with the password you enter, without changing your vault. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
         "Backup and import", "Open Backup and import"),
     HelpAnswer("How do I pair a new phone or tablet?",
         "Set up an empty vault on the new device with the same master password. Connect both devices to the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. On the new device, tap Scan QR, then confirm the matching code on both. The new device receives a vault copy after confirmation.",

@@ -70,6 +70,8 @@ dependencies {
     implementation("androidx.autofill:autofill:1.1.0")
     implementation("org.apache.commons:commons-csv:1.14.1")
     implementation("com.google.code.gson:gson:2.13.2")
+    // Master password strength (security review SEC-4): zxcvbn and its English word lists, offline.
+    implementation("com.nulab-inc:zxcvbn:1.9.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

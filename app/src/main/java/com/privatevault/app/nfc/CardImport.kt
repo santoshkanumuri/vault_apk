@@ -15,6 +15,9 @@ fun cardNetwork(number: String): String {
         digits.startsWith("4") -> "Visa"
         two in 51..55 || four in 2221..2720 -> "Mastercard"
         two == 34 || two == 37 -> "American Express"
+        // RuPay before Discover: 60 (but not 6011), 508, 81, 82 and 652150-653149 (card review CARD-2). The 60 range
+        // waits for four digits, so a Discover 6011 number never shows RuPay while it is typed.
+        (two == 60 && digits.length >= 4 && four != 6011) || three == 508 || two == 81 || two == 82 || six in 652150..653149 -> "RuPay"
         digits.startsWith("6011") || two == 65 || three in 644..649 || six in 622126..622925 -> "Discover"
         four in 3528..3589 -> "JCB"
         two == 62 -> "UnionPay"

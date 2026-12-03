@@ -65,7 +65,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal enum class FirstRunChoice { NEW, JOIN, RESTORE, BROWSER_IMPORT }
+/**
+ * How the first run starts. [LOST_PHONE] is the "My old phone is gone" question, which leads on to
+ * [JOIN], [FROM_PC] (a new vault with the old password, then pairing a Windows PC) or [RESTORE].
+ */
+internal enum class FirstRunChoice { NEW, JOIN, RESTORE, BROWSER_IMPORT, LOST_PHONE, FROM_PC }
 
 private data class IntroPage(
     val icon: ImageVector,

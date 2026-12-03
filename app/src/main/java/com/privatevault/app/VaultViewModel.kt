@@ -27,6 +27,7 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.LoginImportAction
 import com.privatevault.app.data.LoginImportMatch
 import com.privatevault.app.data.LoginImportRequest
+import com.privatevault.app.data.importLoginsWithExtras
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
@@ -37,6 +38,9 @@ import com.privatevault.app.security.VaultKeyManager
 import com.privatevault.app.security.PasswordColumnMapping
 import com.privatevault.app.security.PasswordColumnMappingRequired
 import com.privatevault.app.security.PasswordColumnPreview
+import com.privatevault.app.security.toSavedCard
+import com.privatevault.app.security.toSavedCode
+import com.privatevault.app.security.toVaultEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -91,7 +95,10 @@ data class PasswordImportItem(
     val label: String,
     val status: PasswordImportStatus,
     val decision: PasswordImportDecision? = null,
-    val selected: Boolean = status == PasswordImportStatus.NEW
+    val selected: Boolean = status == PasswordImportStatus.NEW,
+    /** Other websites the login will fill on, shown because each is a new place autofill offers the password. */
+    val linkedWebsites: List<String> = emptyList(),
+    val hasCode: Boolean = false,
 )
 
 data class PasswordImportPreview(
@@ -101,7 +108,9 @@ data class PasswordImportPreview(
     val newCount: Int,
     val alreadySavedCount: Int,
     val conflictCount: Int,
-    val ambiguousCount: Int
+    val ambiguousCount: Int,
+    /** Codes, folders, cards and what stays behind. */
+    val extras: com.privatevault.app.security.ImportExtrasReview = com.privatevault.app.security.ImportExtrasReview(),
 )
 
 internal data class PasswordDuplicateReview(
@@ -185,6 +194,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val syncManagerDeviceId = _syncManagerDeviceId.asStateFlow()
     private val _authorityTransfer = MutableStateFlow<AuthorityTransferState?>(null)
     val authorityTransfer = _authorityTransfer.asStateFlow()
+    /** The newest completed handoff of the managing role in the signed history, for "Replace this phone". */
+    private val _lastAuthorityTransfer = MutableStateFlow<com.privatevault.app.sync.ReplaceTransfer?>(null)
+    internal val lastAuthorityTransfer = _lastAuthorityTransfer.asStateFlow()
     private val _masterPasswordSwitch = MutableStateFlow<MasterPasswordSwitchState?>(null)
     /** Non-null while this phone owes a switch to its managing device's new master password; sync waits until then. */
     val masterPasswordSwitch = _masterPasswordSwitch.asStateFlow()
@@ -312,6 +324,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _restoreCanMoveRole = MutableStateFlow(false)
     internal val restoreCanMoveRole = _restoreCanMoveRole.asStateFlow()
     private var pendingLoginRequests = emptyList<LoginImportRequest>()
+    /** The reviewed export's codes (by incoming login ID) and cards. Cleared with the review, and on lock. */
+    private var pendingImportFile: com.privatevault.app.security.PasswordImportFile? = null
+    private var pendingLoginCodes = emptyMap<String, com.privatevault.app.security.TotpSetup>()
     private var pendingPasswordImportUri: Uri? = null
     private val _importPreview = MutableStateFlow<PasswordImportPreview?>(null)
     val importPreview = _importPreview.asStateFlow()
@@ -325,6 +340,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelPasswordImport() {
         pendingLoginRequests = emptyList()
+        pendingImportFile = null
+        pendingLoginCodes = emptyMap()
         pendingPasswordImportUri = null
         _importPreview.value = null
         _importMapping.value = null
@@ -433,7 +450,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     internal fun previewPasswordImport(uri: Uri, mapping: PasswordColumnMapping? = null) = securedLaunch("Couldn't read that file.") {
         cancelPasswordImport()
         val activeKey = requireNotNull(sessionKey)
-        val parsed = try {
+        val file = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).buffered().use {
                     com.privatevault.app.security.readBrowserPasswords(it, mapping)
@@ -446,9 +463,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             return@securedLaunch
         }
+        val imported = file.logins.map { it to it.toVaultEntry() }
+        val parsed = imported.map { it.second }
         val unique = com.privatevault.app.security.deduplicateImportedLogins(parsed)
         if (sessionKey !== activeKey || _status.value !is VaultStatus.Unlocked) return@securedLaunch
-        val existing = dao().loginAndCodeEntries().filter { it.type == com.privatevault.app.data.EntryType.PASSWORD }
+        val savedEntries = dao().allEntries().map { it.entry }
+        val existing = savedEntries.filter { it.type == com.privatevault.app.data.EntryType.PASSWORD }
+        val loginCodes = imported.mapNotNull { (login, entry) -> login.code?.let { entry.id to it } }.toMap()
         if (sessionKey === activeKey && _status.value is VaultStatus.Unlocked) {
             val requests = unique.map { entry ->
                 val matches = existing.filter { com.privatevault.app.security.sameImportedAccount(it, entry) }
@@ -460,6 +481,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 LoginImportRequest(entry, action, matches.map(LoginImportMatch::from), matches.singleOrNull()?.id)
             }
+            // The codes this import saves, by the same rule as the import: see importedCodeOwners.
+            val (codeOwners, ambiguousCodes) = com.privatevault.app.data.importedCodeOwners(requests, loginCodes, savedEntries)
+            val linkedCodeLogins = codeOwners.mapTo(hashSetOf()) { it.incoming.id }
             val items = requests.map { request ->
                 val status = when (request.action) {
                     LoginImportAction.ADD -> PasswordImportStatus.NEW
@@ -469,14 +493,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 PasswordImportItem(request.incoming.id, request.matchedSavedEntryId,
                     "${request.incoming.title} · ${request.incoming.primaryValue}", status,
-                    if (status == PasswordImportStatus.PASSWORD_DIFFERS) PasswordImportDecision.KEEP_SAVED else null)
+                    if (status == PasswordImportStatus.PASSWORD_DIFFERS) PasswordImportDecision.KEEP_SAVED else null,
+                    linkedWebsites = request.incoming.autofillOrigins.lines().filter(String::isNotBlank),
+                    hasCode = request.incoming.id in linkedCodeLogins)
             }
+            val codeMatches = com.privatevault.app.security.matchImportedCodes(
+                savedEntries.filter { it.type == com.privatevault.app.data.EntryType.AUTHENTICATOR }.map { it.toSavedCode() },
+                (codeOwners + ambiguousCodes).map { loginCodes.getValue(it.incoming.id) } + file.separateCodes)
             pendingLoginRequests = requests
+            pendingImportFile = file
+            pendingLoginCodes = loginCodes
             _importPreview.value = PasswordImportPreview(items, parsed.size, parsed.size - unique.size,
                 items.count { it.status == PasswordImportStatus.NEW },
                 items.count { it.status == PasswordImportStatus.ALREADY_SAVED },
                 items.count { it.status == PasswordImportStatus.PASSWORD_DIFFERS },
-                items.count { it.status == PasswordImportStatus.AMBIGUOUS })
+                items.count { it.status == PasswordImportStatus.AMBIGUOUS },
+                com.privatevault.app.security.importExtrasReview(file, codeMatches,
+                    savedEntries.filter { it.type == com.privatevault.app.data.EntryType.CARD }.map { it.toSavedCard() }))
         }
     }
 
@@ -510,26 +543,50 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    fun setImportedCardSelected(index: Int, selected: Boolean) {
+        val preview = _importPreview.value ?: return
+        _importPreview.value = preview.copy(extras = preview.extras.copy(cards = preview.extras.cards.map {
+            if (it.index == index && !it.alreadySaved) it.copy(selected = selected) else it
+        }))
+    }
+
     fun confirmPasswordImport() = securedLaunch("Couldn't import the logins.") {
         val preview = _importPreview.value
-        if (preview != null) {
+        val file = pendingImportFile
+        if (preview != null && file != null) {
             require(preview?.items?.filter { it.status == PasswordImportStatus.PASSWORD_DIFFERS }
                 ?.all { it.decision != null } == true) { "Choose how to handle every changed password." }
             val selectedNewRows = preview.items.filter { it.status == PasswordImportStatus.NEW && it.selected }
                 .mapTo(hashSetOf()) { it.rowId }
             val requests = pendingLoginRequests.filter { it.action != LoginImportAction.ADD || it.incoming.id in selectedNewRows }
-            val result = requireNotNull(database).let { db ->
+            val cards = preview.extras.cards.filter { it.selected && !it.alreadySaved }.map { file.cards[it.index] }
+            val outcome = requireNotNull(database).let { db ->
                 db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
-                    importLogins(requests)
+                    importLoginsWithExtras(requests, pendingLoginCodes, file.separateCodes, cards)
                 }
             }
+            val result = outcome.logins
             cancelPasswordImport()
             refresh()
             val duplicateRows = preview?.duplicateRows ?: 0
+            val extras = listOfNotNull(
+                quantity(outcome.codesAdded, "code").takeIf { outcome.codesAdded > 0 },
+                quantity(outcome.cardsAdded, "card").takeIf { outcome.cardsAdded > 0 },
+            )
+            val skippedExtras = listOfNotNull(
+                "${quantity(outcome.codeConflicts, "code")} whose name is saved with another setup key".takeIf { outcome.codeConflicts > 0 },
+                "${quantity(outcome.cardsAlreadySaved, "card")} already saved".takeIf { outcome.cardsAlreadySaved > 0 },
+            )
             notify("Added ${quantity(result.added, "login")} and updated ${result.updated}. " +
                 "Skipped ${quantity(result.skippedExact + duplicateRows, "duplicate")} and ${quantity(result.skippedConflicts, "incoming password change")}. " +
+                (if (extras.isEmpty()) "" else "Also added ${extras.joinToString(" and ")}. ") +
+                (if (skippedExtras.isEmpty()) "" else "Skipped ${skippedExtras.joinToString(" and ")}. ") +
                 "Delete the readable export file after checking your logins.",
-                if (result.added + result.updated > 0) StatusKind.SUCCESS else StatusKind.INFO)
+                when {
+                    outcome.codeConflicts > 0 -> StatusKind.WARNING
+                    result.added + result.updated + outcome.codesAdded + outcome.cardsAdded + outcome.savedLoginsLinked > 0 -> StatusKind.SUCCESS
+                    else -> StatusKind.INFO
+                })
         }
     }
     fun cancelRestore() {
@@ -846,7 +903,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (_checkingPassword.value) { password.fill('\u0000'); return@launch }
         _checkingPassword.value = true
         // Argon2id takes about a second: keep it off the main thread.
-        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.create(password) } }
+        runCatching {
+            // SEC-4: a new password must pass the strength check; Join keeps the other device's password as it is.
+            if (!keepForJoin) requireStrongMasterPassword(password)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.create(password) }
+        }
             .onSuccess {
                 open(it)
                 setNfcEnabled(enableNfc)
@@ -880,6 +941,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _requestDailyBiometric.value = _securitySettings.value.masterPasswordIntervalMs > 0
                 strengthenDriveBackupKey(password.copyOf(), it.copyOf())
                 settleMasterPassword(password.copyOf())
+                checkMasterPasswordAtUnlock(password.copyOf())
             }
             .onFailure {
                 // A newer format or a Keystore failure is not a wrong password: retrying can't help.
@@ -1121,6 +1183,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         cloudSyncJob?.cancel()
         driveBackupJob?.cancel()
         _driveBackups.value = null
+        cancelDriveBackupCheck()
         appearanceSyncJob?.cancel()
         com.privatevault.app.sync.RemoteEntryChanges.clear()
         // A remembered "just signed in" login must not outlive a lock.
@@ -1141,6 +1204,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         externalFlowActive = false
         externalReturnPending = false
         clearJoinSetupPassword()
+        _weakMasterPasswordPrompt.value = false
         backgroundJob?.cancel()
         backgroundDeadline = null
         if (_status.value !is VaultStatus.Unlocked) return
@@ -1151,6 +1215,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         lastWatchAccounts = null
         _passkeys.value = emptyList()
         _passkeyPage.value = PasskeyPageData()
+        _trash.value = emptyList()
+        _passkeyTrash.value = emptyList()
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
@@ -1159,6 +1225,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _lostManager.value = null
         _syncManagerDeviceId.value = null
         _authorityTransfer.value = null
+        _lastAuthorityTransfer.value = null
         _masterPasswordSwitch.value = null
         _canHostDevicePairing.value = false
         _syncConflicts.value = emptyList()
@@ -1295,11 +1362,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAutofillCopy() = securedLaunch { refresh() }
 
     fun importAuthenticatorAccounts(accounts: List<com.privatevault.app.security.TotpSetup>) = securedLaunch("Couldn't import the accounts.") {
-        require(accounts.isNotEmpty() && accounts.size <= 100)
+        require(accounts.isNotEmpty() && accounts.size <= com.privatevault.app.security.MAX_IMPORTED_CODES)
+        // Large exports go in parts, one transaction each. A part that fails leaves the earlier ones saved, and
+        // importing the file again shows them as already saved.
         val result = requireNotNull(database).let { db ->
-            db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
-                importAuthenticatorAccounts(accounts)
-            }
+            accounts.chunked(com.privatevault.app.security.CODE_IMPORT_BATCH).map { batch ->
+                db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
+                    importAuthenticatorAccounts(batch)
+                }
+            }.reduce { a, b -> com.privatevault.app.data.AuthenticatorImportResult(a.added + b.added, a.alreadySaved + b.alreadySaved, a.conflicts + b.conflicts) }
         }
         refresh()
         notify("Imported ${quantity(result.added, "authenticator account")}. ${result.alreadySaved} already saved. ${quantity(result.conflicts, "conflict")} skipped.",
@@ -1361,7 +1432,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         // L2: the removal goes to the other devices now, not at the next unlock.
         com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), requireNotNull(database))
         refreshPasskeys()
-        notify("Passkey deleted", StatusKind.SUCCESS)
+        notify(getApplication<Application>().getString(R.string.passkey_trash_deleted_notice), StatusKind.SUCCESS)
     }
 
     fun markOpened(id: String) = securedLaunch {
@@ -1586,6 +1657,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun changePassword(current: CharArray, replacement: CharArray) = securedLaunch("Couldn't change the master password. Check your current password.") {
         try {
+            requireStrongMasterPassword(replacement)
             val db = requireNotNull(database)
             val vaultId = requireNotNull(db.dao().settings()).vaultId
             val group = passwordChangeGroup(db, vaultId)
@@ -1704,6 +1776,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         var proven: ByteArray? = null
         try {
             require(replacement.size >= com.privatevault.app.security.PasswordCrypto.MIN_PASSWORD_LENGTH)
+            requireStrongMasterPassword(replacement)
             val db = requireNotNull(database) { "Vault is locked" }
             val openKey = checkNotNull(open) { "Vault is locked" }
             check(_status.value is VaultStatus.Unlocked) { "Vault is locked" }
@@ -1761,6 +1834,77 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun forgotText(id: Int): String = getApplication<Application>().getString(id)
+
+    // Master password strength (security review SEC-4; MasterPasswordStrength.kt, MasterPasswordCheckUi.kt).
+
+    /**
+     * The user's own words for [com.privatevault.app.security.MasterPasswordStrength.check]: the Google account of
+     * Drive backups and the names and emails in Autofill details. Read from memory while unlocked; nothing is saved.
+     */
+    internal fun masterPasswordContext(): List<String> = buildList {
+        com.privatevault.app.backup.DriveBackupRunner.status.value.account.takeIf { '@' in it }?.let(::add)
+        _entries.value.asSequence().map { it.entry }.filter { it.type == EntryType.AUTOFILL }.take(10)
+            .mapNotNull { com.privatevault.app.autofill.AutofillProfile.decode(it.primaryValue) }
+            .forEach { add(it.name); add(it.email) }
+    }
+
+    /** The last word on a new master password; the screens check it first ([rememberMasterPasswordCheck]). */
+    private suspend fun requireStrongMasterPassword(password: CharArray) {
+        val context = masterPasswordContext()
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.privatevault.app.security.MasterPasswordStrength.check(java.nio.CharBuffer.wrap(password), context)
+        }
+        if (result.acceptable) return
+        val app = getApplication<Application>()
+        throw IllegalArgumentException(
+            if (result.reason == com.privatevault.app.security.MasterPasswordStrength.Reason.TOO_SHORT) {
+                app.getString(R.string.master_password_check_too_short, com.privatevault.app.security.MasterPasswordStrength.MIN_LENGTH)
+            } else {
+                app.getString(R.string.master_password_check_refused)
+            },
+        )
+    }
+
+    private val _weakMasterPasswordPrompt = MutableStateFlow(false)
+    /** True after a password unlock with a master password that doesn't pass, until the prompt closes or the vault locks. */
+    val weakMasterPasswordPrompt = _weakMasterPasswordPrompt.asStateFlow()
+    private val masterPasswordPromptShownAt = "master_password_prompt_shown_at"
+
+    /**
+     * After a password unlock: scores [password] in memory and asks once ([WeakMasterPasswordPrompt]) when it doesn't
+     * pass, on the managing device or one that isn't paired, at most every 30 days. Only the time the prompt showed is
+     * saved, never the password, its score or the result.
+     */
+    private fun checkMasterPasswordAtUnlock(password: CharArray) = viewModelScope.launch {
+        try {
+            val db = database ?: return@launch
+            val lastShown = preferences.getLong(masterPasswordPromptShownAt, 0L)
+            if (!com.privatevault.app.security.WeakMasterPasswordPromptTiming.due(lastShown, System.currentTimeMillis())) return@launch
+            if (!canSetMasterPasswordHere(db)) return@launch
+            val context = masterPasswordContext()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.security.MasterPasswordStrength.check(java.nio.CharBuffer.wrap(password), context)
+            }
+            if (!result.acceptable && database === db && _status.value is VaultStatus.Unlocked) _weakMasterPasswordPrompt.value = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* No prompt this time; the next unlock checks again. */ }
+        finally { password.fill('\u0000') }
+    }
+
+    /** This phone sets the master password: it isn't paired, or it is the managing device ([passwordChangeGroup]). */
+    private suspend fun canSetMasterPasswordHere(db: VaultDatabase): Boolean {
+        val vaultId = db.dao().settings()?.vaultId ?: return false
+        if (db.syncDao().activeMembershipCount(vaultId) <= 1) return true
+        val key = sessionKey?.copyOf() ?: return false
+        return try { masterPasswordState(db, key)?.manages == true } finally { key.fill(0) }
+    }
+
+    /** The prompt is on screen: it doesn't show again for 30 days ([com.privatevault.app.security.WeakMasterPasswordPromptTiming]). */
+    fun weakMasterPasswordPromptShown() {
+        preferences.edit().putLong(masterPasswordPromptShownAt, System.currentTimeMillis()).apply()
+    }
+
+    fun dismissWeakMasterPasswordPrompt() { _weakMasterPasswordPrompt.value = false }
 
     /**
      * The managing device's password check for [password] ([com.privatevault.app.sync.MasterPasswordRules]): a fresh
@@ -1892,6 +2036,110 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** One unencrypted export the master password approved in this unlock; see [approvePlainExport]. */
+    private class PlainExportApproval(
+        val kind: com.privatevault.app.security.PlainExportKind,
+        val includeCodes: Boolean,
+        val session: ByteArray,
+    )
+    private var plainExportApproval: PlainExportApproval? = null
+
+    /**
+     * Checks [password] for one unencrypted export (Settings > Backup and import). Only the master password counts,
+     * never fingerprint or screen lock, because the file holds secrets anyone can read. True approves one
+     * [writePlainExport] or [codeTransferPages] while the vault stays unlocked; false for a wrong password; null when
+     * the check couldn't run (a notice says so).
+     */
+    internal suspend fun approvePlainExport(
+        kind: com.privatevault.app.security.PlainExportKind, includeCodes: Boolean, password: CharArray,
+    ): Boolean? {
+        plainExportApproval = null
+        touch()
+        try {
+            val session = sessionKey ?: return null
+            if (_status.value !is VaultStatus.Unlocked) return null
+            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
+            val matches = try { java.security.MessageDigest.isEqual(verified, session) } finally { verified.fill(0) }
+            if (!matches) return false
+            if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return null
+            plainExportApproval = PlainExportApproval(kind, includeCodes, session)
+            return true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: java.security.GeneralSecurityException) {
+            return false
+        } catch (_: Exception) {
+            notify("Couldn't check the master password. Try again.", StatusKind.ERROR)
+            return null
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    /** Drops an approval whose file picker was cancelled. */
+    internal fun cancelPlainExport() { plainExportApproval = null }
+
+    /** Takes the approval for [kind], once, if it belongs to this unlock. */
+    private fun takePlainExportApproval(kind: com.privatevault.app.security.PlainExportKind): PlainExportApproval? {
+        val approval = plainExportApproval
+        plainExportApproval = null
+        return approval?.takeIf { it.kind == kind && it.session === sessionKey && _status.value is VaultStatus.Unlocked }
+    }
+
+    /** Writes the approved unencrypted export to [uri], the file the user just created in the system file picker. */
+    internal fun writePlainExport(uri: Uri) = securedLaunch("Couldn't save the export.") {
+        val approval = plainExportApproval?.kind?.let(::takePlainExportApproval)
+            ?: throw IllegalArgumentException("Enter your master password again to export.")
+        val entries = dao().allEntries()
+        val resolver = getApplication<Application>().contentResolver
+        val saved = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { out ->
+                    when (approval.kind) {
+                        com.privatevault.app.security.PlainExportKind.LOGINS ->
+                            com.privatevault.app.security.exportedLogins(entries, approval.includeCodes)
+                                .also { com.privatevault.app.security.writeLoginsCsv(it, approval.includeCodes, out) }.size
+                        com.privatevault.app.security.PlainExportKind.CODES ->
+                            com.privatevault.app.security.exportedCodes(entries)
+                                .also { com.privatevault.app.security.writeCodesText(it, out) }.size
+                    }
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }
+            throw cancelled
+        } catch (_: Exception) {
+            // Leave no half-written readable file behind, or say where it is.
+            val deleted = runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+            throw IllegalStateException(if (deleted) "Couldn't save the export. The unfinished file was deleted."
+                else "Couldn't save the export. Delete the unfinished file where you chose to save it.")
+        }
+        val codesInVault = entries.count { it.entry.type == EntryType.AUTHENTICATOR }
+        notify(when (approval.kind) {
+            com.privatevault.app.security.PlainExportKind.LOGINS ->
+                "Saved ${quantity(saved, "login")} in a file that isn't encrypted. Delete it once you've imported it."
+            com.privatevault.app.security.PlainExportKind.CODES ->
+                "Saved ${quantity(saved, "code")} in a file that isn't encrypted. Delete it once you've imported it." +
+                    (if (saved < codesInVault) " ${quantity(codesInVault - saved, "code")} with an unreadable setup key left out." else "")
+        }, StatusKind.SUCCESS)
+    }
+
+    /** Google Authenticator transfer QR codes for every code, after [approvePlainExport] for codes. Null without one. */
+    internal suspend fun codeTransferPages(): com.privatevault.app.security.CodeTransferPages? {
+        takePlainExportApproval(com.privatevault.app.security.PlainExportKind.CODES) ?: return null
+        return try {
+            val codes = com.privatevault.app.security.exportedCodes(dao().allEntries())
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.security.googleAuthenticatorTransfer(codes, java.security.SecureRandom().nextInt())
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            notify("Couldn't make the transfer QR codes. Try again.", StatusKind.ERROR)
+            null
+        }
+    }
+
     fun restoreBackup(uri: Uri, password: CharArray) = securedLaunch("Couldn't open that backup. Check the file and its password.") {
         try {
             cancelRestore()
@@ -1971,6 +2219,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             throw failure
         }
         lockedSyncStore.clear()
+        // A restore leaves this device in a group of its own: Devices & sync explains how to reconnect the others.
+        com.privatevault.app.setup.RestoreReconnectStore.restored(getApplication())
         // PK-1: the restored passkeys get a new site index under a new key before the vault locks.
         com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication(), newKey = true) { dao().passkeySummaries().map { it.rpId } }
         if (leave.requestSaved) {
@@ -1988,7 +2238,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         preferences.edit().putBoolean("light_mode", _lightMode.value).putBoolean("nfc_enabled", _nfcEnabled.value).commit()
         biometricGate.clearDailySession()
         cancelRestore()
-        notify("Backup restored. Unlock with your current master password, not the backup's. Then turn on fingerprint or face unlock again.", StatusKind.SUCCESS)
+        notify("Backup restored. Unlock with your current master password, not the backup's. Then turn on fingerprint or face unlock again. If you use other devices, reconnect them in Devices & sync.", StatusKind.SUCCESS)
         lock(LockReason.RESTORED)
     }
 
@@ -2099,6 +2349,31 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+    private var driveBackupCheckJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Check a backup (SYNC-3b): downloads this phone's newest Drive backup and opens it with [password],
+     * like the first half of a restore, then discards it. Nothing in the vault changes. Clears [password].
+     */
+    internal fun checkDriveBackup(password: CharArray) {
+        touch()
+        val db = database
+        val key = sessionKey?.copyOf()
+        if (db == null || key == null || _status.value !is VaultStatus.Unlocked) { password.fill('\u0000'); key?.fill(0); return }
+        driveBackupCheckJob?.cancel()
+        driveBackupCheckJob = viewModelScope.launch {
+            com.privatevault.app.backup.DriveBackupCheck.run(getApplication(), VaultBackupManager(getApplication(), db.dao(), photoStore),
+                password, key)
+        }
+    }
+
+    /** Stops a running check (its files are still deleted) and closes its result. */
+    internal fun cancelDriveBackupCheck() {
+        driveBackupCheckJob?.cancel()
+        driveBackupCheckJob = null
+        com.privatevault.app.backup.DriveBackupCheck.reset()
+    }
+
     fun clearNotice(shown: UserNotice) { _notice.compareAndSet(shown, null) }
 
     private fun securedLaunch(failure: String = "That action failed", block: suspend () -> Unit) = viewModelScope.launch {
@@ -2132,10 +2407,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _trash = MutableStateFlow<List<com.privatevault.app.data.TrashedEntry>>(emptyList())
     val trash = _trash.asStateFlow()
+    /** Deleted passkeys kept on this device (no keys in the list). */
+    private val _passkeyTrash = MutableStateFlow<List<com.privatevault.app.data.TrashedPasskeySummary>>(emptyList())
+    val passkeyTrash = _passkeyTrash.asStateFlow()
 
     /** A login's earlier passwords, newest first. Empty while the vault is locked. */
     suspend fun passwordHistory(entryId: String): List<com.privatevault.app.data.PasswordHistoryEntry> =
         database?.dao()?.passwordHistory(entryId).orEmpty()
+
+    /** Password health: each login's newest Previous passwords time, by login id. Empty while the vault is locked. */
+    suspend fun passwordChangeTimes(): Map<String, Long> =
+        database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
 
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
         dao().clearPasswordHistory(entryId)
@@ -2143,7 +2425,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("Previous passwords cleared", StatusKind.SUCCESS)
     }
 
-    fun loadTrash() = securedLaunch("Couldn't open Recently deleted.") { _trash.value = dao().trash() }
+    fun loadTrash() = securedLaunch("Couldn't open Recently deleted.") {
+        _trash.value = dao().trash()
+        _passkeyTrash.value = requireNotNull(database).passkeyTrash().summaries()
+    }
+
+    /**
+     * Saves a deleted passkey again with its own credential ID, as this device's next signed change of it, so every
+     * paired device puts it back too ([com.privatevault.app.sync.LocalPasskeyChangeWriter.restore]).
+     */
+    fun restoreTrashedPasskey(item: com.privatevault.app.data.TrashedPasskeySummary) = securedLaunch("Couldn't restore that passkey.") {
+        val db = requireNotNull(database) { "Vault is locked" }
+        val key = requireNotNull(sessionKey).copyOf()
+        val result = try {
+            com.privatevault.app.sync.LocalPasskeyChangeWriter(db, deviceIdentityStore).restore(item.passkeyId, key)
+        } finally { key.fill(0) }
+        if (result == com.privatevault.app.sync.PasskeyTrashRules.Restore.SAVE)
+            com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+        _passkeyTrash.value = db.passkeyTrash().summaries()
+        refreshPasskeys()
+        val app = getApplication<Application>()
+        when (result) {
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.SAVE ->
+                notify(app.getString(R.string.passkey_trash_restored_notice), StatusKind.SUCCESS)
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.ALREADY_SAVED ->
+                notify(app.getString(R.string.passkey_trash_already_saved_notice), StatusKind.INFO)
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.DIFFERENT_PASSKEY ->
+                notify(app.getString(R.string.passkey_trash_different_passkey_notice), StatusKind.WARNING)
+        }
+    }
+
+    fun forgetTrashedPasskey(item: com.privatevault.app.data.TrashedPasskeySummary) = securedLaunch("Couldn't delete that passkey.") {
+        val db = requireNotNull(database) { "Vault is locked" }
+        db.passkeyTrash().forget(item.passkeyId)
+        _passkeyTrash.value = db.passkeyTrash().summaries()
+    }
 
     /**
      * Restores a deleted entry as a new entry (new ID), through the normal signed change, so it
@@ -2182,6 +2498,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun emptyTrash() = securedLaunch("Couldn't empty Recently deleted.") {
         dao().emptyTrash()
         _trash.value = emptyList()
+        _passkeyTrash.value = emptyList()
         notify("Recently deleted is empty", StatusKind.SUCCESS)
     }
 
@@ -2251,6 +2568,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _authorityTransfer.value = membership?.pendingTransferDeviceId?.let {
             AuthorityTransferState(it, membership.transferAccepted)
         }
+        _lastAuthorityTransfer.value = membership?.events?.lastOrNull { it.action == com.privatevault.app.sync.MembershipAction.TRANSFER }
+            ?.let { com.privatevault.app.sync.ReplaceTransfer(it.issuerDeviceId, it.subjectDeviceId) }
         masterPassword.onSuccess { state ->
             val pending = state?.pending
             _masterPasswordSwitch.value = pending?.let { MasterPasswordSwitchState(it.managerName, it.epoch) }

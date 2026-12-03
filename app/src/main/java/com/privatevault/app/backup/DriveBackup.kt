@@ -355,6 +355,8 @@ internal object DriveBackupRunner {
                 if (holdOldBackup) OldPasswordBackupHold.after(now, saved.getLong(OLD_PASSWORD_HELD_BEFORE, 0L),
                     saved.getLong(OLD_PASSWORD_HELD_UNTIL, 0L)).let { putLong(OLD_PASSWORD_HELD_BEFORE, it.before).putLong(OLD_PASSWORD_HELD_UNTIL, it.until) }
             }.commit()
+            // SYNC-3b: the Drive backup card suggests a check once a backup with the new password exists.
+            DriveBackupCheck.passwordChanged(context, now)
             if (status.value.enabled) BackupCipher.create(password, vaultKdf(context)).use { key -> keyFile(context).save(key, vaultKey) }
         }
     }

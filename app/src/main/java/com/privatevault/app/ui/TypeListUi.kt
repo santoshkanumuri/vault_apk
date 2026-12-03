@@ -111,6 +111,7 @@ internal fun TypeCollection(
     listState: LazyListState? = null,
     cardScroll: ScrollState? = null,
     onAdd: (() -> Unit)? = null,
+    onPasswordHealth: (() -> Unit)? = null,
 ) {
     val type = tab.type
     if (type == null || type == EntryType.CARD) {
@@ -173,7 +174,8 @@ internal fun TypeCollection(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = if (codes) Arrangement.spacedBy(10.dp) else Arrangement.Top) {
                 item(key = "count") {
-                    ListCountRow(type, visible.size, ofType.size, selectedFolder, onEditFolder, onDeleteFolder)
+                    ListCountRow(type, visible.size, ofType.size, selectedFolder, onEditFolder, onDeleteFolder,
+                        onPasswordHealth.takeIf { type == EntryType.PASSWORD && !searching })
                 }
                 if (codes) items(visible, key = { it.entry.id }) { item ->
                     Box(Modifier.animateItemPlacement()) { CodeTile(item.entry, copy, open = { select(item.entry.id) }) }
@@ -260,7 +262,7 @@ private fun sortLabel(sort: ListSort): String = stringResource(when (sort) {
 /** "512 passwords", or "12 of 512 passwords" in a folder or a search, with the chosen folder's actions. */
 @Composable
 private fun ListCountRow(type: EntryType, shown: Int, total: Int, folder: VaultGroup?,
-    onEditFolder: (VaultGroup?) -> Unit, onDeleteFolder: (VaultGroup) -> Unit) {
+    onEditFolder: (VaultGroup?) -> Unit, onDeleteFolder: (VaultGroup) -> Unit, onPasswordHealth: (() -> Unit)? = null) {
     val (all, part) = countPlurals(type)
     val text = if (shown == total) quantityText(all, total, total) else quantityText(part, total, shown, total)
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -281,7 +283,7 @@ private fun ListCountRow(type: EntryType, shown: Int, total: Int, folder: VaultG
                         leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp)) })
                 }
             }
-        }
+        } else if (onPasswordHealth != null) PasswordHealthListLink(onPasswordHealth)
     }
 }
 

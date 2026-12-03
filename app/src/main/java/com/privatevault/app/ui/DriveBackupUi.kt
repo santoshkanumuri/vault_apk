@@ -152,6 +152,7 @@ internal fun DriveBackupCard(viewModel: VaultViewModel) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SettingsPrimaryButton(if (status.running) "Backing up…" else "Back up now", icon = NuvoriIcons.Upload,
                     enabled = !status.running, onClick = viewModel::backUpToDriveNow)
+                DriveBackupCheckSection(viewModel, status, now)
                 SettingsSecondaryButton(stringResource(R.string.turn_off), icon = NuvoriIcons.LogOut, onClick = { confirmOff = true })
             }
         }

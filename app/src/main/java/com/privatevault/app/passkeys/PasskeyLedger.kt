@@ -24,7 +24,7 @@ internal object PasskeyLedger {
                 detail.isNotBlank() -> "Synced from $detail"
                 else -> "Synced from another device"
             }
-            PasskeyEventKind.RESTORED -> "Restored from a backup"
+            PasskeyEventKind.RESTORED -> if (detail == FROM_RECENTLY_DELETED) "Restored from Recently deleted" else "Restored from a backup"
             PasskeyEventKind.USED -> {
                 val site = detail.removePrefix("https://")
                 when {
@@ -41,6 +41,9 @@ internal object PasskeyLedger {
 
     /** What [SyncSnapshot][com.privatevault.app.sync] writes as the detail when this device joins a sync group. */
     const val JOINED_SYNC = "Joined the sync group"
+
+    /** What [LocalPasskeyChangeWriter.restore][com.privatevault.app.sync.LocalPasskeyChangeWriter.restore] writes as the detail. */
+    const val FROM_RECENTLY_DELETED = "Recently deleted"
 
     /** [passkeyId]'s lines, newest first. [history] is newest first already. */
     fun eventsFor(passkeyId: String, history: List<PasskeyHistoryEvent>): List<PasskeyHistoryEvent> =

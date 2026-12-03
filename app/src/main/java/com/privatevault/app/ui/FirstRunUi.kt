@@ -44,7 +44,7 @@ import com.privatevault.app.security.PasswordCrypto
  * (VaultViewModel.joinWithSetupPassword).
  */
 
-/** The welcome: what Nuvori is, in one paragraph, and the four ways to start. */
+/** The welcome: what Nuvori is, in one paragraph, and the ways to start. */
 @Composable
 internal fun WelcomeScreen(onStart: (FirstRunChoice) -> Unit, onPrivacy: () -> Unit) {
     var choice by rememberSaveable { mutableStateOf(FirstRunChoice.NEW) }
@@ -77,6 +77,8 @@ internal fun WelcomeScreen(onStart: (FirstRunChoice) -> Unit, onPrivacy: () -> U
                         stringResource(R.string.welcome_restore_text)) { choice = it }
                     ChoiceRow(FirstRunChoice.BROWSER_IMPORT, choice, NuvoriIcons.Import, stringResource(R.string.welcome_import_title),
                         stringResource(R.string.welcome_import_text)) { choice = it }
+                    ChoiceRow(FirstRunChoice.LOST_PHONE, choice, NuvoriIcons.Phone, stringResource(R.string.welcome_gone_title),
+                        stringResource(R.string.welcome_gone_text)) { choice = it }
                 }
                 TextButton(onClick = onPrivacy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.privacy_policy)) }
             }

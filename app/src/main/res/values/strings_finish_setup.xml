@@ -8,7 +8,7 @@
     <string name="welcome_new_title">New vault</string>
     <string name="welcome_new_text">Start with an empty vault</string>
     <string name="welcome_join_title">Join an existing vault</string>
-    <string name="welcome_join_text">Copy your vault from another phone or PC</string>
+    <string name="welcome_join_text">Copy your vault from another phone or tablet</string>
     <string name="welcome_restore_title">Restore a backup</string>
     <string name="welcome_restore_text">From Google Drive or a .pvault file</string>
     <string name="welcome_import_title">Import passwords</string>
@@ -17,7 +17,7 @@
 
     <!-- Join an existing vault: the password once -->
     <string name="join_setup_title">Join your vault</string>
-    <string name="join_setup_text">Enter the master password you use on your other phone or PC. Next, scan the QR code on that device. Pairing checks this password and uses it for this phone.</string>
+    <string name="join_setup_text">Enter the master password you use on your other phone or tablet. Next, scan the QR code on that device. Pairing checks this password and uses it for this phone.</string>
     <string name="join_setup_password">Master password from your other device</string>
     <string name="join_setup_short">Nuvori master passwords have at least %1$d characters.</string>
     <string name="join_setup_continue">Continue to pairing</string>

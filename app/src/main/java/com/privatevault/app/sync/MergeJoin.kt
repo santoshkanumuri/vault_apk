@@ -20,6 +20,7 @@ import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.VaultPhoto
+import com.privatevault.app.data.keepDeletedPasskey
 import com.privatevault.app.security.EncryptedPhotoStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -392,6 +393,12 @@ internal object MergeJoin {
             for (passkey in local.passkeys.sortedBy { it.id }) {
                 val outcome = requireNotNull(passkeyOutcomes[passkey.id])
                 count(outcome)
+                // Deleted in the group: this device's copy goes to Recently deleted, as entries do.
+                if (PasskeyTrashRules.keepAfterJoin(dropped = outcome == MergeJoinRules.Outcome.DROP, refused = false,
+                        groupHasIt = passkey.id in hostPasskeys)) {
+                    database.keepDeletedPasskey(passkey, elsewhere = true, now = now)
+                    continue
+                }
                 if (outcome !in mine) continue
                 val previous = hostPasskeys[passkey.id]
                 dao.deletePasskey(passkey.id)
@@ -399,7 +406,11 @@ internal object MergeJoin {
                 if (!sign("passkey", passkey.id, passkeyPayload(passkey), outcome)) {
                     dao.deletePasskey(passkey.id)
                     if (previous != null) dao.insertPasskeys(listOf(previous))
-                    summary = summary.copy(conflicts = summary.conflicts - 1, alreadyThere = summary.alreadyThere + 1)
+                    // No reviewable conflict: the group's copy stays. With none, this copy goes to Recently deleted.
+                    summary = if (PasskeyTrashRules.keepAfterJoin(dropped = false, refused = true, groupHasIt = previous != null)) {
+                        database.keepDeletedPasskey(passkey, elsewhere = true, now = now)
+                        summary.copy(conflicts = summary.conflicts - 1, dropped = summary.dropped + 1)
+                    } else summary.copy(conflicts = summary.conflicts - 1, alreadyThere = summary.alreadyThere + 1)
                 }
             }
             return summary to keptPhotos

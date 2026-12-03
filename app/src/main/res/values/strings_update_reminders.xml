@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update reminders for a copy installed from Google Play: the screen after unlock, the Settings card, and
+     Settings > About > Check for updates. -->
+<resources>
+    <!-- Shared -->
+    <string name="update_reminders_update">Update</string>
+    <string name="update_reminders_skip">Skip this version</string>
+    <string name="update_reminders_restart">Restart to update</string>
+    <string name="update_reminders_continue">Continue update</string>
+    <string name="update_reminders_downloading">Downloading the update…</string>
+    <string name="update_reminders_downloading_percent">Downloading the update, %1$d%%</string>
+    <string name="update_reminders_downloaded">The update is downloaded. Restart Nuvori to install it. The vault locks when Nuvori restarts.</string>
+    <string name="update_reminders_installing">Installing the update…</string>
+    <string name="update_reminders_in_progress">An update from Google Play didn\'t finish. Continue it to install the new version.</string>
+    <string name="update_reminders_failed">Google Play couldn\'t start the update. Try again later.</string>
+    <string name="update_reminders_no_store">Couldn\'t open Google Play.</string>
+    <string name="update_reminders_downloaded_notice">The update is downloaded. Restart Nuvori to install it.</string>
+    <string name="update_reminders_restart_action">Restart</string>
+
+    <!-- The screen after unlock, once per new version -->
+    <string name="update_reminders_screen_title">A new version of Nuvori is ready</string>
+    <string name="update_reminders_screen_body">Google Play has a newer version than the one on this phone.</string>
+    <string name="update_reminders_screen_how">Google Play downloads and installs it, then Nuvori opens again, locked. Everything in your vault stays on this phone.</string>
+    <string name="update_reminders_not_now">Not now</string>
+    <string name="update_reminders_screen_later">You can update later in Settings &gt; About &gt; Check for updates.</string>
+
+    <!-- The card at the top of Settings -->
+    <string name="update_reminders_card_title">Update available</string>
+    <string name="update_reminders_card_body">A new version of Nuvori is ready on Google Play. It downloads while you keep using Nuvori.</string>
+
+    <!-- Settings > About -->
+    <string name="update_reminders_row_title">Check for updates</string>
+    <string name="update_reminders_row_ready">A new version is ready</string>
+    <string name="update_reminders_row_version">Version %1$s</string>
+
+    <!-- Settings > About > Check for updates -->
+    <string name="update_reminders_version_section">Version</string>
+    <string name="update_reminders_installed_label">Installed</string>
+    <string name="update_reminders_installed_value">%1$s (build %2$d)</string>
+    <string name="update_reminders_latest_label">Latest on Google Play</string>
+    <string name="update_reminders_latest_newer">Build %1$d</string>
+    <string name="update_reminders_latest_same">The one you have</string>
+    <string name="update_reminders_latest_unknown">Not checked yet</string>
+    <string name="update_reminders_checked_label">Last checked</string>
+    <string name="update_reminders_checked_never">Never</string>
+    <string name="update_reminders_check_now">Check now</string>
+    <string name="update_reminders_checking">Checking…</string>
+    <string name="update_reminders_up_to_date">You have the latest version.</string>
+    <string name="update_reminders_ready">A new version is ready on Google Play.</string>
+    <string name="update_reminders_skipped_note">You skipped this version, so Settings and the reminder after unlock leave it alone. You can still update here.</string>
+    <string name="update_reminders_problem">Couldn\'t reach Google Play. Check your internet connection and that the Play Store app is signed in, then try again.</string>
+    <string name="update_reminders_auto_section">Reminders</string>
+    <string name="update_reminders_auto_title">Check automatically</string>
+    <string name="update_reminders_auto_body">When you open Nuvori, it asks the Play Store app on this phone for a new version, at most every 6 hours, and reminds you once after you unlock. Google Play answers; Nuvori sends nothing else.</string>
+    <string name="update_reminders_not_play">This copy of Nuvori can\'t check for updates because it wasn\'t installed from Google Play.</string>
+</resources>

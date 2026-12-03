@@ -745,6 +745,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val key = sessionKey?.copyOf() ?: return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                // This device's Google Drive account claim goes out on the same ticks (drive-account spec 3.5).
+                // It needs no gate, and its own failure leaves the rest to run; the next tick tries again.
+                try {
+                    if (database === db && com.privatevault.app.sync.DriveAccountClaims.publishIfChanged(db, deviceIdentityStore, lockedSyncStore, key))
+                        com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+                    if (database === db) refreshDriveAccount()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { }
                 if (database === db && com.privatevault.app.sync.AppearanceSync.flush(getApplication(), db,
                         deviceIdentityStore, lockedSyncStore, key))
                     com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
@@ -2796,15 +2803,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Connects Google Drive. Call it first with no [answer]; when it returns a screen, the UI shows
      * it and calls again with Google's [answer]. Returns null when finished; a notice says how.
-     * A canceled sign-in or missing Google Play services changes nothing.
+     * A canceled sign-in or missing Google Play services changes nothing. In a sync group, Connect
+     * preselects and requires the group's account, or the account [picked] in the system list
+     * (drive-account spec 4.3, 6.4); another account changes nothing.
      */
-    suspend fun connectGoogleDrive(answer: android.content.Intent? = null, fromGoogle: Boolean = false): android.app.PendingIntent? {
+    suspend fun connectGoogleDrive(answer: android.content.Intent? = null, fromGoogle: Boolean = false,
+        picked: String? = null): android.app.PendingIntent? {
         touch()
         val app = getApplication<Application>()
         val signIn = com.privatevault.app.sync.GoogleDriveSignIn
+        // The plan survives Google's screen; after a process restart it is worked out again (it then expects the group's account).
+        val plan = (if (fromGoogle) driveConnectPlan else null) ?: driveConnectPlanFor(picked)
+        driveConnectPlan = plan
         try {
             val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (fromGoogle) signIn.fromIntent(app, answer) else signIn.authorize(app)
+                if (fromGoogle) signIn.fromIntent(app, answer) else signIn.authorize(app, plan.preselect)
             }
             when (outcome) {
                 is com.privatevault.app.sync.GoogleDriveSignIn.Outcome.NeedsUser -> {
@@ -2813,21 +2826,35 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 com.privatevault.app.sync.GoogleDriveSignIn.Outcome.Canceled ->
                     notify("Google sign-in was cancelled. Nothing changed.", StatusKind.INFO)
-                is com.privatevault.app.sync.GoogleDriveSignIn.Outcome.Failed -> notify(outcome.message, StatusKind.ERROR)
+                is com.privatevault.app.sync.GoogleDriveSignIn.Outcome.Failed -> notify(driveSignInFailure(outcome, plan), StatusKind.ERROR)
                 is com.privatevault.app.sync.GoogleDriveSignIn.Outcome.Token -> {
-                    val account = com.privatevault.app.sync.CloudSyncRunner.connect(app, outcome.accessToken)
-                    // Every change this device made goes back into the transport store for the first upload.
-                    database?.let { db ->
-                        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lockedSyncStore.publish(db) } }
+                    when (val result = com.privatevault.app.sync.CloudSyncRunner.connect(app, outcome.accessToken, plan.expected)) {
+                        is com.privatevault.app.sync.DriveConnectResult.Connected -> {
+                            // Every change this device made goes back into the transport store for the first upload,
+                            // with this device's new Drive account claim.
+                            database?.let { db ->
+                                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    if (publishDriveAccount(db)) com.privatevault.app.sync.LanSyncService.publishCredentialChanges(app, db)
+                                    lockedSyncStore.publish(db)
+                                } }
+                            }
+                            com.privatevault.app.sync.CloudSyncRunner.request(app, full = true)
+                            notify(driveConnectedNotice(result.account, plan), StatusKind.SUCCESS)
+                        }
+                        is com.privatevault.app.sync.DriveConnectResult.Rejected -> notify(
+                            if (plan.picked) app.getString(R.string.drive_account_move_rejected, result.signedIn, plan.expected?.email.orEmpty())
+                            else app.getString(R.string.drive_account_rejected, result.signedIn, plan.expected?.email.orEmpty()),
+                            StatusKind.WARNING)
+                        com.privatevault.app.sync.DriveConnectResult.NoEmail ->
+                            notify(app.getString(R.string.drive_account_no_email), StatusKind.WARNING)
                     }
-                    com.privatevault.app.sync.CloudSyncRunner.request(app, full = true)
-                    notify("Google Drive connected as $account. Connect the same Google account on your other devices.",
-                        StatusKind.SUCCESS)
+                    refreshDriveAccount()
                 }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (failure: com.privatevault.app.sync.CloudException) { notify(failure.error.message, StatusKind.ERROR) }
         catch (_: Exception) { notify("Couldn't connect Google Drive. Try again.", StatusKind.ERROR) }
+        driveConnectPlan = null
         return null
     }
 
@@ -2835,13 +2862,94 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectGoogleDrive() = viewModelScope.launch {
         try {
             com.privatevault.app.sync.CloudSyncRunner.disconnect(getApplication())
-            // Changes kept only for the Drive can now go once every peer has them.
+            // Changes kept only for the Drive can now go once every peer has them. The group learns
+            // that this device no longer syncs through Drive (drive-account spec 6.5).
             database?.let { db ->
-                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lockedSyncStore.publish(db) } }
+                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (publishDriveAccount(db)) com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+                    lockedSyncStore.publish(db)
+                } }
             }
             notify("Google Drive disconnected on this device", StatusKind.SUCCESS)
+            refreshDriveAccount()
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { notify("Couldn't disconnect Google Drive. Try again.", StatusKind.ERROR) }
+    }
+
+    // ---- One Google account for Drive sync (shared spec drive-account) ----
+
+    private val _driveAccount = MutableStateFlow<com.privatevault.app.sync.DriveAccountView?>(null)
+    /** What the Google Drive card shows about the group's account; null when not in a group or locked. */
+    internal val driveAccount = _driveAccount.asStateFlow()
+    /** How the Connect in progress runs, kept across Google's screen. */
+    private var driveConnectPlan: com.privatevault.app.sync.DriveConnectPlan? = null
+
+    init {
+        // The group's addresses stay in memory only while the vault is open.
+        viewModelScope.launch { _status.collect { if (it !is VaultStatus.Unlocked) _driveAccount.value = null } }
+    }
+
+    /** Rereads the group's claims. A failed read keeps the last view; a locked vault shows none. */
+    internal suspend fun refreshDriveAccount() {
+        val db = database
+        val key = sessionKey?.copyOf()
+        if (db == null || key == null || _status.value !is VaultStatus.Unlocked) { key?.fill(0); _driveAccount.value = null; return }
+        try {
+            val view = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.sync.DriveAccountClaims.view(db, deviceIdentityStore, lockedSyncStore, key)
+            }
+            if (database === db && _status.value is VaultStatus.Unlocked) _driveAccount.value = view
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { }
+        finally { key.fill(0) }
+    }
+
+    /** Writes this device's claim when it changed (spec 3.5). True when a change was written. */
+    private suspend fun publishDriveAccount(db: com.privatevault.app.data.VaultDatabase): Boolean {
+        if (database !== db || _status.value !is VaultStatus.Unlocked) return false
+        val key = sessionKey?.copyOf() ?: return false
+        return try {
+            com.privatevault.app.sync.DriveAccountClaims.publishIfChanged(db, deviceIdentityStore, lockedSyncStore, key)
+        } finally { key.fill(0) }
+    }
+
+    private suspend fun driveConnectPlanFor(picked: String?): com.privatevault.app.sync.DriveConnectPlan {
+        refreshDriveAccount()
+        return com.privatevault.app.sync.DriveAccountRules.connectPlan(_driveAccount.value, cloudSyncStatus.value.account, picked)
+    }
+
+    /**
+     * "Use another Google account" picked [email] in the system list. Returns what the card does next;
+     * when this device already uses that account, a notice says so and nothing changes.
+     */
+    internal fun pickDriveAccount(email: String): com.privatevault.app.sync.DrivePick? {
+        touch()
+        val pick = com.privatevault.app.sync.DriveAccountRules.pick(_driveAccount.value, email)
+        when (pick) {
+            is com.privatevault.app.sync.DrivePick.Already ->
+                notify(getApplication<Application>().getString(R.string.drive_account_already, pick.email), StatusKind.INFO)
+            null -> notify(getApplication<Application>().getString(R.string.drive_account_picker_failed), StatusKind.ERROR)
+            else -> Unit
+        }
+        return pick
+    }
+
+    private fun driveConnectedNotice(account: String, plan: com.privatevault.app.sync.DriveConnectPlan): String {
+        val app = getApplication<Application>()
+        return when {
+            plan.move -> app.getString(R.string.drive_account_moved, account)
+            plan.othersAccount -> app.getString(R.string.drive_account_connected_as, account)
+            else -> "Google Drive connected as $account. Connect the same Google account on your other devices."
+        }
+    }
+
+    /** A failure with an account preselected most likely means that account isn't on this device (spec 5.5). */
+    private fun driveSignInFailure(failed: com.privatevault.app.sync.GoogleDriveSignIn.Outcome.Failed,
+        plan: com.privatevault.app.sync.DriveConnectPlan): String {
+        val preselect = plan.preselect
+        return if (preselect != null && failed.reason == com.privatevault.app.sync.GoogleDriveSignIn.FailReason.OTHER)
+            getApplication<Application>().getString(R.string.drive_account_preselect_failed, preselect)
+        else failed.message
     }
 
     fun setDeviceSyncAddress(deviceId: String, address: String) = securedLaunch {
@@ -2851,8 +2959,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun nameThisDevice(name: String) = securedLaunch {
         val db = requireNotNull(database)
+        val driveAccount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.privatevault.app.sync.DriveAccountClaims.desired(lockedSyncStore)
+        }
         com.privatevault.app.sync.LocalDeviceNameChangeWriter(db, deviceIdentityStore)
-            .save(name.trim(), requireNotNull(sessionKey))
+            .save(name.trim(), requireNotNull(sessionKey), driveAccount)
         com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
         refresh()
         notify("Device renamed", StatusKind.SUCCESS)

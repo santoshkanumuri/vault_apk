@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices & sync: one Google account for Google Drive sync across the sync group (shared spec drive-account). -->
+<resources>
+    <!-- Offer: this device isn't connected and the group already has an account. -->
+    <string name="drive_account_offer_subtitle">Use %1$s for sync, like your other devices.</string>
+    <string name="drive_account_offer_point">Use %1$s, the account your other devices sync with.</string>
+    <string name="drive_account_connect">Connect %1$s</string>
+    <string name="drive_account_use_another">Use another Google account</string>
+    <string name="drive_account_picker_failed">Couldn\'t open the list of Google accounts. Try again.</string>
+
+    <!-- This device uses another account than the group's. -->
+    <string name="drive_account_chip_different">Different account</string>
+    <string name="drive_account_differs_title">This device uses a different Google account</string>
+    <string name="drive_account_differs_body">Your devices use %1$s for Google Drive sync, so changes from this device don\'t reach them through Drive. Wi-Fi sync still works.</string>
+    <string name="drive_account_switch">Switch to %1$s</string>
+    <string name="drive_account_differs_change_on">To use %1$s on every device instead, change it on %2$s, the managing device.</string>
+    <string name="drive_account_differs_change_on_unnamed">To use %1$s on every device instead, change it on the managing device.</string>
+    <string name="drive_account_note_this_device">Drive sync can\'t reach your other devices: this device uses a different Google account.</string>
+
+    <!-- Other devices use another account than the group's. -->
+    <string name="drive_account_peer_title">%1$s uses a different Google account</string>
+    <string name="drive_account_peer_body">Drive sync works only when every device uses %1$s. On %2$s, open Devices &amp; sync and switch to that account.</string>
+    <plurals name="drive_account_peers_title">
+        <item quantity="one">%d device uses a different Google account</item>
+        <item quantity="other">%d devices use a different Google account</item>
+    </plurals>
+    <string name="drive_account_peers_body">Drive sync works only when every device uses %1$s. On each of them, open Devices &amp; sync and switch to that account.</string>
+    <string name="drive_account_note_peer">Drive sync can\'t reach %1$s: it uses a different Google account.</string>
+    <plurals name="drive_account_note_peers">
+        <item quantity="one">Drive sync can\'t reach %d device: it uses a different Google account.</item>
+        <item quantity="other">Drive sync can\'t reach %d devices: they use a different Google account.</item>
+    </plurals>
+
+    <!-- Notices after a sign-in. -->
+    <string name="drive_account_connected_as">Google Drive connected as %1$s, the account your other devices use.</string>
+    <string name="drive_account_rejected">You signed in as %1$s, but your devices use %2$s for Google Drive sync, so nothing changed.</string>
+    <string name="drive_account_no_email">Couldn\'t check which Google account you signed in with, so nothing changed. Try again.</string>
+    <string name="drive_account_preselect_failed">Couldn\'t sign in with %1$s on this device. Check that this Google account is added in Android settings, then try again.</string>
+
+    <!-- Moving the whole group to another account, on the managing device. -->
+    <string name="drive_account_already">Google Drive already uses %1$s. Nothing changed.</string>
+    <string name="drive_account_move_rejected">You signed in as %1$s, not %2$s, so nothing changed.</string>
+    <string name="drive_account_moved">Google Drive moved to %1$s. Switch Google Drive on your other devices in Devices &amp; sync.</string>
+    <string name="drive_account_move_title">Move every device to %1$s?</string>
+    <string name="drive_account_move_body">Your devices now use %1$s for Google Drive sync. After the move, each other device must switch Google Drive to %2$s in Devices &amp; sync. Until it does, it syncs over Wi-Fi only. Nuvori deletes nothing: the encrypted files stay in %1$s\'s Drive until you delete them there.</string>
+    <string name="drive_account_move">Move</string>
+</resources>

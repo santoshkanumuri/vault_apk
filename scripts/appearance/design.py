@@ -52,5 +52,10 @@ for aid, name, hue, cd, cl in ACCENTS:
     a = {'id': aid, 'name': name} | (GREEN if aid == 'green' else accent(hue, cd, cl, surfaces))
     a['swatch'] = '#3f9a47' if aid == 'green' else oklch(.6, max(cd, cl), hue)
     accents.append(a)
+# Added after the accents, so they keep the values they were tuned to. Black: Neutral with a true #000000 background
+# (pixels off on OLED screens) and a pure white one in light mode. No tint anywhere; only the accent adds color.
+neutral = next(s for s in surfaces if s['id'] == 'neutral')
+surfaces.append({'id': 'black', 'name': 'Black', 'dark': neutral['dark'] | {'background': '#000000'},
+                 'light': neutral['light'] | {'background': '#ffffff'}, 'swatch': '#000000'})
 json.dump({'format': 'nuvori-appearance', 'version': 1, 'defaults': {'accent': 'green', 'surface': 'sage'},
            'accents': accents, 'surfaces': surfaces}, open(sys.argv[1], 'w', newline='\n'), indent=2)

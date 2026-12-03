@@ -11,7 +11,9 @@ import androidx.annotation.PluralsRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -61,6 +63,9 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.search.ListSort
 import com.privatevault.app.security.ItemUsageStore
+import com.privatevault.app.security.LoginSource
+import com.privatevault.app.security.isAndroidAppLogin
+import com.privatevault.app.security.matchesLoginSource
 import com.privatevault.app.security.UsageSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -136,12 +141,17 @@ internal fun TypeCollection(
     val index = remember(ofType) { VaultSearchIndex(ofType) }
     val counts = remember(ofType) { folderCounts(ofType) }
     val loadedUsage = usage
-    val visible = remember(index, selectedFolder?.id, search, sort, loadedUsage) {
+    // Passwords: logins saved for websites, for Android apps ("android://…"), or both. Offered only when there are app logins.
+    val hasAppLogins = remember(ofType) { type == EntryType.PASSWORD && ofType.any { isAndroidAppLogin(it.entry) } }
+    var source by rememberSaveable(type) { mutableStateOf(LoginSource.ALL) }
+    val bySource = if (hasAppLogins) source else LoginSource.ALL
+    val visible = remember(index, selectedFolder?.id, search, sort, loadedUsage, bySource) {
         typeList(index, selectedFolder?.id, search, sort) { id -> loadedUsage?.score(id) ?: 0.0 }
+            .filter { matchesLoginSource(it.entry, bySource) }
     }
     val lazyState = listState ?: rememberLazyListState()
     // A new filter, sort or search starts at the top; coming back to the tab keeps the place.
-    val filterKey = "${selectedFolder?.id}|${sort.key}|${search.trim()}"
+    val filterKey = "${selectedFolder?.id}|${sort.key}|${search.trim()}|$bySource"
     var shownFilter by rememberSaveable(type) { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (filterKey != shownFilter) {
@@ -152,13 +162,15 @@ internal fun TypeCollection(
     Column(modifier) {
         if (folders.isNotEmpty() || !codes) FolderChips(folders, counts, ofType.size, selectedFolder, onFolder,
             onNewFolder = if (codes || searching) null else {{ onEditFolder(null) }})
-        if (!searching) SortChips(ListSort.options(codes), sort) { sorts.set(type, it) }
+        if (!searching) SortChips(ListSort.options(codes), sort, { sorts.set(type, it) }) {
+            if (hasAppLogins) LoginSourceChips(source) { source = it }
+        }
         val label = tab.label.lowercase(Locale.ROOT)
         when {
             // Most used waits for the counts, so the list doesn't reshuffle as it opens.
             loadedUsage == null && sort == ListSort.MOST_USED -> Spacer(Modifier.weight(1f))
             visible.isEmpty() -> EmptyState(if (searching) NuvoriIcons.Search else type.icon, when {
-                    searching -> stringResource(R.string.lists_empty_no_match, label)
+                    searching || bySource != LoginSource.ALL -> stringResource(R.string.lists_empty_no_match, label)
                     selectedFolder != null -> stringResource(R.string.lists_empty_folder)
                     else -> stringResource(R.string.lists_empty_none, label)
                 }, when {
@@ -167,7 +179,7 @@ internal fun TypeCollection(
                     selectedFolder != null -> stringResource(R.string.lists_empty_folder_body)
                     else -> null
                 }, Modifier.weight(1f).fillMaxWidth(),
-                actionLabel = if (onAdd != null && !searching && selectedFolder == null)
+                actionLabel = if (onAdd != null && !searching && selectedFolder == null && bySource == LoginSource.ALL)
                     stringResource(R.string.lists_add_item, type.itemLabel.lowercase(Locale.ROOT)) else null,
                 onAction = onAdd, tintIndex = type.tintIndex)
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
@@ -241,13 +253,27 @@ private fun FolderChip(name: String, count: Int, selected: Boolean, description:
 }
 
 @Composable
-private fun SortChips(options: List<ListSort>, sort: ListSort, onSort: (ListSort) -> Unit) {
+private fun SortChips(options: List<ListSort>, sort: ListSort, onSort: (ListSort) -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { option ->
             FilterChip(sort == option, { onSort(option) }, { Text(sortLabel(option)) }, shape = NuvoriShapes.Chip,
                 leadingIcon = if (sort == option) {{ Icon(NuvoriIcons.Check, null, Modifier.size(16.dp)) }} else null)
         }
+        trailing()
+    }
+}
+
+/** Websites, Android apps or both, after a thin divider, in the sort row ([LoginSource]). */
+@Composable
+private fun RowScope.LoginSourceChips(source: LoginSource, onSource: (LoginSource) -> Unit) {
+    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 32.dp).align(Alignment.CenterVertically)
+        .background(MaterialTheme.colorScheme.outlineVariant))
+    listOf(LoginSource.ALL to R.string.app_logins_all, LoginSource.WEBSITES to R.string.app_logins_websites,
+        LoginSource.APPS to R.string.app_logins_apps).forEach { (option, label) ->
+        FilterChip(source == option, { onSource(option) }, { Text(stringResource(label)) }, shape = NuvoriShapes.Chip,
+            leadingIcon = if (source == option) {{ Icon(NuvoriIcons.Check, null, Modifier.size(16.dp)) }} else null)
     }
 }
 

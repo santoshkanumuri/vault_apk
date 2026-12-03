@@ -68,4 +68,25 @@ class AppearanceThemeTest {
         assertSame(nuvoriColorScheme("green", "sage", true), nuvoriColorScheme("nope", "nope", true))
         assertNotEquals(nuvoriColorScheme("green", "sage", true).primary, nuvoriColorScheme(AppearancePalette.accents[3].id, "sage", true).primary)
     }
+
+    @Test fun blackIsTrueBlackWithNoTintAndKeepsTheChosenAccent() {
+        val neutral = AppearancePalette.surface("neutral")
+        for (accent in AppearancePalette.accents) {
+            val dark = nuvoriColorScheme(accent.id, "black", true)
+            assertEquals(Color.Black, dark.background)
+            assertEquals(Color.Black, dark.surface)
+            assertEquals(Color.Black, dark.surfaceContainerLowest)
+            assertEquals(Color(accent.dark.primary), dark.primary)
+            val light = nuvoriColorScheme(accent.id, "black", false)
+            assertEquals(Color.White, light.background)
+            assertEquals(Color(accent.light.primary), light.primary)
+            // Every container, text and line is a gray: red, green and blue are equal.
+            for (scheme in listOf(dark, light)) for (color in listOf(scheme.surfaceContainer, scheme.surfaceContainerHigh,
+                scheme.surfaceContainerHighest, scheme.onSurface, scheme.onSurfaceVariant, scheme.outline, scheme.outlineVariant,
+                scheme.secondary, scheme.secondaryContainer)) assertEquals("gray", color.red == color.green && color.green == color.blue, true)
+        }
+        // Apart from the background, Black uses Neutral's tones, so cards and text look the same as there.
+        assertEquals(neutral.dark.copy(background = 0xFF000000), AppearancePalette.surface("black").dark)
+        assertEquals(neutral.light.copy(background = 0xFFFFFFFF), AppearancePalette.surface("black").light)
+    }
 }

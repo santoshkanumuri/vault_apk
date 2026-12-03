@@ -40,15 +40,14 @@ internal class RecoveryKitStore(context: Context) {
 
     /**
      * The checks at every unlock (SPEC 3.5), with the vault key just opened: a record that doesn't match the vault or
-     * isn't a record is deleted, logged with a fixed sentence, and a one-time notice waits for the app
-     * ([takeRemovedNotice]). Returns the device's kit.
+     * isn't a record is deleted, and a one-time notice waits for the app ([takeRemovedNotice]). Nothing goes to Logcat,
+     * so a release build never records kit activity. Returns the device's kit.
      */
     fun checkAtUnlock(vaultKey: ByteArray): RecoveryKitRules.DeviceKit {
         val check = RecoveryKitRules.atUnlock(record(), vaultKey)
         if (check.action == RecoveryKitRules.RecordAction.REMOVE) {
             remove()
             flags.edit().putBoolean(REMOVED_NOTICE, true).commit()
-            log(RecoveryKitRules.Log.REMOVED_AT_UNLOCK)
         }
         return check.device
     }
@@ -112,11 +111,5 @@ internal class RecoveryKitStore(context: Context) {
         private const val DRIVE_CARD_SHOWN = "drive_card_shown"
         private const val NEW_KIT_OFFER = "new_kit_offer"
         private const val ADD_KIT_OFFER = "add_kit_offer"
-        private const val TAG = "NuvoriRecoveryKit"
-
-        /** One of the fixed sentences in [RecoveryKitRules.Log] or [RecoveryKitRules.Change]; never anything typed. */
-        fun log(sentence: String) {
-            runCatching { android.util.Log.i(TAG, sentence) }
-        }
     }
 }

@@ -1878,8 +1878,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun kitText(id: Int, vararg args: Any): String =
         getApplication<Application>().let { app -> if (args.isEmpty()) app.getString(id) else app.getString(id, *args) }
 
-    private fun kitLog(sentence: String) = com.privatevault.app.security.RecoveryKitStore.log(sentence)
-
     private fun kitIdText(id: ByteArray): String = com.privatevault.app.security.RecoveryKit.kitIdText(id)
 
     private fun kitDateText(time: Long): String =
@@ -2156,7 +2154,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 com.privatevault.app.backup.DriveBackupRunner.changeKit(getApplication(), typed, vaultKey, kit, oldKitGone) {
                     if (record != null) recoveryKits.save(record) else recoveryKits.remove()
                 }
-                kitLog(change.logSentence)
                 recoveryKits.device(vaultKey)
             }
             if (after !is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit) _recoveryKitOffer.value = null
@@ -2198,7 +2195,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         catch (failure: com.privatevault.app.security.RecoveryKitException) { return KitAnswer.Error(kitFailureText(failure, text)) }
         catch (_: Exception) { return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed)) }
         finally {
-            if (key != null) kitLog(com.privatevault.app.security.RecoveryKitRules.Log.CHECKED)
             key?.fill(0); text.fill('\u0000')
         }
     }
@@ -2249,7 +2245,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             held = key
-            kitLog(com.privatevault.app.security.RecoveryKitRules.Log.OPENED)
             val db = requireNotNull(opened)
             com.privatevault.app.backup.DriveBackupRunner.load(app)
             val words = try { kitResetWords(db) }
@@ -2263,10 +2258,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return null
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (failure: com.privatevault.app.security.RecoveryKitException) {
-            kitLog(com.privatevault.app.security.RecoveryKitRules.Log.NOT_OPENED)
             return kitFailureText(failure, text)
         } catch (_: Exception) {
-            kitLog(com.privatevault.app.security.RecoveryKitRules.Log.NOT_OPENED)
             return kitText(R.string.recovery_kit_unlock_failed)
         } finally {
             held?.fill(0)
@@ -2389,7 +2382,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             // Saved: from here the vault opens with the new password whatever happens next.
             saved = true
             preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
-            kitLog(com.privatevault.app.security.RecoveryKitRules.Log.PASSWORD_CHANGED)
             runCatching { recoveryKits.offerNewKit() }
             if (kitResetSession !== session || backgrounded) {
                 notify(kitText(R.string.recovery_kit_password_saved_locked), StatusKind.WARNING)
@@ -2452,7 +2444,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             saved = true
             com.privatevault.app.sync.MasterPasswordSync.writeSwitched(session.db, deviceIdentityStore, key, pending.epoch)
             preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
-            kitLog(com.privatevault.app.security.RecoveryKitRules.Log.PASSWORD_CHANGED)
             runCatching { recoveryKits.offerNewKit() }
             if (kitResetSession !== session || backgrounded) {
                 notify(kitText(R.string.recovery_kit_password_saved_locked), StatusKind.WARNING)

@@ -76,22 +76,11 @@ internal object RecoveryKitRules {
         is DeviceKit.Kit -> afterKitId == null || !MessageDigest.isEqual(before.id, afterKitId)
     }
 
-    /** The kinds of change (SPEC 6.2, 6.4, 6.5 and 6.6), with the fixed sentence each one logs. */
-    enum class Change(val logSentence: String) {
-        MADE("Recovery Kit made"),
-        REPLACED("Recovery Kit replaced"),
-        REMOVED("Recovery Kit removed"),
-        ADDED("Recovery Kit added"),
-    }
-
-    /** Fixed log sentences (SPEC 3.5, 5.1, 5.2, 6.3). Never with a key, its text, a character of it or a kit ID (SPEC 7.2). */
-    object Log {
-        const val REMOVED_AT_UNLOCK = "Recovery Kit data didn't match the vault and was removed"
-        const val OPENED = "Vault opened with the Recovery Kit"
-        const val NOT_OPENED = "A Recovery Kit didn't open the vault"
-        const val PASSWORD_CHANGED = "Master password changed with the Recovery Kit"
-        const val CHECKED = "Recovery Kit checked"
-    }
+    /**
+     * The kinds of change (SPEC 6.2, 6.4, 6.5 and 6.6). Android has no activity log, and kit activity never goes to
+     * Logcat, so none of these is logged (SPEC 7.2).
+     */
+    enum class Change { MADE, REPLACED, REMOVED, ADDED }
 
     /**
      * SPEC 6.2 step 4: true when [typed] is the key on screen ([shown], 16 bytes). A typo the checks catch throws

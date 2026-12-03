@@ -1,9 +1,8 @@
 package com.privatevault.app.security
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.privatevault.app.data.EntryType
-import com.privatevault.app.data.VaultEntry
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.DuplicateHeaderMode
 import java.io.InputStream
@@ -45,7 +44,11 @@ internal fun httpsOrigin(value: String): String? = runCatching {
     "https://$ascii" + if (uri.port == -1 || uri.port == 443) "" else ":${uri.port}"
 }.getOrNull()
 
-internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping? = null): List<VaultEntry> {
+/**
+ * Reads a password CSV or an unencrypted Bitwarden JSON export: logins with their 2FA codes, folders, favourites and
+ * extra websites, plus cards from Bitwarden JSON. The vault entries are made only after the review.
+ */
+internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping? = null): PasswordImportFile {
     try {
         val text = readLimitedPasswordExport(input)
         val contentStart = text.indexOfFirst { it != '\uFEFF' && !it.isWhitespace() }
@@ -62,7 +65,7 @@ internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping?
     }
 }
 
-internal fun readBrowserPasswords(input: InputStream, mapping: PasswordColumnMapping? = null): List<VaultEntry> {
+internal fun readBrowserPasswords(input: InputStream, mapping: PasswordColumnMapping? = null): PasswordImportFile {
     val source = PushbackInputStream(input, 3)
     val prefix = ByteArray(3)
     val count = source.read(prefix)
@@ -127,7 +130,7 @@ private fun preparePasswordCsv(text: String): PreparedPasswordCsv {
     return PreparedPasswordCsv(text, delimiter)
 }
 
-private fun readPasswordCsv(text: String, mapping: PasswordColumnMapping?): List<VaultEntry> {
+private fun readPasswordCsv(text: String, mapping: PasswordColumnMapping?): PasswordImportFile {
     val prepared = preparePasswordCsv(text)
     val format = CSVFormat.RFC4180.builder().setHeader().setSkipHeaderRecord(true)
         .setDelimiter(prepared.delimiter).setDuplicateHeaderMode(DuplicateHeaderMode.DISALLOW)
@@ -168,28 +171,111 @@ private fun readPasswordCsv(text: String, mapping: PasswordColumnMapping?): List
         val urlHeader = chosen.website
         val titleHeader = chosen.title
         val notesHeader = chosen.notes
-        val typeHeader = if (matchedProfile?.provider == "Bitwarden") header("type") else null
-        val entries = mutableListOf<VaultEntry>()
+        val provider = matchedProfile?.provider
+        val typeHeader = if (provider == "Bitwarden" || provider == "Proton Pass") header("type") else null
+        // Columns beyond the five above: a 2FA code, a folder, a favourite flag, tags, Bitwarden's custom fields.
+        // Any other column with a value becomes a "Name: value" line in the notes, so nothing is dropped silently.
+        val taken = selectedHeaders.toMutableSet().apply { typeHeader?.let(::add) }
+        fun extra(names: Set<String>): String? =
+            csv.headerNames.firstOrNull { it !in taken && normalizePasswordHeader(it) in names }?.also { taken += it }
+        val totpHeader = extra(TOTP_HEADERS)
+        val folderHeader = extra(FOLDER_HEADERS)
+        val favoriteHeader = extra(FAVORITE_HEADERS)
+        val tagsHeader = extra(setOf("tags"))
+        val fieldsHeader = if (provider == "Bitwarden") extra(setOf("fields")) else null
+        val emailHeader = extra(setOf("email"))
+        val otherHeaders = csv.headerNames.filter { it !in taken && normalizePasswordHeader(it) !in IGNORED_HEADERS }
+        // Bitwarden joins a login's websites with commas, and Proton with commas too.
+        val splitWebsites = provider == "Bitwarden" || provider == "Proton Pass"
+        val reader = ImportCollector()
         for (row in csv) {
             val hasUnexpectedValue = (csv.headerNames.size until row.size()).any { row.get(it).isNotEmpty() }
             if (hasUnexpectedValue) {
                 throw PasswordImportFormatException("A CSV row does not match the header columns. Export the file again without editing it in a spreadsheet.")
             }
-            if (typeHeader != null && !row.get(typeHeader).equals("login", true)) continue
-            val password = passwordHeader.takeIf(row::isSet)?.let(row::get).orEmpty()
-            if (password.isEmpty()) continue
+            fun cell(name: String?): String = name?.takeIf(row::isSet)?.let(row::get).orEmpty()
+            if (typeHeader != null) {
+                val kind = normalizePasswordHeader(cell(typeHeader))
+                if (kind != "login") { reader.leaveOut(kind); continue }
+            }
+            val password = cell(passwordHeader)
+            val title = cell(titleHeader)
+            val usernameCell = cell(usernameHeader)
+            val email = cell(emailHeader)
+            val username = usernameCell.ifBlank { email }
+            val code = readLoginCode(cell(totpHeader), issuer = title.ifBlank { cell(urlHeader) }, account = username)
+            if (password.isEmpty()) { reader.loginWithoutPassword(code); continue }
             if (!row.isSet(urlHeader) || !row.isSet(usernameHeader)) {
                 throw PasswordImportFormatException("A CSV row does not match the header columns. Export the file again without editing it in a spreadsheet.")
             }
-            val url = row.get(urlHeader)
-            require(entries.size < 5000)
-            val title = titleHeader?.takeIf(row::isSet)?.let(row::get).orEmpty().ifBlank { url.ifBlank { "Imported login" } }
-            entries += VaultEntry(type = EntryType.PASSWORD, title = title,
-                primaryValue = row.get(usernameHeader), secondaryValue = password, tertiaryValue = url,
-                notes = notesHeader?.takeIf(row::isSet)?.let(row::get).orEmpty())
+            val websites = cell(urlHeader).let { url -> if (splitWebsites) url.split(',') else listOf(url) }
+            val split = splitImportedWebsites(websites)
+            val extraNotes = mutableListOf<String>()
+            split.others.forEach { extraNotes += "Website: $it" }
+            if (code is LoginCode.Skipped) { importedNoteLine(totpHeader.orEmpty(), cell(totpHeader))?.let(extraNotes::add); reader.codeKeptInNotes(code.reason) }
+            if (usernameCell.isNotBlank() && email.isNotBlank() && email != usernameCell) importedNoteLine(emailHeader.orEmpty(), email)?.let(extraNotes::add)
+            cell(fieldsHeader).takeIf(String::isNotBlank)?.let { extraNotes += it.trim() }
+            otherHeaders.forEach { name -> importedNoteLine(name, cell(name))?.let(extraNotes::add) }
+            val folder = importedFolderTag(cell(folderHeader))?.also(reader::folder)
+            val tags = joinImportedTags(listOfNotNull(folder) + cell(tagsHeader).split(',', ';').map { it.replace(Regex("\\s+"), " ") })
+            reader.login(ImportedLogin(
+                title = title.ifBlank { split.website.ifBlank { "Imported login" } },
+                username = username, password = password, website = split.website, linkedOrigins = split.linkedOrigins,
+                notes = notesWithExtras(cell(notesHeader), extraNotes), tags = tags,
+                favorite = importedFlag(cell(favoriteHeader)), code = (code as? LoginCode.Ready)?.setup,
+            ))
         }
-        if (entries.isEmpty()) throw PasswordImportFormatException("No non-empty passwords were found in the export.")
-        entries
+        reader.result()
+    }
+}
+
+/** Collects what an export holds while it is read, with the limits every import keeps. */
+private class ImportCollector {
+    private val logins = mutableListOf<ImportedLogin>()
+    private val cards = mutableListOf<ImportedCard>()
+    private val separateCodes = mutableListOf<TotpSetup>()
+    private val folders = hashSetOf<String>()
+    private val codesKeptInNotes = mutableListOf<CodeSkipReason>()
+    private var leftOut = ImportLeftOut()
+    var hiddenFieldsInNotes = 0
+
+    fun login(login: ImportedLogin) {
+        require(logins.size + cards.size < 5000)
+        logins += login
+    }
+    fun card(card: ImportedCard?) {
+        if (card == null) { leftOut = leftOut.copy(cards = leftOut.cards + 1); return }
+        require(logins.size + cards.size < 5000)
+        cards += card
+    }
+    fun folder(tag: String) { folders += tag }
+    fun codeKeptInNotes(reason: CodeSkipReason) { codesKeptInNotes += reason }
+    fun passkeys(count: Int) { leftOut = leftOut.copy(passkeys = leftOut.passkeys + count) }
+
+    /** A login with no password is not imported, but its 2FA code is, as a code of its own. */
+    fun loginWithoutPassword(code: LoginCode?) {
+        leftOut = leftOut.copy(loginsWithoutPassword = leftOut.loginsWithoutPassword + 1)
+        when (code) {
+            is LoginCode.Ready -> { require(separateCodes.size < MAX_IMPORTED_CODES); separateCodes += code.setup }
+            is LoginCode.Skipped, null -> Unit
+        }
+    }
+
+    /** An item that isn't a login, by its export type: "note", "securenote", "identity", "card", "sshkey"… */
+    fun leaveOut(kind: String) {
+        leftOut = when (kind) {
+            "note", "securenote", "2" -> leftOut.copy(secureNotes = leftOut.secureNotes + 1)
+            "identity", "4" -> leftOut.copy(identities = leftOut.identities + 1)
+            "card", "creditcard", "3" -> leftOut.copy(cards = leftOut.cards + 1)
+            "sshkey", "5" -> leftOut.copy(sshKeys = leftOut.sshKeys + 1)
+            else -> leftOut.copy(other = leftOut.other + 1)
+        }
+    }
+
+    fun result(): PasswordImportFile {
+        if (logins.isEmpty() && cards.isEmpty() && separateCodes.isEmpty())
+            throw PasswordImportFormatException("No non-empty passwords were found in the export.")
+        return PasswordImportFile(logins, cards, separateCodes, leftOut, folders.size, codesKeptInNotes, hiddenFieldsInNotes)
     }
 }
 
@@ -209,6 +295,18 @@ private val PASSWORD_FIELD_ALIASES = mapOf(
     PasswordField.NOTES to listOf("note", "notes", "extra", "extra notes", "comments")
 )
 
+/** Columns that hold a login's 2FA code (Bitwarden `login_totp`, LastPass and Proton `totp`, Safari and 1Password `OTPAuth`). */
+private val TOTP_HEADERS = setOf("totp", "login_totp", "otpauth", "otp", "otp_url", "otp_auth", "otp_secret", "totp_secret",
+    "one-time password").map(::normalizePasswordHeader).toSet()
+/** Columns that name a login's folder, LastPass grouping, KeePass group or Proton vault. */
+private val FOLDER_HEADERS = setOf("folder", "grouping", "group", "vault", "category").map(::normalizePasswordHeader).toSet()
+private val FAVORITE_HEADERS = setOf("favorite", "favourite", "fav", "starred").map(::normalizePasswordHeader).toSet()
+/** Bookkeeping columns with nothing worth keeping: dates, IDs, Bitwarden's re-prompt flag, Firefox's form details. */
+private val IGNORED_HEADERS = setOf("reprompt", "guid", "id", "time_created", "time_last_used", "time_password_changed",
+    "create_time", "modify_time", "created", "modified", "last_modified", "http_realm", "form_action_origin", "archived",
+    "icon")
+    .map(::normalizePasswordHeader).toSet()
+
 private data class PasswordProviderProfile(
     val provider: String,
     val mapping: PasswordColumnMapping,
@@ -227,6 +325,7 @@ private data class PasswordProviderProfile(
 private val PASSWORD_PROVIDER_PROFILES = listOf(
     PasswordProviderProfile("Bitwarden", PasswordColumnMapping("name", "login_uri", "login_username", "login_password", "notes"), listOf("type")),
     PasswordProviderProfile("Bitwarden", PasswordColumnMapping("name", "login_url", "login_username", "login_password", "notes"), listOf("type")),
+    PasswordProviderProfile("Proton Pass", PasswordColumnMapping("name", "url", "username", "password", "note"), listOf("type", "email", "vault")),
     PasswordProviderProfile("KeePass", PasswordColumnMapping("account", "web site", "login name", "password", "comments"), listOf("account")),
     PasswordProviderProfile("LastPass", PasswordColumnMapping("name", "url", "username", "password", "extra"), listOf("extra")),
     PasswordProviderProfile("1Password", PasswordColumnMapping("title", "website", "username", "password", "notes"), listOf("website")),
@@ -244,65 +343,78 @@ private fun maskedSampleShape(value: String, password: Boolean): String = when {
     else -> "••••"
 }
 
-private fun readBitwardenJson(reader: Reader): List<VaultEntry> {
+private fun readBitwardenJson(reader: Reader): PasswordImportFile {
     val root = JsonParser.parseReader(reader).asJsonObject
     require(root.get("encrypted")?.takeIf { it.isJsonPrimitive }?.asBoolean != true)
-    val items = root.getAsJsonArray("items") ?: error("Missing items")
-    val entries = mutableListOf<VaultEntry>()
+    val items = root.array("items") ?: error("Missing items")
+    // Folders, and the collections of an organization export, become "Imported: …" tags.
+    val folderNames = root.array("folders").namesById()
+    val collectionNames = root.array("collections").namesById()
+    val collector = ImportCollector()
     for (element in items) {
         val item = element.asJsonObject
-        if (item.int("type") != 1) continue
-        val login = item.getAsJsonObject("login") ?: error("Missing login")
-        val password = login.string("password")
-        if (password.isEmpty()) continue
-        require(entries.size < 5000)
-        val url = login.getAsJsonArray("uris")?.asSequence()
-            ?.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject?.string("uri") }
-            ?.firstOrNull { it.isNotBlank() }.orEmpty()
-        val name = item.string("name")
-        require(name.isNotBlank())
-        entries += VaultEntry(type = EntryType.PASSWORD, title = name, primaryValue = login.string("username"),
-            secondaryValue = password, tertiaryValue = url, notes = item.string("notes"))
+        val groups = listOfNotNull(folderNames[item.string("folderId")]) +
+            item.array("collectionIds")?.mapNotNull { id -> id.takeIf { it.isJsonPrimitive }?.asString?.let(collectionNames::get) }.orEmpty()
+        val folderTags = groups.mapNotNull(::importedFolderTag).onEach(collector::folder)
+        val fieldLines = mutableListOf<String>()
+        item.array("fields")?.forEach { field ->
+            val value = field.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+            // Type 3 is a linked field: a pointer to the username or password, not a value.
+            if (value.int("type") == 3) return@forEach
+            val line = importedNoteLine(value.string("name"), value.string("value")) ?: return@forEach
+            fieldLines += line
+            if (value.int("type") == 1) collector.hiddenFieldsInNotes++
+        }
+        val favorite = item.get("favorite")?.takeIf { it.isJsonPrimitive }?.runCatching { asBoolean }?.getOrNull() == true
+        when (item.int("type")) {
+            1 -> {
+                val login = item.obj("login") ?: error("Missing login")
+                val name = item.string("name")
+                require(name.isNotBlank())
+                val username = login.string("username")
+                collector.passkeys(login.array("fido2Credentials")?.size() ?: 0)
+                val code = readLoginCode(login.string("totp"), issuer = name, account = username)
+                val password = login.string("password")
+                if (password.isEmpty()) { collector.loginWithoutPassword(code); continue }
+                // Match type 4 is a regular expression and 5 is "never": neither is a website to fill on.
+                val uris = login.array("uris")?.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject }.orEmpty()
+                    .filter { it.string("uri").isNotBlank() }
+                val (fillable, notFillable) = uris.partition { it.int("match") != 4 && it.int("match") != 5 }
+                val split = splitImportedWebsites(fillable.map { it.string("uri") })
+                val extra = (split.others + notFillable.map { it.string("uri").trim() }).map { "Website: $it" }.toMutableList()
+                if (code is LoginCode.Skipped) {
+                    importedNoteLine("TOTP", login.string("totp"))?.let(extra::add)
+                    collector.codeKeptInNotes(code.reason)
+                }
+                collector.login(ImportedLogin(
+                    title = name, username = username, password = password, website = split.website,
+                    linkedOrigins = split.linkedOrigins, notes = notesWithExtras(item.string("notes"), extra + fieldLines),
+                    tags = joinImportedTags(folderTags), favorite = favorite, code = (code as? LoginCode.Ready)?.setup,
+                ))
+            }
+            3 -> {
+                val card = item.obj("card") ?: error("Missing card")
+                collector.card(importedCard(
+                    title = item.string("name"), holder = card.string("cardholderName"), number = card.string("number"),
+                    expMonth = card.string("expMonth"), expYear = card.string("expYear"), securityCode = card.string("code"),
+                    brand = card.string("brand"), notes = item.string("notes"), tags = joinImportedTags(folderTags),
+                    favorite = favorite, extra = fieldLines,
+                ))
+            }
+            else -> collector.leaveOut(item.int("type")?.toString().orEmpty())
+        }
     }
-    require(entries.isNotEmpty())
-    return entries
+    return collector.result()
 }
+
+/** `[{"id": …, "name": …}]` as a map from ID to name. */
+private fun JsonArray?.namesById(): Map<String, String> = this?.mapNotNull { element ->
+    val value = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+    value.string("id").takeIf(String::isNotEmpty)?.let { it to value.string("name") }
+}?.toMap().orEmpty()
 
 private fun JsonObject.string(name: String): String = get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
 private fun JsonObject.int(name: String): Int? = get(name)?.takeIf { it.isJsonPrimitive }?.runCatching { asInt }?.getOrNull()
-
-internal fun sameImportedLogin(a: VaultEntry, b: VaultEntry): Boolean =
-    sameImportedAccount(a, b) && a.secondaryValue == b.secondaryValue
-
-internal data class ImportedLoginKey(val site: String, val username: String)
-
-internal fun importedLoginKey(entry: VaultEntry): ImportedLoginKey? {
-    if (entry.type != EntryType.PASSWORD) return null
-    val rawSite = entry.tertiaryValue.trim()
-    val site = httpsOrigin(rawSite) ?: rawSite.lowercase(Locale.ROOT)
-    if (site.isBlank()) return null
-    return ImportedLoginKey(site, entry.primaryValue)
-}
-
-internal fun sameImportedAccount(a: VaultEntry, b: VaultEntry): Boolean {
-    val first = importedLoginKey(a)
-    val second = importedLoginKey(b)
-    return if (first != null && second != null) first == second
-    else a.type == EntryType.PASSWORD && b.type == EntryType.PASSWORD &&
-        a.title == b.title && a.primaryValue == b.primaryValue && a.tertiaryValue == b.tertiaryValue
-}
-
-/** One incoming record per site and username. A later CSV row is the explicit import candidate. */
-internal fun deduplicateImportedLogins(incoming: List<VaultEntry>): List<VaultEntry> {
-    val keyed = linkedMapOf<ImportedLoginKey, VaultEntry>()
-    val unkeyed = mutableListOf<VaultEntry>()
-    incoming.forEach { entry ->
-        require(entry.type == EntryType.PASSWORD)
-        val key = importedLoginKey(entry)
-        if (key == null) {
-            if (unkeyed.none { it.title == entry.title && it.primaryValue == entry.primaryValue &&
-                    it.secondaryValue == entry.secondaryValue && it.tertiaryValue == entry.tertiaryValue && it.notes == entry.notes }) unkeyed += entry
-        } else keyed[key] = entry
-    }
-    return keyed.values + unkeyed
-}
+/** The array or object [name], or null when it is missing or JSON null. */
+private fun JsonObject.array(name: String): JsonArray? = get(name)?.takeIf { it.isJsonArray }?.asJsonArray
+private fun JsonObject.obj(name: String): JsonObject? = get(name)?.takeIf { it.isJsonObject }?.asJsonObject

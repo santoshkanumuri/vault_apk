@@ -2638,12 +2638,26 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     else viewModel.setMasterPasswordInterval(value)
                 }
                 val hasPairedDevices = pairedDevices.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name }
+                // While paired, Change master password follows the group's rules (VaultViewModel.changePassword): the
+                // managing phone changes the shared password and the other devices switch to it; any other device is
+                // told which device can. The same check decides what Forgot it? offers.
+                var group by remember(hasPairedDevices) { mutableStateOf<ForgotPasswordCheck?>(null) }
+                LaunchedEffect(hasPairedDevices) { if (hasPairedDevices) group = viewModel.forgotPasswordCheck() }
+                val canChange = canChangeMasterPassword(hasPairedDevices, group?.role)
                 SettingsSection(stringResource(R.string.master_password), description = stringResource(R.string.existing_backup_files_keep_their_origina)) {
-                    if (hasPairedDevices) StatusBanner(kind = StatusKind.WARNING,
-                        message = stringResource(R.string.paired_devices_must_keep_the_same_master))
-                    SettingsSecondaryButton(stringResource(R.string.change_master_password), icon = NuvoriIcons.Password, enabled = !hasPairedDevices,
+                    if (hasPairedDevices) when (group?.role) {
+                        null -> Text(stringResource(R.string.forgot_password_checking), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
+                            message = stringResource(R.string.change_password_managing))
+                        ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
+                            message = group?.detail?.let { stringResource(R.string.change_password_other_device, it) }
+                                ?: stringResource(R.string.change_password_other_device_unnamed))
+                        ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
+                            message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
+                    }
+                    SettingsSecondaryButton(stringResource(R.string.change_master_password), icon = NuvoriIcons.Password, enabled = canChange,
                         onClick = { action = "password" })
-                    // Change stays off while paired; Forgot it? follows the group's rules (only the managing device sets one).
                     if (hasPairedDevices) {
                         TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.forgot_password_title))

@@ -796,7 +796,6 @@
     <string name="how_often_nuvori_asks_for_your_master_pa">How often Nuvori asks for your master password. In between, you unlock with fingerprint or face, for up to 1 week.</string>
     <string name="changing_this_ends_the_current_fingerpri">Changing this ends the current fingerprint or face session. Enter your master password after the next lock to start a new one.</string>
     <string name="existing_backup_files_keep_their_origina">Existing backup files keep their original passwords.</string>
-    <string name="paired_devices_must_keep_the_same_master">Paired devices must keep the same master password. Remove paired devices before changing it.</string>
     <string name="ask_for_the_master_password_less_often">Ask for the master password less often?</string>
     <string name="you_ll_type_your_master_password_less_of">You\'ll type your master password less often, so it\'s easier to forget. Nuvori can\'t reset it, and a forgotten password means a lost vault.</string>
     <string name="for_up_to_7_days_anyone_whose_fingerprin">For up to 7 days, anyone whose fingerprint or face unlocks this phone can open your vault.</string>

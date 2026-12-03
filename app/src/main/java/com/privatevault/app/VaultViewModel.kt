@@ -2137,6 +2137,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun passwordHistory(entryId: String): List<com.privatevault.app.data.PasswordHistoryEntry> =
         database?.dao()?.passwordHistory(entryId).orEmpty()
 
+    /** Password health: each login's newest Previous passwords time, by login id. Empty while the vault is locked. */
+    suspend fun passwordChangeTimes(): Map<String, Long> =
+        database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
+
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
         dao().clearPasswordHistory(entryId)
         done()

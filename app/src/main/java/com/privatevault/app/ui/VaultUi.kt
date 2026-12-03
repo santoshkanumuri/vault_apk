@@ -655,10 +655,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var lastSelected by remember { mutableStateOf<EntryWithDetails?>(null) }
     if (selected != null) lastSelected = selected
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null)
+        val covered = !wide && (editorOpen || selected != null) || showPasswordHealth
         Scaffold(
             modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
@@ -694,6 +695,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         }
+        // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
+        PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
+            openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
         androidx.compose.animation.AnimatedVisibility(!wide && selected != null && !editorOpen,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
@@ -751,7 +755,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {
             SettingsDialog(viewModel, initialImportChoice,
-                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage) {
+                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage,
+                openPasswordHealth = {
+                    showSettings = false; initialImportChoice = null; settingsPage = null
+                    selectedId = null; showPasswordHealth = true
+                }) {
                 showSettings = false; initialImportChoice = null; settingsPage = null
             }
         }
@@ -1932,7 +1940,8 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                 }
                 EntryType.PASSWORD -> {
                     item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.username)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { SecretField(stringResource(R.string.password), secondary) { secondary = it } }
+                    item { SecretField(stringResource(R.string.password), secondary,
+                        supporting = passwordReuseHint(existing?.id, secondary, tertiary, title, vaultEntries)) { secondary = it } }
                     item { OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.website_url)) }, supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                     item { LinkedWebsitesEditor(tertiary, loginOrigins) { loginOrigins = it } }
                     item { LoginOptions(loginApps, loginSignatures, linkedCode,
@@ -2196,7 +2205,8 @@ private fun SecurityChoices(title: String, explanation: String, selected: Long, 
 
 @Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
-    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, close: () -> Unit) {
+    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, openPasswordHealth: (() -> Unit)? = null,
+    close: () -> Unit) {
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val savedAuthenticatorEntries by viewModel.entries.collectAsStateWithLifecycle()
@@ -2590,6 +2600,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,
                         onClick = viewModel::checkPasswordDuplicates)
                 }
+                openPasswordHealth?.let { PasswordHealthSettingsSection(it) }
             }
             if (page == "Security") {
                 SettingsPrimaryButton(stringResource(R.string.lock_now), icon = NuvoriIcons.Lock,
@@ -2894,21 +2905,8 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
  */
 internal fun passwordStrengthHint(password: String): String? {
     if (password.isEmpty()) return null
-    val lower = password.lowercase(Locale.ROOT)
-    var pool = 0
-    if (password.any { it in 'a'..'z' }) pool += 26
-    if (password.any { it in 'A'..'Z' }) pool += 26
-    if (password.any { it in '0'..'9' }) pool += 10
-    if (password.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' }) pool += 33
-    val unique = password.toSet().size.toDouble()
-    var bits = kotlin.math.log2(maxOf(pool, 1).toDouble()) * password.length *
-        minOf(1.0, unique / maxOf(4.0, password.length * 0.6))
-    val common = listOf("password", "123456", "qwerty", "letmein", "welcome", "admin", "iloveyou", "monkey", "dragon", "abc123", "nuvori")
-    if (common.any { lower.contains(it) }) bits -= 25
-    if (Regex("(.)\\1{2,}").containsMatchIn(password)) bits -= 10
-    if (Regex("^(?:[a-zA-Z]+|\\d+)$").matches(password)) bits -= 8
-    val score = when { bits < 35 -> 0; bits < 50 -> 1; bits < 65 -> 2; bits < 85 -> 3; else -> 4 }
-    val label = listOf("Weak", "Fair", "Good", "Strong", "Very strong")[score]
+    val score = com.privatevault.app.security.passwordStrengthScore(password)
+    val label = com.privatevault.app.security.PASSWORD_STRENGTH_LABELS[score]
     val hint = when {
         password.length < PasswordCrypto.MIN_PASSWORD_LENGTH -> "Use at least ${PasswordCrypto.MIN_PASSWORD_LENGTH} characters."
         score < 2 -> "Add more words, numbers or symbols."

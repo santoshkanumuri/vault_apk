@@ -106,7 +106,7 @@ internal fun notesWithExtras(notes: String, extra: List<String>): String {
 /** A "Name: value" note line. Null for an empty value. */
 internal fun importedNoteLine(name: String, value: String): String? {
     if (value.isBlank()) return null
-    val label = name.removePrefix("﻿").trim().ifEmpty { "Field" }
+    val label = name.removePrefix("\uFEFF").trim().ifEmpty { "Field" }
     return "$label: ${value.trim()}"
 }
 

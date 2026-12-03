@@ -391,11 +391,13 @@ private fun DrawScope.drawTexture(network: CardNetwork, line: Color, unit: Float
         }
         CardNetwork.JCB -> {
             val period = unit * 3.4f
+            // Read here: inside buildList, `size` is the list's size.
+            val area = size
             val points = buildList {
                 var y = period / 2
-                while (y < size.height) {
+                while (y < area.height) {
                     var x = period / 2
-                    while (x < size.width) { add(Offset(x, y)); x += period }
+                    while (x < area.width) { add(Offset(x, y)); x += period }
                     y += period
                 }
             }

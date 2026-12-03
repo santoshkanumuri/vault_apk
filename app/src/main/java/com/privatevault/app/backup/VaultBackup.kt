@@ -65,9 +65,17 @@ class VaultBackupManager(
         }
     }
 
-    suspend fun prepareRestore(input: InputStream, password: CharArray, vaultKey: ByteArray): PreparedRestore {
-        val decrypted = BackupCipher.decrypt(input, password)
+    suspend fun prepareRestore(input: InputStream, password: CharArray, vaultKey: ByteArray): PreparedRestore =
+        prepareDecrypted(BackupCipher.decrypt(input, password), vaultKey)
 
+    /**
+     * [prepareRestore] with the 16 key bytes of a parsed Recovery Kit instead of the backup's password
+     * (SPEC 5.3). The review and [commitRestore] are the same. The caller wipes [key]. No screen calls it yet.
+     */
+    suspend fun prepareRestoreWithKit(input: InputStream, key: ByteArray, vaultKey: ByteArray): PreparedRestore =
+        prepareDecrypted(BackupCipher.decryptWithKit(input, key), vaultKey)
+
+    private suspend fun prepareDecrypted(decrypted: InputStream, vaultKey: ByteArray): PreparedRestore {
         val stagedNames = mutableListOf<String>()
         var json: ByteArray? = null
         try {

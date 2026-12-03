@@ -228,6 +228,31 @@ class VaultKeyFileTest {
         assertArrayEquals(key, file(records, hardware).unlock(password))
     }
 
+    @Test fun aNewVaultRemovesARecoveryKitRecordLeftByAnEarlierVaultInTheSameCommit() {
+        val records = MemoryRecords()
+        records.strings[RecoveryKit.RECORD_PREFERENCE] = "left by an earlier vault"
+        val key = file(records, SoftwareHardware()).create(password)
+        assertNull(records.strings[RecoveryKit.RECORD_PREFERENCE])
+        assertEquals("one commit writes the key and drops the record", 1, records.commits)
+        assertEquals(32, key.size)
+    }
+
+    @Test fun unlockingUpgradingAndChangingThePasswordKeepTheRecoveryKitRecord() {
+        val records = MemoryRecords()
+        val key = format2Vault(records)
+        records.strings[RecoveryKit.RECORD_PREFERENCE] = "this vault's kit"
+        val hardware = SoftwareHardware()
+        assertArrayEquals(key, file(records, hardware).unlock(password))
+        assertEquals("the hardware layer was added", 3, file(records, hardware).format)
+        val replacement = "another-synthetic-password".toCharArray()
+        file(records, hardware).changePassword(password, replacement)
+        file(records, hardware).adoptPassword(key.copyOf(), password)
+        hardware.failSeal = true
+        file(records, hardware).changePassword(password, replacement)
+        assertEquals(2, file(records, hardware).format)
+        assertEquals("this vault's kit", records.strings[RecoveryKit.RECORD_PREFERENCE])
+    }
+
     @Test fun aNewerFormatIsRefusedBeforeAnyKeyDerivation() {
         val records = MemoryRecords()
         val hardware = SoftwareHardware()

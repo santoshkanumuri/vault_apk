@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recovery Kit (security review SEC-3 part b; shared spec recovery-kit/SPEC.md): Settings > Security > Recovery Kit, the lock
+     screen's Use your Recovery Kit, the new master password after it, and restore with the kit. Never a key in any of these. -->
+<resources>
+    <!-- Settings > Security > Recovery Kit (SPEC 6) -->
+    <string name="recovery_kit_title">Recovery Kit</string>
+    <string name="recovery_kit_description">A key on paper that opens this device\'s vault if you forget your master password.</string>
+    <string name="recovery_kit_this_device_only">This kit is for this device only. Nothing about it syncs, so each of your phones, tablets and PCs makes its own.</string>
+    <string name="recovery_kit_setup_card_title">New: Recovery Kit</string>
+    <string name="recovery_kit_setup_card">If you forget your master password, a Recovery Kit on paper can still open this device\'s vault and the backups made after it. It stays off until you make one.</string>
+    <string name="recovery_kit_setup_card_dismiss">Got it</string>
+    <string name="recovery_kit_make">Make a Recovery Kit</string>
+    <string name="recovery_kit_add_link">Add a kit you already have</string>
+    <string name="recovery_kit_on">On</string>
+    <string name="recovery_kit_on_detail">Kit ID %1$s, made %2$s.</string>
+    <string name="recovery_kit_check">Check my kit</string>
+    <string name="recovery_kit_make_new">Make a new kit</string>
+    <string name="recovery_kit_remove">Remove kit</string>
+
+    <!-- Make a kit, or a new one (SPEC 6.2, 6.4, 7.1) -->
+    <string name="recovery_kit_make_new_title">Make a new Recovery Kit</string>
+    <string name="recovery_kit_intro">A Recovery Kit is a key on paper. If you forget your master password, it opens this device\'s vault, and backups made from now on open with it too.</string>
+    <string name="recovery_kit_warning">Anyone who has this kit and your unlocked phone or PC, a copy of its files, or your Google Drive backups can open your vault without your master password. Keep it on paper somewhere safe, like your passport. Don\'t photograph it, email it or store it in a notes app. If you lose it, make a new kit.</string>
+    <string name="recovery_kit_replaces">This replaces kit %1$s. The old kit stops opening this device.</string>
+    <string name="recovery_kit_password_body">Enter your master password to continue.</string>
+    <string name="recovery_kit_checking">Checking…</string>
+    <string name="recovery_kit_show_body">Write this key on paper, or print it. Next, you type it back to check your copy.</string>
+    <string name="recovery_kit_group_spoken">Group %1$d: %2$s</string>
+    <string name="recovery_kit_print">Print</string>
+    <string name="recovery_kit_written_down">I\'ve written it down</string>
+    <string name="recovery_kit_type_back_title">Type your key back</string>
+    <string name="recovery_kit_type_back_body">Type the whole key from your paper to check that it\'s copied right. Nothing is saved until it matches.</string>
+    <string name="recovery_kit_show_again">Show the key again</string>
+    <string name="recovery_kit_save">Save kit</string>
+    <string name="recovery_kit_saving">Saving…</string>
+    <string name="recovery_kit_key_field">Recovery Kit key</string>
+    <string name="recovery_kit_symbol_count">%1$d of 28 characters</string>
+
+    <!-- Printing (SPEC 7.3) -->
+    <string name="recovery_kit_print_title">Print on paper</string>
+    <string name="recovery_kit_print_warning">If you choose Save as PDF or Print to PDF, that file opens your vault. Print on paper.</string>
+    <string name="recovery_kit_print_failed">Printing couldn\'t start on this phone. Write the key down instead.</string>
+    <string name="recovery_kit_print_heading">Nuvori Recovery Kit</string>
+    <string name="recovery_kit_print_device">Device: %1$s</string>
+    <string name="recovery_kit_print_made">Made: %1$s</string>
+    <string name="recovery_kit_print_kit_id">Kit ID: %1$s</string>
+    <string name="recovery_kit_print_key">Recovery key</string>
+    <string name="recovery_kit_print_how_title">How to use it</string>
+    <string name="recovery_kit_print_how">If you forget your master password, open Nuvori on this device, choose Forgot it? on the lock screen, then Use your Recovery Kit. Type this key, and Nuvori asks you to set a new master password. To restore a backup made with this kit, turn on Use Recovery Kit instead when you restore it.</string>
+    <string name="recovery_kit_phishing">Nuvori never asks for your Recovery Kit except on its own lock screen or restore screen. No person, email or website from Nuvori will ever ask for it.</string>
+
+    <!-- Add, check, remove (SPEC 6.3, 6.5, 6.6) -->
+    <string name="recovery_kit_add_body">Type the key from your Recovery Kit and your master password. The kit then opens this device too.</string>
+    <string name="recovery_kit_add_action">Add kit</string>
+    <string name="recovery_kit_check_body">Type the key from your Recovery Kit to check that it opens this device. Nothing is changed.</string>
+    <string name="recovery_kit_check_action">Check</string>
+    <string name="recovery_kit_remove_title">Remove the Recovery Kit?</string>
+    <string name="recovery_kit_remove_body">The kit will no longer open this device. Backups made from now on won\'t open with it.</string>
+
+    <!-- Results of a change (SPEC 6.1 to 6.6) -->
+    <string name="recovery_kit_made">Recovery Kit is on. Kit ID %1$s.</string>
+    <string name="recovery_kit_replaced">Your new Recovery Kit is on. Kit ID %1$s. The old kit no longer opens this device.</string>
+    <string name="recovery_kit_added">Recovery Kit is on. Kit ID %1$s.</string>
+    <string name="recovery_kit_removed">Recovery Kit removed. It no longer opens this device.</string>
+    <string name="recovery_kit_old_drive_backups">This phone\'s older Google Drive backups are deleted once the next backup is up, so the old kit can\'t open them.</string>
+    <string name="recovery_kit_old_files">Backup files you exported before today still open with the old kit. Delete them if the old kit may be lost.</string>
+    <string name="recovery_kit_change_failed">Couldn\'t change the Recovery Kit. Try again.</string>
+    <string name="recovery_kit_draft_gone">The key on screen has expired. Start again to make a new one.</string>
+    <string name="recovery_kit_typed_mismatch">That doesn\'t match the key on screen.</string>
+    <string name="recovery_kit_check_ok">This kit opens this device. Kit ID %1$s, made %2$s.</string>
+
+    <!-- Typing a key (SPEC 1.5). The character comes from the field, for the screen only. -->
+    <string name="recovery_kit_invalid_character">“%1$s” isn\'t used in Recovery Kit keys. Check this character on your printed kit.</string>
+    <string name="recovery_kit_invalid_character_unnamed">The key has a character that isn\'t used in Recovery Kit keys. Check it against your printed kit.</string>
+    <string name="recovery_kit_too_short">The key is too short. It has 28 characters, in 7 groups of 4.</string>
+    <string name="recovery_kit_too_long">The key is too long. It has 28 characters, in 7 groups of 4.</string>
+    <string name="recovery_kit_typo">This key has a typo. Check each group against your printed kit.</string>
+
+    <!-- This device's kit data (SPEC 5.1) -->
+    <string name="recovery_kit_different_kit">This is a different Recovery Kit. The kit for this device has kit ID %1$s.</string>
+    <string name="recovery_kit_different_kit_unnamed">This is a different Recovery Kit, not the one for this device.</string>
+    <string name="recovery_kit_invalid_record">This device\'s Recovery Kit data is damaged, so a kit can\'t open the vault here. A backup made with the kit can still be restored.</string>
+    <string name="recovery_kit_unsupported_record">This device\'s Recovery Kit was made by a newer version of Nuvori. Update Nuvori to use it.</string>
+    <string name="recovery_kit_stale_record">The Recovery Kit on this device belongs to an earlier vault, so it can\'t open this one.</string>
+    <string name="recovery_kit_unlock_failed">Couldn\'t open the vault with the Recovery Kit. Try again.</string>
+
+    <!-- Backups (SPEC 4.6, 5.3) -->
+    <string name="recovery_kit_backup_kit_only">This backup opens only with its Recovery Kit.</string>
+    <string name="recovery_kit_backup_no_kit">This backup was made without a Recovery Kit. Use the master password it was made with.</string>
+    <string name="recovery_kit_backup_other_kit">This backup needs the Recovery Kit with kit ID %1$s.</string>
+    <string name="recovery_kit_backup_other_kit_unnamed">This backup needs another Recovery Kit.</string>
+    <string name="recovery_kit_backup_not_opened">Your kit didn\'t open this backup. The file may be damaged.</string>
+    <string name="recovery_kit_backup_created">Encrypted backup created. It also opens with your Recovery Kit, kit ID %1$s.</string>
+    <string name="recovery_kit_export_note">This backup also opens with your Recovery Kit, kit ID %1$s.</string>
+    <string name="recovery_kit_restore_switch">Use Recovery Kit instead</string>
+    <string name="recovery_kit_restore_body">Type the key from the Recovery Kit the backup was made with. You\'ll see what it holds before anything is replaced.</string>
+    <string name="recovery_kit_check_backup_title">This backup opens only with its Recovery Kit</string>
+    <string name="recovery_kit_check_backup">Nuvori can\'t check it with your master password. To check it, restore it with its Recovery Kit.</string>
+    <string name="recovery_kit_drive_note">Google Drive backups open with the master password they were made with. Make a Recovery Kit in Settings > Security if you want a key on paper that opens them too.</string>
+    <string name="recovery_kit_drive_note_dismiss">Got it</string>
+
+    <!-- One-time offers in the open vault (SPEC 3.5, 5.2, 5.3) -->
+    <string name="recovery_kit_removed_title">Recovery Kit removed</string>
+    <string name="recovery_kit_removed_body">This device\'s Recovery Kit data didn\'t match the vault, so it was removed. Your kit no longer opens this device. Make a new one if you want a kit.</string>
+    <string name="recovery_kit_new_offer_title">Make a new Recovery Kit?</string>
+    <string name="recovery_kit_new_offer_body">You opened the vault with your Recovery Kit, and it still works. If anyone else may have seen it, make a new one: the old kit then stops opening this device.</string>
+    <string name="recovery_kit_add_offer_title">Use this Recovery Kit on this device too?</string>
+    <string name="recovery_kit_add_offer_body">The backup opened with a Recovery Kit. Type its key again with your master password, and it opens this device too.</string>
+    <string name="recovery_kit_not_now">Not now</string>
+
+    <!-- The lock screen (SPEC 5.1) -->
+    <string name="recovery_kit_use">Use your Recovery Kit</string>
+    <string name="recovery_kit_forgot_body">This device has a Recovery Kit. Type its key to open the vault, then set a new master password.</string>
+    <string name="recovery_kit_unlock_body">Type the key from the Recovery Kit you made on this device. Nuvori then asks you to set a new master password.</string>
+    <string name="recovery_kit_open">Open</string>
+    <string name="recovery_kit_opening">Opening…</string>
+
+    <!-- The new master password after a kit unlock (SPEC 5.2) -->
+    <string name="recovery_kit_reset_title">Set a new master password</string>
+    <string name="recovery_kit_reset_subtitle">Your Recovery Kit opened the vault. Set a new master password to finish. Your items stay hidden until then.</string>
+    <string name="recovery_kit_reset_not_managing">Set a new master password on %1$s first (Settings > Security > Forgot your master password?). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
+    <string name="recovery_kit_reset_not_managing_unnamed">Set a new master password on your managing device first (Settings > Security > Forgot your master password?). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
+    <string name="recovery_kit_reset_not_managing_note">While this screen stays open, it asks for that password as soon as it arrives.</string>
+    <string name="recovery_kit_reset_try_again">Try again</string>
+    <string name="recovery_kit_reset_lock">Lock</string>
+    <string name="recovery_kit_reset_timeout">The vault locked because the new password screen was open for 10 minutes. Nothing was changed, and your Recovery Kit still works.</string>
+    <string name="recovery_kit_reset_ended">The vault locked before the new password was saved. Nothing was changed.</string>
+    <string name="recovery_kit_password_done">New master password saved. Your Recovery Kit still works.</string>
+    <string name="recovery_kit_password_saved">New master password saved, but a step after it didn\'t finish. Use the new password from now on.</string>
+    <string name="recovery_kit_password_saved_locked">New master password saved. Unlock with it.</string>
+    <string name="recovery_kit_switch_wait">Too many wrong passwords. Try again in %1$s.</string>
+    <string name="recovery_kit_switch_wrong">That isn\'t the new master password from %1$s. Try again.</string>
+    <string name="recovery_kit_switch_wrong_unnamed">That isn\'t the new master password from your managing device. Try again.</string>
+    <string name="recovery_kit_switch_done">This phone now opens with the new master password, and sync continues. Your Recovery Kit still works.</string>
+    <string name="recovery_kit_switch_done_drive_failed">This phone now opens with the new master password, and sync continues. Google Drive backups couldn\'t move to it yet: turn Drive backup off and on to try again.</string>
+    <string name="recovery_kit_switch_failed">Couldn\'t switch to the new master password. Try again.</string>
+
+    <!-- Help (SPEC 7.1) -->
+    <string name="recovery_kit_help_question">What is a Recovery Kit?</string>
+    <string name="recovery_kit_help_answer">A key on paper that opens this device\'s vault if you forget your master password, and the backups made after it. Make one in Settings > Security > Recovery Kit. Anyone with the kit and your unlocked phone, a copy of its files or your Drive backups can open your vault, so keep it on paper somewhere safe. Nuvori never asks for your Recovery Kit except on its own lock screen or restore screen. No person, email or website from Nuvori will ever ask for it.</string>
+    <string name="recovery_kit_help_use_question">How do I use my Recovery Kit?</string>
+    <string name="recovery_kit_help_use_answer">On the lock screen, choose Forgot it?, then Use your Recovery Kit, and type the key. Nuvori then asks for a new master password. The kit keeps working afterwards; make a new one if anyone else may have seen it. To restore a backup with it, turn on Use Recovery Kit instead in the restore dialog.</string>
+</resources>

@@ -134,6 +134,11 @@ class BackupHeaderTest {
         assertEquals(backup.text("headerV3Hex"), header.hex())
         assertEquals(backup.get("headerV3Length").asInt, header.size)
         assertEquals(backup.text("headerV2EquivalentHex"), (BackupHeader.MAGIC_V2 + passwordBody).hex())
+        // The writer (SPEC 4.7) turns the password wrap's v2 header and a recovery body into the vectors' v3 header.
+        assertEquals(backup.text("headerV3Hex"), BackupHeader.withRecoverySlot(backup.bytes("headerV2EquivalentHex"), recoveryBody).hex())
+        for (notV2 in listOf(header, BackupHeader.MAGIC_V1 + passwordBody, BackupHeader.MAGIC_V2)) {
+            try { BackupHeader.withRecoverySlot(notV2, recoveryBody); fail() } catch (_: IllegalArgumentException) { }
+        }
         // Both files are the header, then the same stream.
         val stream = backup.bytes("fileV3Hex").copyOfRange(header.size, backup.bytes("fileV3Hex").size)
         assertEquals(backup.text("fileV3Hex"), (header + stream).hex())

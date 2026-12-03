@@ -9,6 +9,7 @@ import com.google.crypto.tink.StreamingAead
 import com.google.crypto.tink.config.TinkConfig
 import com.privatevault.app.security.KdfParams
 import com.privatevault.app.security.PasswordCrypto
+import com.privatevault.app.security.RecoveryKitRules
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.InputStream
@@ -27,8 +28,9 @@ import java.security.SecureRandom
  * Format `PVLT0001` (2.3.1 and earlier) has no settings after the magic and always used
  * [KdfParams.LEGACY]. Format `PVLT0003` (Recovery Kit, SPEC 4) holds a list of slots: the password
  * slot is a `PVLT0002` header without its magic, and a recovery slot seals the same keyset to a
- * Recovery Kit. Every format opens ([BackupHeader] reads them); this release still writes only
- * `PVLT0002`.
+ * Recovery Kit. Every format opens ([BackupHeader] reads them). A new key is `PVLT0002`, or
+ * `PVLT0003` with a password slot and a recovery slot when the caller passes this device's kit
+ * (SPEC 4.7: a record whose MAC checked out with the open vault key just now).
  *
  * The wrapped keyset is a Tink `AES128_GCM_HKDF_1MB` keyset, sealed with AES-256-GCM under
  * Argon2id(password, salt). The associated data is everything before the salt: the magic, and in
@@ -62,16 +64,25 @@ internal object BackupCipher {
 
     /**
      * Makes a new keyset and wraps it with [password] under [kdf]: the vault's own timed settings,
-     * so the file costs an attacker as much per guess as the vault. Slow on purpose (Argon2id);
-     * call off the main thread.
+     * so the file costs an attacker as much per guess as the vault. With [kit], the keyset is also
+     * sealed to that Recovery Kit in a second slot (`PVLT0003`, password slot first); without one the
+     * header is `PVLT0002`, byte for byte as before. Slow on purpose (Argon2id); call off the main thread.
      */
-    fun create(password: CharArray, kdf: KdfParams, random: SecureRandom = SecureRandom()): Key {
+    fun create(password: CharArray, kdf: KdfParams, random: SecureRandom = SecureRandom(),
+        kit: RecoveryKitRules.DeviceKit.Kit? = null): Key {
         require(password.size >= PasswordCrypto.MIN_PASSWORD_LENGTH) { "The password is too short" }
         val keyset = KeysetHandle.generateNew(KeyTemplates.get(KEY_TEMPLATE))
         val serialized = ByteArrayOutputStream().also {
             CleartextKeysetHandle.write(keyset, BinaryKeysetWriter.withOutputStream(it))
         }.toByteArray()
-        return Key(wrapKeyset(serialized, password, kdf, random), serialized)
+        val header = wrapKeyset(serialized, password, kdf, random)
+        if (kit == null) return Key(header, serialized)
+        return try {
+            Key(BackupHeader.withRecoverySlot(header, BackupHeader.recoveryBody(serialized, kit.publicKey, kit.id, random)), serialized)
+        } catch (failure: Exception) {
+            serialized.fill(0)
+            throw failure
+        }
     }
 
     /**
@@ -105,7 +116,8 @@ internal object BackupCipher {
 
     /**
      * The kit ID in the recovery slot of [key], or null for a key without one (every `PVLT0001` and
-     * `PVLT0002` key). The writer release matches it against this device's kit (SPEC 4.7).
+     * `PVLT0002` key). A stored Drive key is used only while it matches this device's kit (SPEC 4.7,
+     * [RecoveryKitRules.keyMatches]).
      */
     fun kitId(key: Key): ByteArray? = BackupHeader.parse(key.header).recovery?.kitId?.copyOf()
 
@@ -160,7 +172,7 @@ internal object BackupCipher {
      * password: opens the recovery slot of a `PVLT0003` file. Fails with [BackupFormatException]:
      * [BackupHeader.Failure.NO_KIT_SLOT] (every `PVLT0001` and `PVLT0002` file),
      * [BackupHeader.Failure.DIFFERENT_KIT] or [BackupHeader.Failure.WRONG_SECRET_OR_DAMAGED]. The caller
-     * wipes [key]. No screen calls it yet.
+     * wipes [key].
      */
     fun decryptWithKit(input: InputStream, key: ByteArray): InputStream {
         val data = DataInputStream(input)

@@ -338,6 +338,8 @@ class VaultCodesActivity : FragmentActivity() {
                             .refresh(applicationContext) { database.dao().passkeySummaries().map { it.rpId } }
                         loadedIcons = runCatching { database.syncedSiteIcons().all() }.getOrDefault(emptyList())
                         val settings = database.dao().settings()
+                        // Recovery Kit (SPEC 3.5): a record that doesn't match the vault the database just opened goes.
+                        runCatching { com.privatevault.app.security.RecoveryKitStore(applicationContext).checkAtUnlock(requireNotNull(key)) }
                         masterInterval = com.privatevault.app.security.capMasterPasswordInterval(settings?.masterPasswordIntervalMs ?: 86_400_000L)
                         inactivityTimeoutMs = settings?.inactivityTimeoutMs ?: 60_000L
                         if (passkeyOperation != null) { loadedPasskeys = database.dao().allPasskeys(); emptyList() }

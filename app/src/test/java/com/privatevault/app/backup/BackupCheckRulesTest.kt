@@ -99,6 +99,23 @@ class BackupCheckRulesTest {
         assertEquals(BackupCheckFailure.DAMAGED, BackupCheckRules.failure(GeneralSecurityException("other")))
     }
 
+    @Test fun aFileThatOpensOnlyWithItsRecoveryKitIsNotCalledDamaged() {
+        assertEquals(BackupCheckFailure.KIT_ONLY,
+            BackupCheckRules.failure(BackupFormatException(BackupHeader.Failure.NO_PASSWORD_SLOT)))
+        // The kit reader's other refusals stay as they were: a newer format, and damage.
+        assertEquals(BackupCheckFailure.NEWER_FORMAT, BackupCheckRules.failure(BackupFormatException(BackupHeader.Failure.UNSUPPORTED)))
+        assertEquals(BackupCheckFailure.DAMAGED, BackupCheckRules.failure(BackupFormatException(BackupHeader.Failure.INVALID)))
+        // A real v3 file without a password slot, through the reader: the vectors' "recovery slot only" case.
+        val vectors = com.google.gson.JsonParser.parseString(requireNotNull(javaClass.classLoader?.getResource(
+            "recovery-kit/recovery-kit-v1.json")).readText(Charsets.UTF_8)).asJsonObject
+        val file = vectors.getAsJsonArray("headerCases").map { it.asJsonObject }
+            .single { it.get("note").asString == "recovery slot only" }.get("fileHex").asString
+            .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val header = BackupHeader.read(java.io.DataInputStream(file.inputStream()))
+        val failure = runCatching { BackupHeader.openWithPassword(header) { _, _ -> ByteArray(32) } }.exceptionOrNull()
+        assertEquals(BackupCheckFailure.KIT_ONLY, BackupCheckRules.failure(requireNotNull(failure)))
+    }
+
     @Test fun theDownloadLivesInItsOwnCacheFolderAndASweepEmptiesIt() {
         val cache = Files.createTempDirectory("check-cache").toFile()
         try {

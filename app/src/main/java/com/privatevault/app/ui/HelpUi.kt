@@ -28,8 +28,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
+/** [questionId] and [answerId], when set, are string resources that replace [question] and [answer]. */
 private data class HelpAnswer(val question: String, val answer: String,
-    val destination: String? = null, val action: String? = null, val section: String? = null)
+    val destination: String? = null, val action: String? = null, val section: String? = null,
+    val questionId: Int = 0, val answerId: Int = 0)
 
 private val helpAnswers = listOf(
     HelpAnswer("I lost or reset my phone",
@@ -53,7 +55,7 @@ private val helpAnswers = listOf(
             "If you have no other device:\n" +
             "1. On the new phone, choose Restore a backup when you set it up, and create a master password. Your old one is simplest.\n" +
             "2. Tap Find backups in Google Drive and sign in with the old phone's Google account. For a .pvault file, tap Restore encrypted backup instead.\n" +
-            "3. Choose a backup, enter the master password the old phone had when it was made, and tap Check backup. Review it, then tap Replace vault.\n" +
+            "3. Choose a backup, enter the master password the old phone had when it was made, and tap Check backup. If you forgot that password but made a Recovery Kit before the backup, turn on Use Recovery Kit instead and type the key. Review it, then tap Replace vault.\n" +
             "4. When Nuvori locks, unlock with the new phone's master password, not the backup's. Then turn on Google Drive backup.\n" +
             "Changes made after that backup are lost. With no other device and no backup, Nuvori can't recover the vault.",
         "Android devices", "Open Devices & sync", "Lost or new phone"),
@@ -176,14 +178,18 @@ private val helpAnswers = listOf(
         "Enter this device's master password on the lock screen. If you turned on fingerprint or face unlock, you can use it until the master password is required again. After a reboot or session expiry, enter the master password again.",
         "Security", "Open Security"),
     HelpAnswer("Why is the master password important?",
-        "It protects this device's vault key. Nuvori cannot reset a forgotten password. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
+        "It protects this device's vault key. A forgotten password can't be recovered unless you made a Recovery Kit on this device. Make one in Settings > Security > Recovery Kit. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
         "Security", "Open Security"),
     HelpAnswer("How do I change my master password?",
         "Open Security and choose Change master password. While devices share a vault, they all use one master password: change it on the managing device, and your other devices ask for the new one the next time they open and sync. On any other device, Change master password stays off and names the managing device. To give only this device its own password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
-            "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, Nuvori can't recover or reset it.",
+            "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, it can't be recovered unless you made a Recovery Kit on this device: tap Forgot it?, then Use your Recovery Kit, and type the key. Make a kit in Settings > Security > Recovery Kit before you need it.",
         "Security", "Open Security"),
+    HelpAnswer("", "", "Security", "Open Security",
+        questionId = R.string.recovery_kit_help_question, answerId = R.string.recovery_kit_help_answer),
+    HelpAnswer("", "", "Security", "Open Security",
+        questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
     HelpAnswer("How do I restore or import data?",
-        "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created.",
+        "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
         "Backup and import", "Open Backup and import"),
     HelpAnswer("How do I change the theme?",
         "Open Appearance and use the Light mode switch. With it off, Nuvori uses a black background.",
@@ -209,13 +215,13 @@ internal fun HelpPage(openPage: (String) -> Unit) {
                     expanded = if (expanded == index) -1 else index
                 }.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.question, style = MaterialTheme.typography.titleSmall,
+                    Text(if (item.questionId != 0) stringResource(item.questionId) else item.question, style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f))
                     Icon(if (expanded == index) NuvoriIcons.ChevronUp else NuvoriIcons.ChevronDown,
                         contentDescription = null)
                 }
                 if (expanded == index) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                    Text(item.answer, style = MaterialTheme.typography.bodyMedium)
+                    Text(if (item.answerId != 0) stringResource(item.answerId) else item.answer, style = MaterialTheme.typography.bodyMedium)
                     if (item.destination != null && item.action != null)
                         TextButton(onClick = { openPage(item.destination) }) { Text(item.action) }
                 }

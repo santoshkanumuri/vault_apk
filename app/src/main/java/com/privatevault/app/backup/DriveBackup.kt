@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.security.EncryptedPhotoStore
+import com.privatevault.app.security.RecoveryKitRules
+import com.privatevault.app.security.RecoveryKitStore
 import com.privatevault.app.security.vaultKdf
 import com.privatevault.app.sync.CloudError
 import com.privatevault.app.sync.CloudException
@@ -327,7 +329,7 @@ internal object DriveBackupRunner {
     suspend fun turnOn(context: Context, password: CharArray, vaultKey: ByteArray, interval: Long) = withContext(Dispatchers.Default) {
         require(interval in DriveBackupPlan.INTERVALS)
         mutex.withLock {
-            BackupCipher.create(password, vaultKdf(context)).use { key -> keyFile(context).save(key, vaultKey) }
+            BackupCipher.create(password, vaultKdf(context), kit = sealingKit(context, vaultKey)).use { key -> keyFile(context).save(key, vaultKey) }
             val saved = preferences(context)
             val backupId = saved.getString("backup_id", null) ?: DriveBackupNames.newBackupId()
             saved.edit().putBoolean("enabled", true).putLong("interval_ms", interval).putString("backup_id", backupId)
@@ -357,7 +359,40 @@ internal object DriveBackupRunner {
             }.commit()
             // SYNC-3b: the Drive backup card suggests a check once a backup with the new password exists.
             DriveBackupCheck.passwordChanged(context, now)
-            if (status.value.enabled) BackupCipher.create(password, vaultKdf(context)).use { key -> keyFile(context).save(key, vaultKey) }
+            if (status.value.enabled) BackupCipher.create(password, vaultKdf(context), kit = sealingKit(context, vaultKey))
+                .use { key -> keyFile(context).save(key, vaultKey) }
+        }
+    }
+
+    /**
+     * This device's Recovery Kit for a new backup key (SPEC 4.7): the record is read and its MAC checked with the open
+     * [vaultKey] right now, never from a copy. Null without a kit, or with a record a newer Nuvori made.
+     */
+    private fun sealingKit(context: Context, vaultKey: ByteArray): RecoveryKitRules.DeviceKit.Kit? =
+        RecoveryKitStore(context).device(vaultKey) as? RecoveryKitRules.DeviceKit.Kit
+
+    /**
+     * A Recovery Kit change (SPEC 6.1, steps 2 to 5). The caller checked [password], the master password, first.
+     * [kit] is the kit that remains ([RecoveryKitRules.device] of the new record, or null when it is removed), and
+     * [commitRecord] writes or deletes the record (step 3). While backup is on, a new backup key with a new keyset is
+     * made first (the old keyset may sit under the old kit's slot in files already in the Drive), and saved after the
+     * record (step 4). If the app stops between the two, the kit match rule ([backUp]) stops uploads until the password
+     * is typed on the card. With [oldKitGone] (a replace or a remove), the change counts as a password change for
+     * L-16 even while backup is off, without the 30-day hold, so this phone's older Drive backups go once a new one is
+     * up. Slow (Argon2id) while backup is on.
+     */
+    suspend fun changeKit(context: Context, password: CharArray, vaultKey: ByteArray, kit: RecoveryKitRules.DeviceKit.Kit?,
+        oldKitGone: Boolean, commitRecord: () -> Unit) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            val saved = preferences(context)
+            val newKey = if (saved.getBoolean("enabled", false)) BackupCipher.create(password, vaultKdf(context), kit = kit) else null
+            newKey.use {
+                commitRecord()
+                // Kept before the key is saved, so a failed save still deletes the old kit's backups after the next one.
+                if (oldKitGone) saved.edit().putLong(PASSWORD_CHANGED_AT, System.currentTimeMillis())
+                    .remove(OLD_PASSWORD_HELD_BEFORE).remove(OLD_PASSWORD_HELD_UNTIL).commit()
+                newKey?.let { keyFile(context).save(it, vaultKey) }
+            }
         }
     }
 
@@ -468,8 +503,11 @@ internal object DriveBackupRunner {
         var offline = false
         var finishedAt = 0L
         try {
-            val key = keyFile(app).load(vaultKey)
+            // SPEC 4.7: a key whose Recovery Kit slot isn't this device's current kit makes no backup.
+            val loaded = keyFile(app).load(vaultKey)
+            val key = loaded?.takeIf { RecoveryKitRules.keyMatches(BackupCipher.kitId(it), RecoveryKitStore(app).device(vaultKey)) }
             if (key == null) {
+                loaded?.close()
                 error = KEY_MISSING
             } else key.use {
                 val temporary = File(app.cacheDir, "drive-backup-${java.util.UUID.randomUUID()}.tmp")

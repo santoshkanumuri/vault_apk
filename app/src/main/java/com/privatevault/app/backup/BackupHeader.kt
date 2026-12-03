@@ -287,6 +287,15 @@ internal object BackupHeader {
             .also { parse(it) }
 
     /**
+     * The version 3 header of a new backup key (SPEC 4.7) from the version 2 [header] the password wrap made and a
+     * [recoveryBody] for the same keyset: the password slot, then the recovery slot, and nothing else.
+     */
+    fun withRecoverySlot(header: ByteArray, recoveryBody: ByteArray): ByteArray {
+        require(header.size > MAGIC_BYTES && header.copyOf(MAGIC_BYTES).contentEquals(MAGIC_V2)) { "Invalid backup key" }
+        return v3(header.copyOfRange(MAGIC_BYTES, header.size), recoveryBody)
+    }
+
+    /**
      * Version 3 [header] with the body of its password slot replaced by [passwordBody] (a stronger
      * rewrap, SPEC 4.7). Every other slot stays byte for byte, in its place.
      */

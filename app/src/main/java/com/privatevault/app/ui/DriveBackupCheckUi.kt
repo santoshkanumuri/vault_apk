@@ -94,6 +94,7 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
         title = { Text(when {
             state is BackupCheckState.Opened -> stringResource(R.string.check_backup_opened_title)
             failed?.failure == BackupCheckFailure.WRONG_PASSWORD -> stringResource(R.string.check_backup_wrong_password_title)
+            failed?.failure == BackupCheckFailure.KIT_ONLY -> stringResource(R.string.recovery_kit_check_backup_title)
             failed?.failure == BackupCheckFailure.DAMAGED || failed?.failure == BackupCheckFailure.NEWER_FORMAT ->
                 stringResource(R.string.check_backup_failed_title)
             failed != null -> stringResource(R.string.check_backup_not_checked_title)
@@ -117,6 +118,7 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
                     BackupCheckFailure.NO_BACKUP -> R.string.check_backup_none
                     BackupCheckFailure.NEWER_FORMAT -> R.string.check_backup_newer
                     BackupCheckFailure.DAMAGED -> R.string.check_backup_damaged
+                    BackupCheckFailure.KIT_ONLY -> R.string.recovery_kit_check_backup
                     null -> if (state.driveError == CloudError.AUTH) R.string.check_backup_sign_in else R.string.check_backup_drive_failed
                 }))
             }
@@ -128,7 +130,8 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
                 }
                 BackupCheckState.Downloading, BackupCheckState.Opening -> Unit
                 is BackupCheckState.Opened -> TextButton(onClick = close) { Text(stringResource(R.string.done)) }
-                is BackupCheckState.Failed -> if (state.failure == BackupCheckFailure.NO_BACKUP)
+                // Another password can't help when there is no backup, or when it opens only with its Recovery Kit.
+                is BackupCheckState.Failed -> if (state.failure == BackupCheckFailure.NO_BACKUP || state.failure == BackupCheckFailure.KIT_ONLY)
                     TextButton(onClick = close) { Text(stringResource(R.string.close)) }
                     else TextButton(onClick = onTryAgain) { Text(stringResource(R.string.check_backup_try_again)) }
             }
@@ -137,7 +140,7 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
             when (state) {
                 BackupCheckState.Idle, BackupCheckState.Downloading, BackupCheckState.Opening ->
                     TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-                is BackupCheckState.Failed -> if (state.failure != BackupCheckFailure.NO_BACKUP)
+                is BackupCheckState.Failed -> if (state.failure != BackupCheckFailure.NO_BACKUP && state.failure != BackupCheckFailure.KIT_ONLY)
                     TextButton(onClick = close) { Text(stringResource(R.string.close)) }
                 is BackupCheckState.Opened -> Unit
             }

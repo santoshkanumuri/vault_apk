@@ -595,6 +595,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _restoreSummary.value = null
         _restoreSyncImpact.value = com.privatevault.app.backup.RestoreSyncImpact.NONE
         _restoreCanMoveRole.value = false
+        restoreKitId = null
     }
     private var pendingCameraFile: java.io.File? = null
     private var pendingCameraUri: Uri? = null
@@ -989,12 +990,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun open(key: ByteArray) {
+        endKitReset()
         database?.close()
         sessionKey = key
         database = VaultDatabase.open(getApplication(), key)
         dao().convertCardFoldersToGroups()
         // Recently deleted keeps items for 30 days on this phone; older copies go now.
         runCatching { dao().purgeTrash() }
+        checkRecoveryKitAtUnlock(key)
         val storedOptions = dao().settings()
         val options = when {
             storedOptions == null -> com.privatevault.app.data.VaultSettings(vaultId = UUID.randomUUID().toString())
@@ -1207,6 +1210,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _weakMasterPasswordPrompt.value = false
         backgroundJob?.cancel()
         backgroundDeadline = null
+        closeRecoveryKit()
         if (_status.value !is VaultStatus.Unlocked) return
         inactivityJob?.cancel()
         database?.close()
@@ -1269,6 +1273,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppBackgrounded() {
         backgrounded = true
+        endKitReset()
         runCatching { com.privatevault.app.sync.LanSyncService.onAppLeft(getApplication()) }
         if (_status.value !is VaultStatus.Unlocked) return
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1712,9 +1717,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * the managing device's password: only it changes the password, and it writes a password check that the others
      * switch to (MasterPasswordSync). Throws [NotManagingDeviceException] on another device, and says why otherwise.
      */
-    private suspend fun passwordChangeGroup(db: VaultDatabase, vaultId: String): com.privatevault.app.sync.MasterPasswordSync.State? =
+    private suspend fun passwordChangeGroup(db: VaultDatabase, vaultId: String,
+        vaultKey: ByteArray? = null): com.privatevault.app.sync.MasterPasswordSync.State? =
         if (db.syncDao().activeMembershipCount(vaultId) > 1) {
-            val key = requireNotNull(sessionKey).copyOf()
+            // [vaultKey]: a Recovery Kit unlock's key, before the vault opens (SPEC 5.2); otherwise this session's.
+            val key = (vaultKey ?: requireNotNull(sessionKey)).copyOf()
             val state = try {
                 masterPasswordState(db, key)
             } finally { key.fill(0) }
@@ -1807,47 +1814,683 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, replacement) }
             // Wrong tries with the old password no longer count: the new one works at once, as after an unlock.
             preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
-            val checkSaved = group == null || runCatching {
-                val copy = key.copyOf()
-                try { writeMasterPasswordCheck(db, copy, group, replacement) } finally { copy.fill(0) }
-                preferences.edit().remove(MASTER_PASSWORD_CHECK_OWED).commit()
-                runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
-            }.isSuccess
-            // Drive backups move to the new password as in changePassword (L-16 then deletes the old ones), except that
-            // this phone's newest backup with the old password stays for 30 days (OldPasswordBackupHold).
-            val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
-            val driveMoved = runCatching {
-                val copy = key.copyOf()
-                try { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), replacement, copy, holdOldBackup = true) }
-                finally { copy.fill(0) }
-            }.isSuccess
-            // A backup key still under the old password must make no more backups with a password the user forgot:
-            // Drive backup turns off (its files stay) until it's turned on again with the new password.
-            val driveOff = driveBackup && !driveMoved &&
-                runCatching { com.privatevault.app.backup.DriveBackupRunner.turnOff(getApplication()) }.isSuccess
-            if (driveBackup && driveMoved) requestDriveBackup(force = true)
-            val message = listOfNotNull(
-                forgotText(R.string.forgot_password_done),
-                when {
-                    !driveBackup -> null
-                    driveMoved -> forgotText(R.string.forgot_password_done_drive)
-                    driveOff -> forgotText(R.string.forgot_password_done_drive_off)
-                    else -> forgotText(R.string.forgot_password_done_drive_failed)
-                },
-                forgotText(R.string.forgot_password_done_files),
-                when {
-                    group == null -> null
-                    checkSaved -> forgotText(R.string.forgot_password_done_devices)
-                    else -> forgotText(R.string.forgot_password_done_devices_later)
-                },
-            ).joinToString(" ")
-            notify(message, if (checkSaved && (driveMoved || !driveBackup)) StatusKind.SUCCESS else StatusKind.WARNING)
+            finishNewMasterPassword(db, key, group, replacement, forgotText(R.string.forgot_password_done))
         } finally {
             proven?.fill(0); open?.fill(0); replacement.fill('\u0000')
         }
     }
 
+    /**
+     * The end of a new master password set without the old one, after [VaultKeyManager.adoptPassword] saved it: Forgot it?
+     * ([setForgottenPassword]) and the Recovery Kit (SPEC 5.2, [saveRecoveryKitPassword]). In a sync [group], writes the
+     * group's password check and syncs; moves Drive backups to [replacement] with the 30-day hold, or turns them off when
+     * that fails; then says what happened, starting with [done]. [key] is the open vault's key; this doesn't wipe it.
+     */
+    private suspend fun finishNewMasterPassword(db: VaultDatabase, key: ByteArray,
+        group: com.privatevault.app.sync.MasterPasswordSync.State?, replacement: CharArray, done: String) {
+        val checkSaved = group == null || runCatching {
+            val copy = key.copyOf()
+            try { writeMasterPasswordCheck(db, copy, group, replacement) } finally { copy.fill(0) }
+            preferences.edit().remove(MASTER_PASSWORD_CHECK_OWED).commit()
+            runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
+        }.isSuccess
+        // Drive backups move to the new password as in changePassword (L-16 then deletes the old ones), except that
+        // this phone's newest backup with the old password stays for 30 days (OldPasswordBackupHold).
+        val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
+        val driveMoved = runCatching {
+            val copy = key.copyOf()
+            try { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), replacement, copy, holdOldBackup = true) }
+            finally { copy.fill(0) }
+        }.isSuccess
+        // A backup key still under the old password must make no more backups with a password the user forgot:
+        // Drive backup turns off (its files stay) until it's turned on again with the new password.
+        val driveOff = driveBackup && !driveMoved &&
+            runCatching { com.privatevault.app.backup.DriveBackupRunner.turnOff(getApplication()) }.isSuccess
+        if (driveBackup && driveMoved) requestDriveBackup(force = true)
+        val message = listOfNotNull(
+            done,
+            when {
+                !driveBackup -> null
+                driveMoved -> forgotText(R.string.forgot_password_done_drive)
+                driveOff -> forgotText(R.string.forgot_password_done_drive_off)
+                else -> forgotText(R.string.forgot_password_done_drive_failed)
+            },
+            forgotText(R.string.forgot_password_done_files),
+            when {
+                group == null -> null
+                checkSaved -> forgotText(R.string.forgot_password_done_devices)
+                else -> forgotText(R.string.forgot_password_done_devices_later)
+            },
+        ).joinToString(" ")
+        notify(message, if (checkSaved && (driveMoved || !driveBackup)) StatusKind.SUCCESS else StatusKind.WARNING)
+    }
+
     private fun forgotText(id: Int): String = getApplication<Application>().getString(id)
+
+    // ---- Recovery Kit (shared spec recovery-kit/SPEC.md; RecoveryKitUi.kt, RecoveryKitLockUi.kt) ----------------
+    //
+    // One kit per device, nothing synced (SPEC 5.4). The record is in RecoveryKitStore and the decisions are in
+    // RecoveryKitRules. A typed key, a key just made and every vault key copy here are filled with zero after use
+    // (SPEC 7.4); logs get only the fixed sentences of RecoveryKitRules (SPEC 7.2).
+
+    private val recoveryKits by lazy { com.privatevault.app.security.RecoveryKitStore(getApplication()) }
+
+    private fun kitText(id: Int, vararg args: Any): String =
+        getApplication<Application>().let { app -> if (args.isEmpty()) app.getString(id) else app.getString(id, *args) }
+
+    private fun kitIdText(id: ByteArray): String = com.privatevault.app.security.RecoveryKit.kitIdText(id)
+
+    private fun kitDateText(time: Long): String =
+        java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(time))
+
+    /** How long a key just made, or the new password screen after a kit unlock, stays in memory. */
+    private val kitHoldMillis = 10 * 60_000L
+
+    private val _recoveryKit = MutableStateFlow<RecoveryKitInfo?>(null)
+    /** This device's kit while the vault is open (Settings > Security), or null while it's locked. */
+    internal val recoveryKit = _recoveryKit.asStateFlow()
+
+    private val _recoveryKitOffer = MutableStateFlow<RecoveryKitOffer?>(null)
+    /** The one-time prompt waiting in the open vault, if any. */
+    internal val recoveryKitOffer = _recoveryKitOffer.asStateFlow()
+
+    private val _recoveryKitSetupCard = MutableStateFlow(false)
+    /** The one card that introduces kits, in Settings > Security, until it's dismissed or a kit is made (SPEC 7.1). */
+    internal val recoveryKitSetupCard = _recoveryKitSetupCard.asStateFlow()
+
+    private val _recoveryKitDriveNote = MutableStateFlow(false)
+    /** The Drive backup card's one note about kits, after backup was first turned on without one (SPEC 7.1). */
+    internal val recoveryKitDriveNote = _recoveryKitDriveNote.asStateFlow()
+
+    private fun showRecoveryKit(device: com.privatevault.app.security.RecoveryKitRules.DeviceKit) {
+        val none = device == com.privatevault.app.security.RecoveryKitRules.DeviceKit.None
+        _recoveryKit.value = when (device) {
+            com.privatevault.app.security.RecoveryKitRules.DeviceKit.None -> RecoveryKitInfo.None
+            com.privatevault.app.security.RecoveryKitRules.DeviceKit.Unsupported -> RecoveryKitInfo.Unsupported
+            is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit -> RecoveryKitInfo.On(kitIdText(device.id), device.createdAt)
+        }
+        _recoveryKitSetupCard.value = none && runCatching { !recoveryKits.setupCardDismissed }.getOrDefault(false)
+        _recoveryKitDriveNote.value = none && runCatching { recoveryKits.driveCardDue }.getOrDefault(false)
+    }
+
+    /**
+     * The checks at every unlock (SPEC 3.5), once the database has proved [key]: a record that doesn't match the vault
+     * goes. Then at most one one-time prompt; the others wait for a later unlock. Never throws.
+     */
+    private fun checkRecoveryKitAtUnlock(key: ByteArray) {
+        val noKit = com.privatevault.app.security.RecoveryKitRules.DeviceKit.None
+        val device = runCatching { recoveryKits.checkAtUnlock(key) }.getOrDefault(noKit)
+        showRecoveryKit(device)
+        _recoveryKitOffer.value = runCatching {
+            when {
+                recoveryKits.takeRemovedNotice() -> RecoveryKitOffer.REMOVED
+                recoveryKits.takeNewKitOffer() && device is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit ->
+                    RecoveryKitOffer.MAKE_NEW
+                // After a restore with a kit, unless this device already has that kit, or one a newer Nuvori made.
+                recoveryKits.takeAddKitOffer()?.let { restored ->
+                    device == noKit || (device is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit &&
+                        !java.security.MessageDigest.isEqual(device.id, restored))
+                } == true -> RecoveryKitOffer.ADD
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    /** Before every lock: the kit screens' state and secrets go (SPEC 7.4). */
+    private fun closeRecoveryKit() {
+        endKitReset()
+        clearRecoveryKitDraft()
+        _recoveryKit.value = null
+        _recoveryKitOffer.value = null
+        _recoveryKitSetupCard.value = false
+        _recoveryKitDriveNote.value = false
+    }
+
+    internal fun dismissRecoveryKitOffer() { _recoveryKitOffer.value = null }
+
+    internal fun dismissRecoveryKitSetupCard() {
+        runCatching { recoveryKits.setupCardDismissed = true }
+        _recoveryKitSetupCard.value = false
+    }
+
+    internal fun dismissRecoveryKitDriveNote() {
+        runCatching { recoveryKits.dismissDriveCard() }
+        _recoveryKitDriveNote.value = false
+    }
+
+    /** Google Drive backup was just turned on with [key]'s vault: one note about kits, the first time and only without a kit. */
+    private fun noteDriveBackupTurnedOn(key: ByteArray) {
+        runCatching {
+            if (recoveryKits.device(key) != com.privatevault.app.security.RecoveryKitRules.DeviceKit.None) return
+            recoveryKits.driveBackupTurnedOn()
+            _recoveryKitDriveNote.value = recoveryKits.driveCardDue
+        }
+    }
+
+    /** The device's kit for a sealing step, checked right now (SPEC 3.5); null while locked. */
+    private fun sealingKit(key: ByteArray): com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit? =
+        runCatching { recoveryKits.device(key) as? com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit }.getOrNull()
+
+    /** The kit ID a manual export also opens with, for the export dialog; null without a kit or while locked. */
+    internal fun exportKitId(): String? = sessionKey?.let { key -> sealingKit(key)?.let { kitIdText(it.id) } }
+
+    // Messages: the SPEC 1.5, 4.6 and 5.1 kinds in this app's words. The character of an invalid-character failure
+    // comes from the text the user typed, for the screen only, never for a log (SPEC 7.2).
+
+    private fun kitFailureText(failure: com.privatevault.app.security.RecoveryKitException, typed: CharArray? = null): String =
+        when (failure.failure) {
+            com.privatevault.app.security.RecoveryKit.Failure.INVALID_CHARACTER ->
+                typed?.let { com.privatevault.app.security.RecoveryKitRules.shownInvalidCharacter(java.nio.CharBuffer.wrap(it)) }
+                    ?.let { kitText(R.string.recovery_kit_invalid_character, it) }
+                    ?: kitText(R.string.recovery_kit_invalid_character_unnamed)
+            com.privatevault.app.security.RecoveryKit.Failure.TOO_SHORT -> kitText(R.string.recovery_kit_too_short)
+            com.privatevault.app.security.RecoveryKit.Failure.TOO_LONG -> kitText(R.string.recovery_kit_too_long)
+            com.privatevault.app.security.RecoveryKit.Failure.CHECKSUM -> kitText(R.string.recovery_kit_typo)
+            com.privatevault.app.security.RecoveryKit.Failure.DIFFERENT_KIT -> failure.kitId
+                ?.let { kitText(R.string.recovery_kit_different_kit, kitIdText(it)) } ?: kitText(R.string.recovery_kit_different_kit_unnamed)
+            com.privatevault.app.security.RecoveryKit.Failure.INVALID_RECORD -> kitText(R.string.recovery_kit_invalid_record)
+            com.privatevault.app.security.RecoveryKit.Failure.UNSUPPORTED_RECORD -> kitText(R.string.recovery_kit_unsupported_record)
+            com.privatevault.app.security.RecoveryKit.Failure.STALE_RECORD -> kitText(R.string.recovery_kit_stale_record)
+        }
+
+    /** A Recovery Kit failure of a restore or a kit step, in this app's words; null for anything else ([userMessage]). */
+    private fun recoveryKitMessage(failure: Throwable): String? = when (failure) {
+        is com.privatevault.app.security.RecoveryKitException -> kitFailureText(failure)
+        is com.privatevault.app.backup.BackupFormatException -> when (failure.failure) {
+            com.privatevault.app.backup.BackupHeader.Failure.NO_PASSWORD_SLOT -> kitText(R.string.recovery_kit_backup_kit_only)
+            com.privatevault.app.backup.BackupHeader.Failure.NO_KIT_SLOT -> kitText(R.string.recovery_kit_backup_no_kit)
+            com.privatevault.app.backup.BackupHeader.Failure.DIFFERENT_KIT -> failure.kitId
+                ?.let { kitText(R.string.recovery_kit_backup_other_kit, kitIdText(it)) } ?: kitText(R.string.recovery_kit_backup_other_kit_unnamed)
+            com.privatevault.app.backup.BackupHeader.Failure.WRONG_SECRET_OR_DAMAGED -> kitText(R.string.recovery_kit_backup_not_opened)
+            else -> null
+        }
+        else -> null
+    }
+
+    // Restore with the kit (SPEC 5.3).
+
+    /** The public kit ID of a backup being restored with its kit, for the offer after the restore. */
+    private var restoreKitId: ByteArray? = null
+
+    /** Opens a backup for the restore review with its password, or with the kit typed as [secret] ([withKit]). */
+    private suspend fun openBackup(input: java.io.InputStream, secret: CharArray, vaultKey: ByteArray,
+        withKit: Boolean): com.privatevault.app.backup.PreparedRestore {
+        val manager = VaultBackupManager(getApplication(), dao(), photoStore)
+        if (!withKit) return manager.prepareRestore(input, secret, vaultKey)
+        val key = com.privatevault.app.security.RecoveryKit.parse(java.nio.CharBuffer.wrap(secret))
+        try {
+            val prepared = manager.prepareRestoreWithKit(input, key, vaultKey)
+            restoreKitId = com.privatevault.app.security.RecoveryKit.derive(key).use { it.id.copyOf() }
+            return prepared
+        } finally { key.fill(0) }
+    }
+
+    // Settings > Security > Recovery Kit (SPEC 6).
+
+    /** A key just made, until it's typed back (SPEC 6.2), cancelled, the vault locks or [kitHoldMillis] pass. */
+    private class KitDraft(val key: ByteArray, val password: CharArray, val createdAt: Long, val replacing: Boolean) {
+        var expiry: Job? = null
+    }
+    private var kitDraft: KitDraft? = null
+
+    private fun clearRecoveryKitDraft() {
+        val draft = kitDraft ?: return
+        kitDraft = null
+        draft.expiry?.cancel()
+        draft.key.fill(0)
+        draft.password.fill('\u0000')
+    }
+
+    /** Cancel on the Make screens: the key on screen is forgotten and nothing was written (SPEC 6.2). */
+    internal fun cancelNewRecoveryKit() = clearRecoveryKitDraft()
+
+    /** SPEC 6.1 step 1: [password] opens this vault's key file to the open vault's key. False for a wrong password. */
+    private suspend fun masterPasswordOpensVault(password: CharArray): Boolean {
+        val session = checkNotNull(sessionKey) { kitText(R.string.recovery_kit_change_failed) }
+        val verified = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
+        } catch (_: java.security.GeneralSecurityException) { return false }
+        return try { java.security.MessageDigest.isEqual(verified, session) } finally { verified.fill(0) }
+    }
+
+    /**
+     * Make a kit, or a new one (SPEC 6.2 steps 2 and 3, 6.4): checks [password], then makes a key and shows it. The key
+     * and a copy of the password stay in memory only until [saveNewRecoveryKit], [cancelNewRecoveryKit], a lock or
+     * [kitHoldMillis].
+     */
+    internal suspend fun startNewRecoveryKit(password: CharArray): KitAnswer<RecoveryKitShown> {
+        clearRecoveryKitDraft()
+        touch()
+        try {
+            val session = sessionKey ?: return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed))
+            val device = recoveryKits.device(session)
+            if (device == com.privatevault.app.security.RecoveryKitRules.DeviceKit.Unsupported)
+                return KitAnswer.Error(kitText(R.string.recovery_kit_unsupported_record))
+            if (!masterPasswordOpensVault(password)) return KitAnswer.Error(wrongMasterPassword)
+            if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed))
+            val key = ByteArray(com.privatevault.app.security.RecoveryKit.KEY_BYTES).also(java.security.SecureRandom()::nextBytes)
+            val createdAt = System.currentTimeMillis()
+            val shown = try {
+                com.privatevault.app.security.RecoveryKit.derive(key).use { kit ->
+                    RecoveryKitShown(com.privatevault.app.security.RecoveryKit.encode(key), kitIdText(kit.id), createdAt,
+                        (device as? com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit)?.let { kitIdText(it.id) })
+                }
+            } catch (failure: Exception) { key.fill(0); throw failure }
+            val draft = KitDraft(key, password.copyOf(), createdAt, replacing = device is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit)
+            draft.expiry = viewModelScope.launch { delay(kitHoldMillis); if (kitDraft === draft) clearRecoveryKitDraft() }
+            kitDraft = draft
+            return KitAnswer.Ok(shown)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed)) }
+        finally { password.fill('\u0000') }
+    }
+
+    /**
+     * SPEC 6.2 steps 4 to 6: [typed] must be the whole key on screen. Then the kit is saved (SPEC 6.1) and the answer
+     * says so. A typo or another key keeps the key on screen for another try.
+     */
+    internal suspend fun saveNewRecoveryKit(typed: CharArray): KitAnswer<String> {
+        touch()
+        try {
+            val draft = kitDraft ?: return KitAnswer.Error(kitText(R.string.recovery_kit_draft_gone))
+            val matches = try {
+                com.privatevault.app.security.RecoveryKitRules.typedBackMatches(java.nio.CharBuffer.wrap(typed), draft.key)
+            } catch (failure: com.privatevault.app.security.RecoveryKitException) { return KitAnswer.Error(kitFailureText(failure, typed)) }
+            if (!matches) return KitAnswer.Error(kitText(R.string.recovery_kit_typed_mismatch))
+            val change = if (draft.replacing) com.privatevault.app.security.RecoveryKitRules.Change.REPLACED
+                else com.privatevault.app.security.RecoveryKitRules.Change.MADE
+            val answer = changeRecoveryKit(change, draft.password, draft.key, draft.createdAt)
+            if (answer is KitAnswer.Ok && kitDraft === draft) clearRecoveryKitDraft()
+            return answer
+        } finally { typed.fill('\u0000') }
+    }
+
+    /** Add a kit you already have (SPEC 6.6): the typed key and the master password. */
+    internal suspend fun addRecoveryKit(text: CharArray, password: CharArray): KitAnswer<String> {
+        touch()
+        val key = try {
+            com.privatevault.app.security.RecoveryKit.parse(java.nio.CharBuffer.wrap(text))
+        } catch (failure: com.privatevault.app.security.RecoveryKitException) {
+            password.fill('\u0000')
+            return KitAnswer.Error(kitFailureText(failure, text))
+        } finally { text.fill('\u0000') }
+        try {
+            return changeRecoveryKit(com.privatevault.app.security.RecoveryKitRules.Change.ADDED, password, key, System.currentTimeMillis())
+        } finally { key.fill(0); password.fill('\u0000') }
+    }
+
+    /** Remove the kit (SPEC 6.5), after the master password. */
+    internal suspend fun removeRecoveryKit(password: CharArray): KitAnswer<String> {
+        touch()
+        try {
+            return changeRecoveryKit(com.privatevault.app.security.RecoveryKitRules.Change.REMOVED, password, null, 0L)
+        } finally { password.fill('\u0000') }
+    }
+
+    /**
+     * Every kit change (SPEC 6.1): the master password first, then a new Drive key with a new keyset while Drive backup
+     * is on, the record, the Drive key, and for a replace or a remove the deletion of older Drive backups. [newKey] is the
+     * kit that remains (null for a remove). Takes copies first, so a lock meanwhile can wipe the caller's arrays.
+     */
+    private suspend fun changeRecoveryKit(change: com.privatevault.app.security.RecoveryKitRules.Change, password: CharArray,
+        newKey: ByteArray?, createdAt: Long): KitAnswer<String> {
+        val typed = password.copyOf()
+        val kitKey = newKey?.copyOf()
+        val session = sessionKey
+        val vaultKey = session?.copyOf()
+        try {
+            if (vaultKey == null || _status.value !is VaultStatus.Unlocked) return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed))
+            if (!masterPasswordOpensVault(typed)) return KitAnswer.Error(wrongMasterPassword)
+            val rules = com.privatevault.app.security.RecoveryKitRules
+            val before = recoveryKits.device(vaultKey)
+            if (before == com.privatevault.app.security.RecoveryKitRules.DeviceKit.Unsupported)
+                return KitAnswer.Error(kitText(R.string.recovery_kit_unsupported_record))
+            val record = kitKey?.let { com.privatevault.app.security.RecoveryKit.buildRecord(it, vaultKey, createdAt) }
+            val kit = record?.let { checkNotNull(rules.device(it, vaultKey) as? com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit) }
+            val oldKitGone = rules.oldKitGone(before, kit?.id)
+            check(sessionKey === session && _status.value is VaultStatus.Unlocked)
+            // Once started, the change runs to the end even if its screen closes, so the screen state matches the record.
+            val after = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                com.privatevault.app.backup.DriveBackupRunner.changeKit(getApplication(), typed, vaultKey, kit, oldKitGone) {
+                    if (record != null) recoveryKits.save(record) else recoveryKits.remove()
+                }
+                recoveryKits.device(vaultKey)
+            }
+            if (after !is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit) _recoveryKitOffer.value = null
+            else runCatching { recoveryKits.dismissDriveCard() }
+            if (_status.value is VaultStatus.Unlocked) showRecoveryKit(after)
+            val driveOn = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
+            // A new backup soon: with the new kit's slot, and the one that lets L-16 delete the old kit's backups.
+            if (driveOn) requestDriveBackup(force = true)
+            val done = when (change) {
+                com.privatevault.app.security.RecoveryKitRules.Change.MADE -> kitText(R.string.recovery_kit_made, kitIdText(requireNotNull(kit).id))
+                com.privatevault.app.security.RecoveryKitRules.Change.REPLACED -> kitText(R.string.recovery_kit_replaced, kitIdText(requireNotNull(kit).id))
+                com.privatevault.app.security.RecoveryKitRules.Change.ADDED -> kitText(R.string.recovery_kit_added, kitIdText(requireNotNull(kit).id))
+                com.privatevault.app.security.RecoveryKitRules.Change.REMOVED -> kitText(R.string.recovery_kit_removed)
+            }
+            return KitAnswer.Ok(listOfNotNull(done,
+                kitText(R.string.recovery_kit_old_drive_backups).takeIf { oldKitGone && driveOn },
+                kitText(R.string.recovery_kit_old_files).takeIf { oldKitGone }).joinToString("\n\n"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            vaultKey?.let { key -> runCatching { showRecoveryKit(recoveryKits.device(key)) } }
+            return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed))
+        } finally {
+            typed.fill('\u0000'); kitKey?.fill(0); vaultKey?.fill(0)
+        }
+    }
+
+    /** Check my kit (SPEC 6.3): no password, and nothing is written. */
+    internal suspend fun checkRecoveryKit(text: CharArray): KitAnswer<String> {
+        touch()
+        val key = sessionKey?.copyOf()
+        try {
+            if (key == null || _status.value !is VaultStatus.Unlocked) return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed))
+            val record = recoveryKits.record()
+            val checked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.security.RecoveryKitRules.check(java.nio.CharBuffer.wrap(text), record, key)
+            }
+            return KitAnswer.Ok(kitText(R.string.recovery_kit_check_ok, kitIdText(checked.kitId), kitDateText(checked.createdAt)))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: com.privatevault.app.security.RecoveryKitException) { return KitAnswer.Error(kitFailureText(failure, text)) }
+        catch (_: Exception) { return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed)) }
+        finally {
+            key?.fill(0); text.fill('\u0000')
+        }
+    }
+
+    // The lock screen (SPEC 5.1) and the forced new master password (SPEC 5.2). The vault stays Locked throughout:
+    // nothing is listed, and autofill, Quick copy, passkeys, the Drive backup after unlock and fingerprint offers see
+    // a locked vault. Only Save opens it, as an unlock with the kit's key would.
+
+    /** The lock screen offers the kit only when this device has a record (SPEC 5.1). */
+    internal fun lockScreenHasRecoveryKit(): Boolean = runCatching { recoveryKits.hasRecord }.getOrDefault(false)
+
+    /** The open vault behind the new password screen: the kit-opened key, its database and vault ID. */
+    private class KitResetSession(val key: ByteArray, val db: VaultDatabase, val vaultId: String, val words: List<String>) {
+        var timeout: Job? = null
+        var watch: Job? = null
+    }
+    private var kitResetSession: KitResetSession? = null
+
+    private val _kitReset = MutableStateFlow<KitResetView?>(null)
+    /** The new password screen after a kit unlock, or null. */
+    internal val kitReset = _kitReset.asStateFlow()
+
+    /**
+     * Use your Recovery Kit (SPEC 5.1): [text] is the typed key. Returns null when the new password screen opens (or
+     * nothing happened), otherwise the message to show under the field. Kit tries don't touch the password throttle.
+     */
+    internal suspend fun unlockWithRecoveryKit(text: CharArray): String? {
+        if (_checkingPassword.value || kitResetSession != null || _status.value !is VaultStatus.Locked) { text.fill('\u0000'); return null }
+        _checkingPassword.value = true
+        val app = getApplication<Application>()
+        var opened: VaultDatabase? = null
+        var held: ByteArray? = null
+        var vaultId = ""
+        try {
+            val record = recoveryKits.record()
+            val key = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.security.RecoveryKitRules.unlock(java.nio.CharBuffer.wrap(text), record) { candidate ->
+                    // Step 5, the way a fingerprint unlock opens it. A wrong key fails as SQLCipher's
+                    // SQLiteNotADatabaseException, which isn't treated as corruption, so nothing is deleted.
+                    val candidateDb = VaultDatabase.open(app, candidate)
+                    val works = try {
+                        vaultId = candidateDb.dao().settings()?.vaultId.orEmpty()
+                        true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { candidateDb.close(); throw cancelled }
+                    catch (_: Exception) { false }
+                    if (works) opened = candidateDb else candidateDb.close()
+                    works
+                }
+            }
+            held = key
+            val db = requireNotNull(opened)
+            com.privatevault.app.backup.DriveBackupRunner.load(app)
+            val words = try { kitResetWords(db) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { emptyList() }
+            // Left the app meanwhile, or the vault opened another way: nothing stays open.
+            if (backgrounded || _status.value !is VaultStatus.Locked || kitResetSession != null) return null
+            startKitReset(KitResetSession(key, db, vaultId, words))
+            held = null
+            opened = null
+            return null
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: com.privatevault.app.security.RecoveryKitException) {
+            return kitFailureText(failure, text)
+        } catch (_: Exception) {
+            return kitText(R.string.recovery_kit_unlock_failed)
+        } finally {
+            held?.fill(0)
+            opened?.let { runCatching { it.close() } }
+            text.fill('\u0000')
+            _checkingPassword.value = false
+        }
+    }
+
+    /** The user's own words for the strength check, as [masterPasswordContext] reads them, from the kit-opened vault. */
+    private suspend fun kitResetWords(db: VaultDatabase): List<String> {
+        val account = com.privatevault.app.backup.DriveBackupRunner.status.value.account
+        val profiles = db.dao().autofillProfileEntries().take(10)
+            .mapNotNull { com.privatevault.app.autofill.AutofillProfile.decode(it.primaryValue) }
+        return buildList {
+            if ('@' in account) add(account)
+            profiles.forEach { profile -> add(profile.name); add(profile.email) }
+        }
+    }
+
+    private fun startKitReset(session: KitResetSession) {
+        endKitReset()
+        kitResetSession = session
+        session.timeout = viewModelScope.launch {
+            delay(kitHoldMillis)
+            if (kitResetSession === session) {
+                endKitReset()
+                notify(kitText(R.string.recovery_kit_reset_timeout), StatusKind.WARNING)
+            }
+        }
+        // Wi-Fi and Drive sync keep running while the vault is locked, into the locked queue. What they queue while this
+        // screen waits, the managing device's new password among it, applies to this session's database, as autofill's
+        // unlock applies it (UnlockedSyncApply), and the role is checked again: the wait screen ends by itself.
+        session.watch = viewModelScope.launch {
+            val queued = com.privatevault.app.sync.LockedSyncStore.queueEvents
+            var seen = queued.value
+            while (kitResetSession === session) {
+                seen = queued.first { it != seen }
+                delay(400)
+                val shown = _kitReset.value
+                if (kitResetSession === session && shown != null && !shown.busy &&
+                    (shown.stage == KitResetStage.NOT_MANAGING || shown.stage == KitResetStage.WAITING)) checkKitResetRole(quiet = true)
+            }
+        }
+        checkKitResetRole()
+    }
+
+    /** Try again on the wait screens: asks Wi-Fi and Drive sync for news, then checks the role again. */
+    internal fun retryKitResetRole() {
+        if (kitResetSession == null) return
+        runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
+        checkKitResetRole()
+    }
+
+    /** Cancel, Lock, a lock, leaving the app or [kitHoldMillis]: the key is wiped and nothing changed (SPEC 5.2). */
+    private fun endKitReset() {
+        val session = kitResetSession
+        kitResetSession = null
+        _kitReset.value = null
+        if (session == null) return
+        session.timeout?.cancel()
+        session.watch?.cancel()
+        session.key.fill(0)
+        runCatching { session.db.close() }
+    }
+
+    internal fun cancelRecoveryKitReset() = endKitReset()
+
+    /**
+     * The device's role decides what the screen offers (SPEC 5.2). Changes waiting in the locked sync queue apply
+     * first, so a switch to the managing device's new password that arrived while locked is seen. [quiet] keeps the
+     * screen as it is while the check runs.
+     */
+    private fun checkKitResetRole(quiet: Boolean = false) {
+        val session = kitResetSession ?: return
+        if (!quiet) _kitReset.value = KitResetView(KitResetStage.CHECKING, words = session.words)
+        viewModelScope.launch {
+            val key = session.key.copyOf()
+            val view = try {
+                com.privatevault.app.sync.UnlockedSyncApply.applyWaiting(getApplication(), session.db, key)
+                val group = passwordChangeGroup(session.db, session.vaultId, key)
+                KitResetView(KitResetStage.NEW_PASSWORD, inGroup = group != null)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (other: NotManagingDeviceException) {
+                // A switch to the managing device's new password already waits: that prompt instead.
+                val pending = try { masterPasswordState(session.db, key)?.pending } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { null }
+                if (pending != null) KitResetView(KitResetStage.SWITCH, name = pending.managerName)
+                else KitResetView(KitResetStage.NOT_MANAGING, name = other.managerName.orEmpty())
+            } catch (failure: Exception) {
+                KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+            } finally { key.fill(0) }
+            if (kitResetSession === session) _kitReset.value = view.copy(words = session.words)
+        }
+    }
+
+    /**
+     * Save on the new password screen, on a device alone or managing its group (SPEC 5.2): as [setForgottenPassword]
+     * after its fingerprint proof, with the kit-opened key as the proof. Then the vault opens, without starting, ending
+     * or extending a fingerprint or face session, and "Make a new kit" is offered once.
+     */
+    internal fun saveRecoveryKitPassword(replacement: CharArray) = viewModelScope.launch {
+        val session = kitResetSession
+        val view = _kitReset.value
+        if (session == null || view == null || view.busy || view.stage != KitResetStage.NEW_PASSWORD) {
+            replacement.fill('\u0000'); return@launch
+        }
+        _kitReset.value = view.copy(busy = true, error = null)
+        val key = session.key.copyOf()
+        var saved = false
+        var handedOver = false
+        try {
+            require(replacement.size >= com.privatevault.app.security.PasswordCrypto.MIN_PASSWORD_LENGTH)
+            requireStrongMasterPassword(replacement, session.words)
+            val group = passwordChangeGroup(session.db, session.vaultId, key)
+            check(kitResetSession === session) { kitText(R.string.recovery_kit_reset_ended) }
+            if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, session.vaultId).commit()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, replacement) }
+            // Saved: from here the vault opens with the new password whatever happens next.
+            saved = true
+            preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
+            runCatching { recoveryKits.offerNewKit() }
+            if (kitResetSession !== session || backgrounded) {
+                notify(kitText(R.string.recovery_kit_password_saved_locked), StatusKind.WARNING)
+                return@launch
+            }
+            handedOver = true
+            openWithRecoveryKit(key)
+            val db = requireNotNull(database)
+            val copy = requireNotNull(sessionKey).copyOf()
+            try { finishNewMasterPassword(db, copy, group, replacement, kitText(R.string.recovery_kit_password_done)) }
+            finally { copy.fill(0) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: NotManagingDeviceException) { if (kitResetSession === session) checkKitResetRole() }
+        catch (failure: Exception) {
+            if (saved) kitPasswordSavedAnyway()
+            else if (kitResetSession === session) _kitReset.value = _kitReset.value?.copy(busy = false,
+                error = failure.userMessage(forgotText(R.string.forgot_password_failed)))
+        } finally {
+            if (!handedOver) key.fill(0)
+            replacement.fill('\u0000')
+            if (kitResetSession === session) _kitReset.value = _kitReset.value?.copy(busy = false)
+        }
+    }
+
+    /**
+     * A device that doesn't manage its group, with a switch to the managing device's new password waiting (SPEC 5.2):
+     * as [switchMasterPassword], with the kit-opened key. [password] must pass the group's check.
+     */
+    internal fun switchWithRecoveryKit(password: CharArray) = viewModelScope.launch {
+        val session = kitResetSession
+        val view = _kitReset.value
+        if (session == null || view == null || view.busy || view.stage != KitResetStage.SWITCH) {
+            password.fill('\u0000'); return@launch
+        }
+        val throttle = com.privatevault.app.security.UnlockThrottle
+        val failures = preferences.getInt(MASTER_PASSWORD_SWITCH_FAILURES, 0)
+        val wait = throttle.waitMillis(failures, preferences.getLong(MASTER_PASSWORD_SWITCH_FAILED_AT, 0L), System.currentTimeMillis())
+        if (wait > 0) {
+            password.fill('\u0000')
+            _kitReset.value = view.copy(error = kitText(R.string.recovery_kit_switch_wait, throttle.describe(wait)))
+            return@launch
+        }
+        _kitReset.value = view.copy(busy = true, error = null)
+        val key = session.key.copyOf()
+        var saved = false
+        var handedOver = false
+        try {
+            val pending = masterPasswordState(session.db, key)?.pending
+            if (pending == null) { checkKitResetRole(); return@launch }
+            val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { pending.matches(password) }
+            if (!matches) {
+                preferences.edit().putInt(MASTER_PASSWORD_SWITCH_FAILURES, (failures + 1).coerceAtMost(1000))
+                    .putLong(MASTER_PASSWORD_SWITCH_FAILED_AT, System.currentTimeMillis()).commit()
+                throw IllegalArgumentException(pending.managerName.takeIf { it.isNotBlank() }
+                    ?.let { kitText(R.string.recovery_kit_switch_wrong, it) } ?: kitText(R.string.recovery_kit_switch_wrong_unnamed))
+            }
+            preferences.edit().remove(MASTER_PASSWORD_SWITCH_FAILURES).remove(MASTER_PASSWORD_SWITCH_FAILED_AT).commit()
+            check(kitResetSession === session) { kitText(R.string.recovery_kit_reset_ended) }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, password) }
+            saved = true
+            com.privatevault.app.sync.MasterPasswordSync.writeSwitched(session.db, deviceIdentityStore, key, pending.epoch)
+            preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
+            runCatching { recoveryKits.offerNewKit() }
+            if (kitResetSession !== session || backgrounded) {
+                notify(kitText(R.string.recovery_kit_password_saved_locked), StatusKind.WARNING)
+                return@launch
+            }
+            handedOver = true
+            openWithRecoveryKit(key)
+            // Drive backups move to the new password, as in switchMasterPassword.
+            val driveBackup = com.privatevault.app.backup.DriveBackupRunner.status.value.enabled
+            val copy = requireNotNull(sessionKey).copyOf()
+            val driveMoved = try {
+                runCatching { com.privatevault.app.backup.DriveBackupRunner.changePassword(getApplication(), password, copy) }.isSuccess
+            } finally { copy.fill(0) }
+            if (driveBackup) requestDriveBackup(force = true)
+            runCatching { com.privatevault.app.sync.LanSyncService.syncNow(getApplication()) }
+            notify(kitText(if (driveMoved) R.string.recovery_kit_switch_done else R.string.recovery_kit_switch_done_drive_failed),
+                if (driveMoved) StatusKind.SUCCESS else StatusKind.WARNING)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            if (saved) kitPasswordSavedAnyway()
+            else if (kitResetSession === session) _kitReset.value = _kitReset.value?.copy(busy = false,
+                error = failure.userMessage(kitText(R.string.recovery_kit_switch_failed)))
+        } finally {
+            if (!handedOver) key.fill(0)
+            password.fill('\u0000')
+            if (kitResetSession === session) _kitReset.value = _kitReset.value?.copy(busy = false)
+        }
+    }
+
+    /** A step after the new password was saved failed: the screen is gone, so a notice says what holds. */
+    private fun kitPasswordSavedAnyway() {
+        endKitReset()
+        notify(kitText(if (_status.value is VaultStatus.Unlocked) R.string.recovery_kit_password_saved
+            else R.string.recovery_kit_password_saved_locked), StatusKind.WARNING)
+    }
+
+    /**
+     * After Save: the new password screen closes and the vault opens with [key], which becomes the session key, as after
+     * a fingerprint unlock. No fingerprint offer, no strength prompt: the password was just checked.
+     */
+    private suspend fun openWithRecoveryKit(key: ByteArray) {
+        endKitReset()
+        forgotPasswordRequestedAt = 0L
+        _notice.value?.takeIf { it.text == wrongMasterPassword }?.let(::clearNotice)
+        try { open(key) } catch (failure: Exception) { key.fill(0); throw failure }
+        com.privatevault.app.backup.DriveBackupRunner.load(getApplication())
+    }
 
     // Master password strength (security review SEC-4; MasterPasswordStrength.kt, MasterPasswordCheckUi.kt).
 
@@ -1863,8 +2506,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The last word on a new master password; the screens check it first ([rememberMasterPasswordCheck]). */
-    private suspend fun requireStrongMasterPassword(password: CharArray) {
-        val context = masterPasswordContext()
+    private suspend fun requireStrongMasterPassword(password: CharArray, words: List<String>? = null) {
+        val context = words ?: masterPasswordContext()
         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             com.privatevault.app.security.MasterPasswordStrength.check(java.nio.CharBuffer.wrap(password), context)
         }
@@ -2042,9 +2685,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             // Authenticate before opening/truncating the chosen destination.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
             val output = requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "w"))
-            output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, requireNotNull(sessionKey)) }
+            val vaultKey = requireNotNull(sessionKey)
+            // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
+            val kit = sealingKit(vaultKey)
+            output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, vaultKey, kit) }
             com.privatevault.app.backup.BackupNudgeStore.exported(getApplication())
-            notify("Encrypted backup created.", StatusKind.SUCCESS)
+            notify(kit?.let { kitText(R.string.recovery_kit_backup_created, kitIdText(it.id)) } ?: "Encrypted backup created.", StatusKind.SUCCESS)
         } finally {
             password.fill('\u0000')
         }
@@ -2154,12 +2800,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreBackup(uri: Uri, password: CharArray) = securedLaunch("Couldn't open that backup. Check the file and its password.") {
+    fun restoreBackup(uri: Uri, password: CharArray, withKit: Boolean = false) = securedLaunch("Couldn't open that backup. Check the file and its password.") {
         try {
             cancelRestore()
             val activeKey = requireNotNull(sessionKey)
             val input = requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri))
-            val prepared = input.use { VaultBackupManager(getApplication(), dao(), photoStore).prepareRestore(it, password, activeKey) }
+            val prepared = input.use { openBackup(it, password, activeKey, withKit) }
             if (sessionKey !== activeKey || _status.value !is VaultStatus.Unlocked) { prepared.close(); return@securedLaunch }
             preparedRestore = prepared
             val data = prepared.data
@@ -2251,6 +2897,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _securitySettings.value = (dao().settings() ?: com.privatevault.app.data.VaultSettings())
         preferences.edit().putBoolean("light_mode", _lightMode.value).putBoolean("nfc_enabled", _nfcEnabled.value).commit()
         biometricGate.clearDailySession()
+        // Opened with its kit: "Use this Recovery Kit on this device too?" at the next unlock (SPEC 5.3).
+        restoreKitId?.let { id -> runCatching { recoveryKits.offerToAddKit(id) } }
         cancelRestore()
         notify("Backup restored. Unlock with your current master password, not the backup's. Then turn on fingerprint or face unlock again. If you use other devices, reconnect them in Devices & sync.", StatusKind.SUCCESS)
         lock(LockReason.RESTORED)
@@ -2296,8 +2944,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             // The backups open with this password, so it must be the master password the user knows.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
             val key = requireNotNull(sessionKey).copyOf()
-            try { com.privatevault.app.backup.DriveBackupRunner.turnOn(getApplication(), password, key, interval) }
-            finally { key.fill(0) }
+            try {
+                com.privatevault.app.backup.DriveBackupRunner.turnOn(getApplication(), password, key, interval)
+                noteDriveBackupTurnedOn(key)
+            } finally { key.fill(0) }
             requestDriveBackup(force = true)
             notify("Google Drive backup is on. The first backup is running.", StatusKind.SUCCESS)
         } finally {
@@ -2340,7 +2990,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * Downloads [backup] and validates it with [password], like a file restore. The usual review
      * then asks before anything is replaced; the restored vault gets a new vault ID.
      */
-    internal fun restoreFromDrive(backup: com.privatevault.app.backup.DriveBackupFile, password: CharArray) =
+    internal fun restoreFromDrive(backup: com.privatevault.app.backup.DriveBackupFile, password: CharArray, withKit: Boolean = false) =
         securedLaunch("Couldn't open that backup. Check its password and your connection.") {
             val app = getApplication<Application>()
             val temporary = java.io.File(app.cacheDir, "drive-restore-${UUID.randomUUID()}.tmp")
@@ -2350,7 +3000,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 notify("Downloading the backup…", StatusKind.PROGRESS)
                 com.privatevault.app.backup.DriveBackupRunner.download(app, backup, temporary)
                 val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    java.io.FileInputStream(temporary).use { VaultBackupManager(app, dao(), photoStore).prepareRestore(it, password, activeKey) }
+                    java.io.FileInputStream(temporary).use { openBackup(it, password, activeKey, withKit) }
                 }
                 if (sessionKey !== activeKey || _status.value !is VaultStatus.Unlocked) { prepared.close(); return@securedLaunch }
                 _driveBackups.value = null
@@ -2636,6 +3286,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     // Parser, crypto and I/O messages can quote the data being processed, so only the app's own
     // require/check messages are shown. Everything else gets the caller's fallback.
     private fun Throwable.userMessage(fallback: String): String {
+        recoveryKitMessage(this)?.let { return it }
         val own = (this is IllegalArgumentException && this !is NumberFormatException) ||
             (this is IllegalStateException && this !is kotlinx.coroutines.CancellationException)
         val text = message

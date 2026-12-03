@@ -124,6 +124,32 @@ class BackupCipherRecoveryKitTest {
         key.close()
     }
 
+    @Test fun aNewKeyWithTheDevicesKitIsV3AndOpensWithThePasswordAndTheKit() {
+        val vaultKey = ByteArray(32) { 3 }
+        val record = com.privatevault.app.security.RecoveryKit.buildRecord(mainKey, vaultKey, 1L)
+        val kit = com.privatevault.app.security.RecoveryKitRules.device(record, vaultKey)
+            as com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit
+        BackupCipher.create(password, KdfParams.LEGACY, kit = kit).use { key ->
+            // Password slot first, then the recovery slot, nothing else (SPEC 4.7).
+            assertEquals(listOf(BackupHeader.SLOT_PASSWORD, BackupHeader.SLOT_RECOVERY), BackupHeader.parse(key.header).slots.map { it.type })
+            assertEquals(key("main").text("kitIdHex"), BackupCipher.kitId(key)?.hex())
+            assertEquals(KdfParams.LEGACY, BackupCipher.settings(key))
+            assertArrayEquals(key.header, BackupCipher.decode(BackupCipher.encode(key)).header)
+            val file = ByteArrayOutputStream().also { output ->
+                BackupCipher.encrypt(output, key).use { it.write("made with a kit".toByteArray()) }
+            }.toByteArray()
+            assertEquals("made with a kit", BackupCipher.decrypt(ByteArrayInputStream(file), password).use { it.readBytes().toString(Charsets.UTF_8) })
+            assertEquals("made with a kit", BackupCipher.decryptWithKit(ByteArrayInputStream(file), mainKey).use { it.readBytes().toString(Charsets.UTF_8) })
+            try { BackupCipher.decryptWithKit(ByteArrayInputStream(file), key("other").bytes("keyHex")); fail() }
+            catch (failure: BackupFormatException) { assertEquals(BackupHeader.Failure.DIFFERENT_KIT, failure.failure) }
+        }
+        // Without a kit, the header is v2 as before.
+        BackupCipher.create(password, KdfParams.LEGACY).use { key ->
+            assertArrayEquals(BackupHeader.MAGIC_V2, key.header.copyOf(8))
+            assertNull(BackupCipher.kitId(key))
+        }
+    }
+
     @Test fun aV2KeyHasNoKitId() {
         assertNull(BackupCipher.kitId(BackupCipher.Key(backup.bytes("headerV2EquivalentHex"), keyset)))
     }

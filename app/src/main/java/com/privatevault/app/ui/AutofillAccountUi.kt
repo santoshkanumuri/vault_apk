@@ -97,7 +97,7 @@ internal fun AutofillAccountRow(
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { role = Role.Button; contentDescription = description }) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AccountLetterAvatar(entry.title, site = entry.tertiaryValue)
+            AccountLetterAvatar(entry.title, site = com.privatevault.app.security.loginIconSite(entry))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(account, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (mostUsed) MostUsedBadge()

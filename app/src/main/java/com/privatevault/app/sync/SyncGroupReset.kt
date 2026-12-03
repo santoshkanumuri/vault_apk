@@ -182,7 +182,8 @@ private suspend fun VaultDatabase.startIndependentSyncGroupInTransaction(identit
         if (emptyItems) {
             // Entries stay recoverable in Recently deleted on this device for its usual 30 days.
             // Photos and folder links go with their entries (foreign keys); the unlock sweep
-            // deletes the photo files. Passkeys and folders have no Recently deleted.
+            // deletes the photo files. Folders have no Recently deleted, and passkeys are cleared without a copy
+            // (the screen says so; the other devices keep them). Passkeys deleted earlier stay in Recently deleted.
             val now = System.currentTimeMillis()
             dao().allEntries().forEach { dao().keepDeleted(it.entry.id, elsewhere = false, now = now) }
             dao().clearEntries()

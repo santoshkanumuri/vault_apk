@@ -317,20 +317,24 @@ interface VaultDao {
         purgeOrphanHistory()
     }
 
+    /** Entries and passkeys ([TrashedPasskey]) alike. */
     @Transaction
-    suspend fun emptyTrash() { clearTrash(); purgeOrphanHistory() }
+    suspend fun emptyTrash() { clearTrash(); clearPasskeyTrash(); purgeOrphanHistory() }
+    @Query("DELETE FROM passkey_trash") suspend fun clearPasskeyTrash()
     @Query("DELETE FROM trash") suspend fun clearTrash()
 
     @Query("DELETE FROM password_history WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
     suspend fun purgeOrphanHistory()
 
-    /** Removes trash older than [TrashedEntry.DAYS] days, and the previous passwords of entries that are gone. */
+    /** Removes trash older than [TrashedEntry.DAYS] days (passkeys too), and the previous passwords of entries that are gone. */
     @Transaction
     suspend fun purgeTrash(now: Long = System.currentTimeMillis()) {
         deleteTrashBefore(now - TrashedEntry.DAYS * 86_400_000L)
+        deletePasskeyTrashBefore(com.privatevault.app.sync.PasskeyTrashRules.purgeBefore(now))
         purgeOrphanHistory()
     }
     @Query("DELETE FROM trash WHERE deletedAt < :before") suspend fun deleteTrashBefore(before: Long)
+    @Query("DELETE FROM passkey_trash WHERE deletedAt < :before") suspend fun deletePasskeyTrashBefore(before: Long)
 
     @Transaction
     suspend fun saveBrowserLogin(origin: String, username: String, password: String, expected: VaultEntry?, title: String? = null) {
@@ -647,8 +651,8 @@ class EntryTypeConverter {
         SyncLegacyOperationEntity::class, SyncMembershipEventEntity::class, PasswordHistoryEntry::class, TrashedEntry::class,
         PasskeyHistoryEvent::class, PasskeyOrigin::class, SyncedSiteIcon::class, SyncCheckpointEntity::class,
         SignInMethod::class, SyncLostManagerEntity::class, SyncLineageEntity::class, SyncEpochKeyEntity::class,
-        SyncKeyPackageEntity::class],
-    version = 27,
+        SyncKeyPackageEntity::class, TrashedPasskey::class],
+    version = 28,
     exportSchema = false
 )
 @androidx.room.TypeConverters(EntryTypeConverter::class)
@@ -658,8 +662,15 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun passkeyHistory(): PasskeyHistoryDao
     abstract fun syncedSiteIcons(): SyncedSiteIconDao
     abstract fun signInMethods(): SignInMethodDao
+    abstract fun passkeyTrash(): PasskeyTrashDao
 
     companion object {
+        /** Recently deleted for passkeys ([TrashedPasskey]), on this device only. */
+        internal val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `passkey_trash` (`passkeyId` TEXT NOT NULL, `rpId` TEXT NOT NULL, `userHandle` TEXT NOT NULL, `username` TEXT NOT NULL, `displayName` TEXT NOT NULL, `privateKey` TEXT NOT NULL, `publicKey` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `deletedAt` INTEGER NOT NULL, `deletedElsewhere` INTEGER NOT NULL, PRIMARY KEY(`passkeyId`))")
+            }
+        }
         /** The content digest of each lineage row, so a merge join never drops an item edited after leaving. */
         internal val MIGRATION_26_27 = object : Migration(26, 27) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -842,7 +853,7 @@ abstract class VaultDatabase : RoomDatabase() {
             val factory = SupportOpenHelperFactory(key.copyOf())
             return Room.databaseBuilder(context, VaultDatabase::class.java, "vault.db")
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
                 .build()
         }
     }

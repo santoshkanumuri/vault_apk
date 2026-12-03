@@ -10,6 +10,9 @@ import com.privatevault.app.data.PasskeyEventKind
 import com.privatevault.app.data.PasskeyOrigin
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.logPasskeyEvents
+import com.privatevault.app.data.keepDeletedPasskey
+import com.privatevault.app.data.passkeyBack
+import com.privatevault.app.passkeys.PasskeyLedger
 import com.privatevault.app.passkeys.PasskeyCrypto
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -28,10 +31,30 @@ class LocalPasskeyChangeWriter(
     /** A passkey [importPasskeys][com.privatevault.app.data.VaultDao.importPasskeys] just saved. [source]: the exporter. */
     suspend fun recordSaved(passkey: VaultPasskey, vaultKey: ByteArray, source: String = "") =
         write(passkey, vaultKey, ChangeKind.UPSERT, alreadySaved = true, source = source)
+    /** Deletes the passkey; Recently deleted keeps its copy for [PasskeyTrashRules.DAYS] days. */
     suspend fun delete(passkey: VaultPasskey, vaultKey: ByteArray) = write(passkey, vaultKey, ChangeKind.DELETE)
 
+    /**
+     * Recently deleted: saves the kept copy of [passkeyId] again, with its own credential ID, as this device's next
+     * signed change of that passkey ([PasskeyTrashRules.restoreVersion]). Every paired device applies it after the
+     * delete, so the passkey comes back everywhere. [PasskeyTrashRules.Restore.ALREADY_SAVED]: the vault holds it
+     * again, and only the copy goes. [PasskeyTrashRules.Restore.DIFFERENT_PASSKEY]: nothing changes.
+     */
+    internal suspend fun restore(passkeyId: String, vaultKey: ByteArray): PasskeyTrashRules.Restore = database.withTransaction {
+        val kept = requireNotNull(database.passkeyTrash().kept(passkeyId)) { "That passkey is no longer in Recently deleted" }
+            .toPasskey()
+        val saved = database.dao().allPasskeys().firstOrNull { it.id == kept.id }
+        PasskeyTrashRules.restore(kept, saved).also { decision ->
+            when (decision) {
+                PasskeyTrashRules.Restore.SAVE -> write(kept, vaultKey, ChangeKind.UPSERT, restored = true)
+                PasskeyTrashRules.Restore.ALREADY_SAVED -> database.passkeyTrash().forget(passkeyId)
+                PasskeyTrashRules.Restore.DIFFERENT_PASSKEY -> {}
+            }
+        }
+    }
+
     private suspend fun write(passkey: VaultPasskey, vaultKey: ByteArray, kind: ChangeKind,
-        alreadySaved: Boolean = false, origin: PasskeyOrigin? = null, source: String = "") {
+        alreadySaved: Boolean = false, origin: PasskeyOrigin? = null, source: String = "", restored: Boolean = false) {
         require(vaultKey.size == 32) { "Invalid vault key" }
         if (kind == ChangeKind.UPSERT) PasskeyCrypto.validateStored(passkey)
         val identity = identityStore.getOrCreate()
@@ -44,10 +67,16 @@ class LocalPasskeyChangeWriter(
             val head = dao.deviceHead(vaultId, identity.deviceId)
             val state = dao.recordState("passkey", passkey.id)
             val previous = state?.let { RecordVersion.parse(it.recordVersionJson) }
-                ?: RecordVersion(emptyMap())
-            val version = RecordVersion(previous.counters.toMutableMap().apply {
-                this[identity.deviceId] = (this[identity.deviceId] ?: 0L) + 1L
-            })
+            // A restore also includes the deletes this device holds as open conflicts (deleted on two devices at once).
+            val openDeletes = if (!restored) emptyList() else {
+                val deletes = dao.operationsForEntity("passkey", passkey.id).filter { it.kind == "delete" }
+                    .mapTo(hashSetOf()) { it.hash }
+                dao.conflicts().filter { it.entityType == "passkey" && it.entityId == passkey.id &&
+                    it.resolvedAtUtc.isEmpty() && it.remoteChangeHash in deletes }
+            }
+            val version = if (restored) PasskeyTrashRules.restoreVersion(previous,
+                openDeletes.map { RecordVersion.parse(it.remoteVersionJson) }, identity.deviceId)
+                else PasskeyTrashRules.nextVersion(previous, identity.deviceId)
             val mutationId = UUID.randomUUID().toString()
             val sequence = (head?.sequence ?: 0L) + 1L
             val payload = if (kind == ChangeKind.UPSERT) JSONObject().put("passkey", JSONObject()
@@ -69,6 +98,10 @@ class LocalPasskeyChangeWriter(
                     "Passkey changed during import"
                 } else database.dao().insertPasskeys(listOf(passkey))
                 if (alreadySaved) database.logPasskeyEvents(listOf(passkey), PasskeyEventKind.IMPORTED, detail = source)
+                else if (restored) {
+                    database.passkeyBack(passkey)
+                    database.logPasskeyEvents(listOf(passkey), PasskeyEventKind.RESTORED, detail = PasskeyLedger.FROM_RECENTLY_DELETED)
+                }
                 else {
                     origin?.takeIf { it.passkeyId == passkey.id }?.let { database.passkeyHistory().saveOrigin(it) }
                     database.logPasskeyEvents(listOf(passkey), PasskeyEventKind.CREATED,
@@ -76,7 +109,8 @@ class LocalPasskeyChangeWriter(
                 }
             }
             else {
-                require(database.dao().allPasskeys().any { it.id == passkey.id }) { "Passkey is missing" }
+                val stored = requireNotNull(database.dao().allPasskeys().firstOrNull { it.id == passkey.id }) { "Passkey is missing" }
+                database.keepDeletedPasskey(stored, elsewhere = false)
                 database.dao().deletePasskey(passkey.id)
                 database.passkeyHistory().deleteOrigin(passkey.id)
                 database.logPasskeyEvents(listOf(passkey), PasskeyEventKind.DELETED)
@@ -90,6 +124,11 @@ class LocalPasskeyChangeWriter(
             dao.upsertDeviceHead(SyncDeviceHeadEntity(vaultId, identity.deviceId, sequence, change.hash))
             dao.upsertRecordState(SyncRecordStateEntity("passkey", passkey.id,
                 change.baseRevision + 1L, version.toJson()))
+            // As when a paired device's change includes both sides of a conflict (IncomingEntryChangeApplier).
+            if (restored) dao.conflicts().filter { it.entityType == "passkey" && it.entityId == passkey.id &&
+                it.resolvedAtUtc.isEmpty() && ConflictVersions.settles(version,
+                    RecordVersion.parse(it.localVersionJson), RecordVersion.parse(it.remoteVersionJson)) }
+                .forEach { dao.resolveConflict(it.conflictId, Instant.now().toString()) }
         }
     }
 }

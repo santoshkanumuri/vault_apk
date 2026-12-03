@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deleted passkeys in Recently deleted (PK-5). Same 30 days and similar wording as Nuvori for Windows. -->
+<resources>
+    <string name="passkey_trash_page_description">Entries and passkeys deleted on this phone or on a paired device stay here for %1$d days. A restored item syncs to your other devices. Photos are not kept.</string>
+    <plurals name="passkey_trash_empty_message">
+        <item quantity="one">This phone forgets %1$d deleted item. You can\'t undo this.</item>
+        <item quantity="other">This phone forgets all %1$d deleted items. You can\'t undo this.</item>
+    </plurals>
+    <!-- A kept passkey's row, parts joined with " · ": "Passkey · alice · deleted 2 days ago · 28 days left". -->
+    <string name="passkey_trash_kind">Passkey</string>
+    <string name="passkey_trash_deleted">deleted %1$s</string>
+    <string name="passkey_trash_deleted_elsewhere">deleted on another device %1$s</string>
+    <string name="passkey_trash_last_day">deleted for good tomorrow</string>
+    <plurals name="passkey_trash_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="passkey_trash_restore_label">Restore the passkey for %1$s</string>
+    <string name="passkey_trash_forget_label">Delete the passkey for %1$s for good</string>
+    <string name="passkey_trash_forget_title">Delete the passkey for %1$s for good?</string>
+    <string name="passkey_trash_forget_message">This phone forgets its copy, so you can\'t restore it. If %1$s has no other way for you to sign in as %2$s, you could lose access to that account. You can\'t undo this.</string>
+    <!-- The delete confirmation on the passkeys page. -->
+    <string name="passkey_trash_delete_message">Remove the passkey for %1$s at %2$s? It stays registered on the website, so you can restore it from Recently deleted for %3$d days. Older backups may still contain it.</string>
+    <string name="passkey_trash_deleted_notice">Passkey deleted. It\'s in Recently deleted.</string>
+    <string name="passkey_trash_restored_notice">Passkey restored</string>
+    <string name="passkey_trash_already_saved_notice">This passkey is already in your vault</string>
+    <string name="passkey_trash_different_passkey_notice">Another passkey here has the same ID, so this one can\'t be restored</string>
+</resources>

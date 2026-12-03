@@ -13,6 +13,7 @@ These are the main libraries used by Private Vault. Their code remains subject t
 | Gson | Bitwarden JSON parsing | Apache-2.0 |
 | java-otp | TOTP generation | MIT |
 | ZXing | QR decoding | Apache-2.0 |
+| zxcvbn4j (nulab, a Java port of Dropbox's zxcvbn), with its word lists | Master password strength check | MIT |
 | EMV NFC Paycard Enrollment | Contactless card reading | Apache-2.0 |
 | SLF4J | Logging facade with a no-op binding | MIT |
 | WebAuthn4J | Passkey authenticator and attestation encoding | Apache-2.0 |

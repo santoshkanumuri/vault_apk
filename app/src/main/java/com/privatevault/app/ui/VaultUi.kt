@@ -334,7 +334,8 @@ private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoic
     var password by remember { mutableStateOf("") }
     var enableNfc by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
-    val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && password == confirm
+    val strength = rememberMasterPasswordCheck(password, remember { viewModel.masterPasswordContext() })
+    val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && password == confirm && strength.acceptable
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     val description = when (firstRunChoice) {
@@ -345,10 +346,10 @@ private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoic
     }
     CenteredAuthCard(stringResource(R.string.create_your_private_vault), description, onBack = onBack) {
         val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), enableNfc); password = ""; confirm = "" } }
-        SecretField(stringResource(R.string.master_password), password, supporting = passwordStrengthHint(password)) { password = it }
+        SecretField(stringResource(R.string.master_password), password, supporting = strength.hint) { password = it }
         SecretField(stringResource(R.string.confirm_password), confirm,
             error = if (confirm.isNotEmpty() && confirm != password) "Passwords don't match." else null, onDone = create) { confirm = it }
-        Text(stringResource(R.string.use_at_least_characters_a_phrase_of_four, PasswordCrypto.MIN_PASSWORD_LENGTH.toString()), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.master_password_check_rule, PasswordCrypto.MIN_PASSWORD_LENGTH), style = MaterialTheme.typography.bodySmall)
         NfcPreference(enableNfc, viewModel.nfcSupported) { enableNfc = it }
         Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             if (checking) PasswordCheckProgress(stringResource(R.string.creating_vault))
@@ -523,6 +524,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
     BackupHealthEffects { openSettings("Backup and import") }
+    WeakMasterPasswordPrompt(viewModel) { openSettings("Security") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPick) {
         // A file chosen while the vault locked: its page continues the action (see SettingsDialog).
@@ -2807,7 +2809,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
         val mismatch = replacementConfirm.isNotEmpty() && replacement != replacementConfirm
-        val canChange = current.isNotEmpty() && replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == replacementConfirm
+        val strength = rememberMasterPasswordCheck(replacement, remember { viewModel.masterPasswordContext() })
+        val canChange = current.isNotEmpty() && replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == replacementConfirm &&
+            strength.acceptable
         val submit = {
             if (canChange) {
                 viewModel.changePassword(current.toCharArray(), replacement.toCharArray())
@@ -2820,7 +2824,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             onDismissRequest = clearPasswordFields, title = { Text(stringResource(R.string.change_master_password)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecretField(stringResource(R.string.current_password), current) { current = it }
-                SecretField(stringResource(R.string.new_password), replacement, supporting = passwordStrengthHint(replacement)) { replacement = it }
+                SecretField(stringResource(R.string.new_password), replacement, supporting = strength.hint) { replacement = it }
                 SecretField(stringResource(R.string.confirm_new_password), replacementConfirm,
                     error = if (mismatch) "Passwords don't match." else null, onDone = submit) { replacementConfirm = it }
                 StatusBanner(kind = StatusKind.WARNING,

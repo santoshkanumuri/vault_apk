@@ -846,7 +846,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (_checkingPassword.value) { password.fill('\u0000'); return@launch }
         _checkingPassword.value = true
         // Argon2id takes about a second: keep it off the main thread.
-        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.create(password) } }
+        runCatching {
+            // SEC-4: a new password must pass the strength check; Join keeps the other device's password as it is.
+            if (!keepForJoin) requireStrongMasterPassword(password)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.create(password) }
+        }
             .onSuccess {
                 open(it)
                 setNfcEnabled(enableNfc)
@@ -880,6 +884,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _requestDailyBiometric.value = _securitySettings.value.masterPasswordIntervalMs > 0
                 strengthenDriveBackupKey(password.copyOf(), it.copyOf())
                 settleMasterPassword(password.copyOf())
+                checkMasterPasswordAtUnlock(password.copyOf())
             }
             .onFailure {
                 // A newer format or a Keystore failure is not a wrong password: retrying can't help.
@@ -1141,6 +1146,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         externalFlowActive = false
         externalReturnPending = false
         clearJoinSetupPassword()
+        _weakMasterPasswordPrompt.value = false
         backgroundJob?.cancel()
         backgroundDeadline = null
         if (_status.value !is VaultStatus.Unlocked) return
@@ -1586,6 +1592,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun changePassword(current: CharArray, replacement: CharArray) = securedLaunch("Couldn't change the master password. Check your current password.") {
         try {
+            requireStrongMasterPassword(replacement)
             val db = requireNotNull(database)
             val vaultId = requireNotNull(db.dao().settings()).vaultId
             val group = passwordChangeGroup(db, vaultId)
@@ -1704,6 +1711,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         var proven: ByteArray? = null
         try {
             require(replacement.size >= com.privatevault.app.security.PasswordCrypto.MIN_PASSWORD_LENGTH)
+            requireStrongMasterPassword(replacement)
             val db = requireNotNull(database) { "Vault is locked" }
             val openKey = checkNotNull(open) { "Vault is locked" }
             check(_status.value is VaultStatus.Unlocked) { "Vault is locked" }
@@ -1761,6 +1769,77 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun forgotText(id: Int): String = getApplication<Application>().getString(id)
+
+    // Master password strength (security review SEC-4; MasterPasswordStrength.kt, MasterPasswordCheckUi.kt).
+
+    /**
+     * The user's own words for [com.privatevault.app.security.MasterPasswordStrength.check]: the Google account of
+     * Drive backups and the names and emails in Autofill details. Read from memory while unlocked; nothing is saved.
+     */
+    internal fun masterPasswordContext(): List<String> = buildList {
+        com.privatevault.app.backup.DriveBackupRunner.status.value.account.takeIf { '@' in it }?.let(::add)
+        _entries.value.asSequence().map { it.entry }.filter { it.type == EntryType.AUTOFILL }.take(10)
+            .mapNotNull { com.privatevault.app.autofill.AutofillProfile.decode(it.primaryValue) }
+            .forEach { add(it.name); add(it.email) }
+    }
+
+    /** The last word on a new master password; the screens check it first ([rememberMasterPasswordCheck]). */
+    private suspend fun requireStrongMasterPassword(password: CharArray) {
+        val context = masterPasswordContext()
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.privatevault.app.security.MasterPasswordStrength.check(java.nio.CharBuffer.wrap(password), context)
+        }
+        if (result.acceptable) return
+        val app = getApplication<Application>()
+        throw IllegalArgumentException(
+            if (result.reason == com.privatevault.app.security.MasterPasswordStrength.Reason.TOO_SHORT) {
+                app.getString(R.string.master_password_check_too_short, com.privatevault.app.security.MasterPasswordStrength.MIN_LENGTH)
+            } else {
+                app.getString(R.string.master_password_check_refused)
+            },
+        )
+    }
+
+    private val _weakMasterPasswordPrompt = MutableStateFlow(false)
+    /** True after a password unlock with a master password that doesn't pass, until the prompt closes or the vault locks. */
+    val weakMasterPasswordPrompt = _weakMasterPasswordPrompt.asStateFlow()
+    private val masterPasswordPromptShownAt = "master_password_prompt_shown_at"
+
+    /**
+     * After a password unlock: scores [password] in memory and asks once ([WeakMasterPasswordPrompt]) when it doesn't
+     * pass, on the managing device or one that isn't paired, at most every 30 days. Only the time the prompt showed is
+     * saved, never the password, its score or the result.
+     */
+    private fun checkMasterPasswordAtUnlock(password: CharArray) = viewModelScope.launch {
+        try {
+            val db = database ?: return@launch
+            val lastShown = preferences.getLong(masterPasswordPromptShownAt, 0L)
+            if (!com.privatevault.app.security.WeakMasterPasswordPromptTiming.due(lastShown, System.currentTimeMillis())) return@launch
+            if (!canSetMasterPasswordHere(db)) return@launch
+            val context = masterPasswordContext()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.security.MasterPasswordStrength.check(java.nio.CharBuffer.wrap(password), context)
+            }
+            if (!result.acceptable && database === db && _status.value is VaultStatus.Unlocked) _weakMasterPasswordPrompt.value = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* No prompt this time; the next unlock checks again. */ }
+        finally { password.fill('\u0000') }
+    }
+
+    /** This phone sets the master password: it isn't paired, or it is the managing device ([passwordChangeGroup]). */
+    private suspend fun canSetMasterPasswordHere(db: VaultDatabase): Boolean {
+        val vaultId = db.dao().settings()?.vaultId ?: return false
+        if (db.syncDao().activeMembershipCount(vaultId) <= 1) return true
+        val key = sessionKey?.copyOf() ?: return false
+        return try { masterPasswordState(db, key)?.manages == true } finally { key.fill(0) }
+    }
+
+    /** The prompt is on screen: it doesn't show again for 30 days ([com.privatevault.app.security.WeakMasterPasswordPromptTiming]). */
+    fun weakMasterPasswordPromptShown() {
+        preferences.edit().putLong(masterPasswordPromptShownAt, System.currentTimeMillis()).apply()
+    }
+
+    fun dismissWeakMasterPasswordPrompt() { _weakMasterPasswordPrompt.value = false }
 
     /**
      * The managing device's password check for [password] ([com.privatevault.app.sync.MasterPasswordRules]): a fresh

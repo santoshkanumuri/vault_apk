@@ -120,7 +120,8 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
     val option = check?.let {
         forgotPasswordOption(unlocked = true, biometricSession = it.biometricSession && strongBiometric && activity != null, role = it.role)
     }
-    val valid = replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == confirm
+    val strength = rememberMasterPasswordCheck(replacement, remember { viewModel.masterPasswordContext() })
+    val valid = replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == confirm && strength.acceptable
     val close = { if (!prompting) { replacement = ""; confirm = ""; onClose() } }
     val promptTitle = stringResource(R.string.forgot_password_prompt_title)
     val promptSubtitle = stringResource(R.string.forgot_password_prompt_subtitle)
@@ -162,7 +163,7 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
                     Text(stringResource(R.string.forgot_password_set_body))
                     if (check.role == ForgotPasswordRole.MANAGING) Text(stringResource(R.string.forgot_password_set_group))
                     SecretField(stringResource(R.string.forgot_password_new_field), replacement,
-                        supporting = passwordStrengthHint(replacement)) { replacement = it }
+                        supporting = strength.hint) { replacement = it }
                     SecretField(stringResource(R.string.forgot_password_confirm_field), confirm,
                         error = if (confirm.isNotEmpty() && confirm != replacement) stringResource(R.string.forgot_password_mismatch) else null,
                         onDone = submit) { confirm = it }

@@ -627,6 +627,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 "connecting", "transferring" -> StatusKind.PROGRESS
                 else -> StatusKind.INFO
             }, message = state.message)
+            if (state.stage == "failed" && state.hotspotHint) PairingHotspotHint()
             when (state.stage) {
                 "offering" -> {
                     Text(stringResource(R.string.t_1_scan_this_qr_on_the_new_device), style = MaterialTheme.typography.titleSmall)
@@ -734,6 +735,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // A persistent removed/left notice comes before everything else.
     membershipNotice?.let { MembershipNoticeBanner(it, onDismiss = { dismissMembershipNotice(viewModel, it, context) }) }
     MasterPasswordSwitchBanner(viewModel)
+    RestoreReconnectNotice(devices.size)
 
     // Not paired yet: pairing is the only thing to do, so it comes first.
     if (devices.isEmpty()) addDeviceCard()

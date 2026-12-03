@@ -269,6 +269,9 @@ fun PrivateVaultApp(
     var showPrivacy by remember { mutableStateOf(false) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var firstRunChoice by rememberSaveable { mutableStateOf(FirstRunChoice.NEW) }
+    // Back from the next screen returns to "My old phone is gone" when the person came from there.
+    var fromPhoneGone by rememberSaveable { mutableStateOf(false) }
+    val setupBack: () -> Unit = { if (fromPhoneGone) { firstRunChoice = FirstRunChoice.LOST_PHONE; fromPhoneGone = false } else showSetup = false }
     LaunchedEffect(notice) {
         notice?.let { shown ->
             // Errors stay until dismissed, warnings and long explanations stay longer; confirmations dismiss themselves.
@@ -295,9 +298,11 @@ fun PrivateVaultApp(
             }) {
                 when (val state = status) {
                         VaultStatus.NeedsSetup -> when {
-                            !showSetup -> WelcomeScreen({ firstRunChoice = it; showSetup = true }, { showPrivacy = true })
-                            firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel) { showSetup = false }
-                            else -> SetupScreen(viewModel, firstRunChoice) { showSetup = false }
+                            !showSetup -> WelcomeScreen({ firstRunChoice = it; fromPhoneGone = false; showSetup = true }, { showPrivacy = true })
+                            firstRunChoice == FirstRunChoice.LOST_PHONE -> PhoneGoneScreen({ firstRunChoice = it; fromPhoneGone = true },
+                                { showSetup = false })
+                            firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel, setupBack)
+                            else -> SetupScreen(viewModel, firstRunChoice, setupBack)
                         }
                         is VaultStatus.Locked -> UnlockScreen(
                             viewModel, state,
@@ -338,10 +343,11 @@ private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoic
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     val description = when (firstRunChoice) {
-        FirstRunChoice.NEW -> "Your master password cannot be recovered. To pair this empty device with an existing vault, use that vault's master password."
-        FirstRunChoice.JOIN -> "Use the same master password as your other phone or PC. Next, you'll scan a QR code on that device to copy your vault here. If the passwords differ, you can change this one on the pairing screen."
+        FirstRunChoice.NEW, FirstRunChoice.LOST_PHONE -> "Your master password cannot be recovered. To pair this empty device with an existing vault, use that vault's master password."
+        FirstRunChoice.JOIN -> "Use the same master password as your other phone or tablet. Next, you'll scan a QR code on that device to copy your vault here. If the passwords differ, you can change this one on the pairing screen."
         FirstRunChoice.RESTORE -> "Create a password for this phone. You will enter the backup's original password next."
         FirstRunChoice.BROWSER_IMPORT -> "Create your encrypted vault first. Then choose a password export from your browser or password manager."
+        FirstRunChoice.FROM_PC -> stringResource(R.string.phone_gone_setup_pc)
     }
     CenteredAuthCard(stringResource(R.string.create_your_private_vault), description, onBack = onBack) {
         val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), enableNfc); password = ""; confirm = "" } }
@@ -352,7 +358,7 @@ private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoic
         NfcPreference(enableNfc, viewModel.nfcSupported) { enableNfc = it }
         Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             if (checking) PasswordCheckProgress(stringResource(R.string.creating_vault))
-            else Text(if (firstRunChoice == FirstRunChoice.JOIN) "Create and continue" else "Create vault")
+            else Text(if (firstRunChoice == FirstRunChoice.JOIN || firstRunChoice == FirstRunChoice.FROM_PC) "Create and continue" else "Create vault")
         }
     }
 }
@@ -2225,7 +2231,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var deletePasskey by remember { mutableStateOf<com.privatevault.app.data.PasskeySummary?>(null) }
     var confirmPasswordDuplicateDelete by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<String?>(when (initialImportChoice) {
-        FirstRunChoice.JOIN -> "Android devices"
+        FirstRunChoice.JOIN, FirstRunChoice.FROM_PC -> "Android devices"
         FirstRunChoice.RESTORE, FirstRunChoice.BROWSER_IMPORT -> "Backup and import"
         else -> initialPage
     }) }
@@ -2436,6 +2442,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
             if (page == "Recently deleted") RecentlyDeletedPage(viewModel)
             if (page == "Sign-ins") SignInMethodsPage(viewModel)
+            if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
                 joiningExisting = initialImportChoice == FirstRunChoice.JOIN)
             if (page == "Help") HelpPage { destination ->

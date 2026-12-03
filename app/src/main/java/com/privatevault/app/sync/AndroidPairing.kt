@@ -25,8 +25,9 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 
+/** [hotspotHint]: a failure where the devices likely couldn't reach each other, so a phone's hotspot may help (SYNC-6a). */
 data class PairingUiState(val stage: String = "idle", val invitation: String = "",
-    val confirmation: String = "", val message: String = "")
+    val confirmation: String = "", val message: String = "", val hotspotHint: Boolean = false)
 
 internal data class PairingInvitation(val address: String, val port: Int, val session: String,
     val vault: String, val code: String) {
@@ -201,7 +202,8 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                         (failure is ConnectException || failure is PairingConnectTimeout ||
                             failure is java.net.NoRouteToHostException))
                         "Windows did not answer. Keep its QR open and allow Nuvori through the PC's firewall on this local network."
-                    else pairingFailure(failure, mutableState.value.stage))
+                    else pairingFailure(failure, mutableState.value.stage),
+                    hotspotHint = PairingHotspotRules.suggest(failure, mutableState.value.stage))
             }
             finally { listener?.close(); listener = null; key.fill(0); password.fill('\u0000') }
         }
@@ -281,7 +283,8 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { mutableState.value = if (committedJoin)
                 PairingUiState("paired", message = "Vault received. The other phone may still be waiting for confirmation.")
-                else PairingUiState("failed", message = pairingFailure(failure, mutableState.value.stage)) }
+                else PairingUiState("failed", message = pairingFailure(failure, mutableState.value.stage),
+                    hotspotHint = PairingHotspotRules.suggest(failure, mutableState.value.stage)) }
             finally { connection = null; key.fill(0); password.fill('\u0000') }
         }
     }

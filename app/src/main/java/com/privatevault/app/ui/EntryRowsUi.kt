@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,6 +129,12 @@ internal fun PasskeyMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
 }
 
 /**
+ * Ids of the logins that earn "Most used" ([com.privatevault.app.security.mostUsedLogins]). The Passwords list provides
+ * them and [EntryListRow] shows the [MostUsedBadge] on those rows; other lists show none.
+ */
+internal val LocalMostUsedLogins = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
  * The standard item row: avatar, title with favorite star, one-line subtitle and a chevron, drawn as one
  * segment of a grouped 12dp card. Never shows secrets.
  */
@@ -149,8 +156,9 @@ internal fun EntryListRow(
     val scheme = MaterialTheme.colorScheme
     val container = if (selected) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
     val passkey = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalPasskeyLogins.current
+    val mostUsed = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalMostUsedLogins.current
     val description = (contentDescription ?: "Open ${item.entry.type.legacyLabel()}: ${item.entry.title}") +
-        if (passkey) ". Passkey saved" else ""
+        (if (mostUsed) ". Most used" else "") + if (passkey) ". Passkey saved" else ""
     Row(
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
@@ -171,6 +179,8 @@ internal fun EntryListRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (item.entry.favorite) FavoriteMark()
                 if (passkey) PasskeyMark()
+                // The row's description already says "Most used", so the badge stays decorative.
+                if (mostUsed) MostUsedBadge()
             }
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

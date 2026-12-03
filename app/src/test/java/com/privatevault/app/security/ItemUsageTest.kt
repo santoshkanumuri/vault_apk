@@ -73,12 +73,25 @@ class ItemUsageTest {
             login("Gmail", "https://mail.google.com"), login("Google work", "accounts.google.com"),
             login("Bank", "https://bank.example"), login("Bank old", "https://bank.example/login"),
             login("Router"), login("router"), login("Solo", "https://solo.example"),
+            VaultEntry(id = "Code", type = EntryType.AUTHENTICATOR, title = "Code"),
         )
-        val uses = usage("Google work" to 4, "Gmail" to 2, "Bank old" to 2, "Router" to 2, "Solo" to 9)
-        // Google: one site for both subdomains. Bank: the only used one wins. Router: grouped by name. Solo: alone.
-        assertEquals(setOf("Google work", "Bank old", "Router"), mostUsedPerSite(entries, uses))
+        val uses = usage("Google work" to 4, "Gmail" to 3, "Bank old" to 3, "Router" to 3, "router" to 3, "Solo" to 9, "Code" to 9)
+        // Google: one site for both subdomains, the leader wins. Bank: the only used one wins. Router: grouped by name,
+        // and a tie has no winner. Solo: alone for its site, and still earns it. A code is never a login.
+        assertEquals(setOf("Google work", "Bank old", "Solo"), mostUsedLogins(entries, uses))
         assertEquals("google.com", loginSiteKey(entries[1]))
         assertEquals(loginSiteKey(entries[4]), loginSiteKey(entries[5]))
+    }
+
+    @Test fun aLoginUsedFourTimesEarnsTheBadgeEvenAloneButTwoUsesOrOldUsesDoNot() {
+        val entries = listOf(login("Mail", "https://mail.example"), login("Shop", "https://shop.example"), login("Old", "https://old.example"))
+        // Four keyboard fills over the last two weeks, two of the shop, four of the old site three months ago.
+        var uses = emptyMap<String, ItemUse>()
+        listOf(14, 9, 3, 0).forEach { daysAgo -> uses = ItemUsage.record(uses, "Mail", start - daysAgo * day) }
+        repeat(2) { uses = ItemUsage.record(uses, "Shop", start) }
+        repeat(4) { uses = ItemUsage.record(uses, "Old", start - 90 * day) }
+        assertEquals(setOf("Mail"), mostUsedLogins(entries, UsageSnapshot(uses, start)))
+        assertEquals(emptySet<String>(), mostUsedLogins(entries, UsageSnapshot.EMPTY))
     }
 
     @Test fun suggestionsPutFavoritesFirstThenTheMostUsed() {

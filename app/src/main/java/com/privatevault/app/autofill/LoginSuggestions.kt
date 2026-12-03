@@ -17,11 +17,13 @@ import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.security.UsageSnapshot
 import com.privatevault.app.security.authorizedPasswordSuggestions
 import com.privatevault.app.security.loginSuggestionLabel
+import com.privatevault.app.security.mostUsedLogins
 
 /**
  * [passkeyLogins]: ids of the logins with a passkey for the same account ("passkey_mark"). Their chip and row say so.
- * [usage]: logins this device fills most come first, and the top one of several ends in a small orange flame
- * (`ic_most_used`) in place of the words "Most used", which took half the chip. Its description still says "Most used".
+ * [usage]: logins this device fills most come first, and a login that earns "Most used" ([mostUsedLogins], chosen from
+ * every saved login, so a login alone for its site can earn it) ends in a small orange flame (`ic_most_used`) in place
+ * of the words "Most used", which took half the chip. Its description still says "Most used".
  */
 @Suppress("DEPRECATION")
 internal fun passwordSuggestions(context: Context, request: LoginFillRequest, entries: List<VaultEntry>,
@@ -51,10 +53,10 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
                 .setTitle(title).setSubtitle(subtitle)
                 .setStartIcon(android.graphics.drawable.Icon.createWithResource(context, R.mipmap.ic_launcher))
                 .setContentDescription(description)
-            // One end icon fits: the passkey mark wins, because it offers another way to sign in. The most used login
-            // also comes first in the strip.
-            if (passkey) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_passkey))
-            else if (mostUsed) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_most_used))
+            // One end icon fits: the flame wins and the subtitle says "Passkey" instead (see the caller), so neither
+            // mark hides the other. The most used login also comes first in the strip.
+            if (mostUsed) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_most_used))
+            else if (passkey) builder.setEndIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_passkey))
             val content: androidx.autofill.inline.UiVersions.Content = builder.build()
             InlinePresentation(content.slice, spec, false)
         }.getOrNull()
@@ -62,15 +64,18 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
     val response = FillResponse.Builder()
     // A sign-in reminder (the provider's mark with a sign-in badge and the account, SignInReminders) takes one place after the logins.
     val visible = matches.take((slots - 1 - (if (reminder != null) 1 else 0)).coerceAtLeast(0))
-    val mostUsedId = usage.mostUsed(visible.map { it.id })
+    // Chosen from every saved login, as on the Passwords page, not only from this strip.
+    val mostUsedIds = mostUsedLogins(entries, usage)
     visible.forEachIndexed { index, entry ->
         val label = loginSuggestionLabel(entry)
         val passkey = entry.id in passkeyLogins
-        val mostUsed = entry.id == mostUsedId
+        val mostUsed = entry.id in mostUsedIds
         val description = label.contentDescription + (if (mostUsed) ". Most used" else "") + (if (passkey) ". Passkey saved" else "")
         val menu = menu(label.title, listOfNotNull(label.subtitle, "Passkey".takeIf { passkey }).joinToString(" · "),
             description, mostUsed)
-        val inline = inline(index, label.title, entry.title, description, passkey, mostUsed)
+        // The chip's end icon is the flame then, so its subtitle names the passkey.
+        val inlineSubtitle = if (passkey && mostUsed) "${entry.title} · Passkey" else entry.title
+        val inline = inline(index, label.title, inlineSubtitle, description, passkey, mostUsed)
         val dataset = Dataset.Builder(menu).setId(entry.id)
         request.username?.let { dataset.presentField(it, AutofillValue.forText(entry.primaryValue), menu, inline) }
         request.password?.let { dataset.presentField(it, AutofillValue.forText(entry.secondaryValue), menu, inline) }

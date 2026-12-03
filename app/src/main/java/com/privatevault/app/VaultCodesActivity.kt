@@ -321,10 +321,10 @@ class VaultCodesActivity : FragmentActivity() {
                 var loadedIcons = emptyList<com.privatevault.app.data.SyncedSiteIcon>()
                 var loadedReminder: com.privatevault.app.data.SignInMethod? = null
                 var masterInterval = 86_400_000L
-                val website = loginFill?.origin
                 val loaded = withContext(Dispatchers.IO) {
-                    // Read the bundled Public Suffix List off the main thread before the picker groups same-site logins.
-                    website?.let(::registrableDomain)
+                    // Read the bundled Public Suffix List off the main thread before the picker groups same-site logins
+                    // and picks the "Most used" logins (one per site), also where the request names no website.
+                    runCatching { com.privatevault.app.security.PublicSuffixList.bundled }
                     loadedUsage = com.privatevault.app.security.ItemUsageStore.snapshot(applicationContext)
                     val database = VaultDatabase.open(applicationContext, requireNotNull(key))
                     try {
@@ -1349,8 +1349,9 @@ class VaultCodesActivity : FragmentActivity() {
             else -> LoginMatchTier.OTHER
         }
         val sameSiteLogins = remember(entries, usage) { rankLoginSearch(eligible.filter { it.id in sameSite }, "", usage) { LoginMatchTier.SAME_SITE } }
-        // One "Most used" badge for this app or site: among its linked logins, or else its same-site ones.
-        val mostUsedId = usage.mostUsed(suggested.map { it.id }) ?: usage.mostUsed(sameSiteLogins.map { it.id })
+        // "Most used" (MostUsedRule): chosen from every saved login, as on the Passwords page, so a login alone for its
+        // site earns it too.
+        val mostUsedIds = remember(entries, usage) { com.privatevault.app.security.mostUsedLogins(entries, usage) }
         val browsing = pickerBrowsing(request.unverified, request.embeddedWebView)
         // Heuristic hints only: every one still goes through the confirmation dialog.
         val possible = remember(entries, noMatches, usage) {
@@ -1376,9 +1377,9 @@ class VaultCodesActivity : FragmentActivity() {
         }
         @Composable
         fun LoginRow(entry: VaultEntry, matched: LoginMatchTier, action: String = "Fill") = when (matched) {
-            LoginMatchTier.EXACT -> AutofillAccountRow(entry, action, codeLinked(entry), mostUsed = entry.id == mostUsedId) { fillLogin(entry) }
+            LoginMatchTier.EXACT -> AutofillAccountRow(entry, action, codeLinked(entry), mostUsed = entry.id in mostUsedIds) { fillLogin(entry) }
             LoginMatchTier.SAME_SITE -> AutofillAccountRow(entry, stringResource(R.string.fill), codeLinked(entry), moreAction = stringResource(R.string.fill_and_link_2),
-                onMore = { pendingLoginLink = entry }, mostUsed = entry.id == mostUsedId) { fillLogin(entry, grant = PickerFillGrant.SAME_SITE_ONCE) }
+                onMore = { pendingLoginLink = entry }, mostUsed = entry.id in mostUsedIds) { fillLogin(entry, grant = PickerFillGrant.SAME_SITE_ONCE) }
             LoginMatchTier.OTHER -> AutofillAccountRow(entry, if (request.unverified) "Fill…" else "Fill and link", codeLinked(entry)) { pendingLoginLink = entry }
         }
         if (searchable) OutlinedTextField(

@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
@@ -62,6 +63,7 @@ import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.search.ListSort
 import com.privatevault.app.security.ItemUsageStore
 import com.privatevault.app.security.UsageSnapshot
+import com.privatevault.app.security.mostUsedLogins
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -133,6 +135,13 @@ internal fun TypeCollection(
         }
     }
     val ofType = remember(all, type) { all.filter { it.entry.type == type } }
+    // "Most used" on the Passwords list (MostUsedRule): this phone's uses, read when the list opens or its logins change.
+    var mostUsed by remember(type) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(type, ofType) {
+        if (type == EntryType.PASSWORD) mostUsed = withContext(Dispatchers.IO) {
+            runCatching { mostUsedLogins(ofType.map { it.entry }, ItemUsageStore.snapshot(context)) }.getOrDefault(emptySet())
+        }
+    }
     val index = remember(ofType) { VaultSearchIndex(ofType) }
     val counts = remember(ofType) { folderCounts(ofType) }
     val loadedUsage = usage
@@ -170,7 +179,8 @@ internal fun TypeCollection(
                 actionLabel = if (onAdd != null && !searching && selectedFolder == null)
                     stringResource(R.string.lists_add_item, type.itemLabel.lowercase(Locale.ROOT)) else null,
                 onAction = onAdd, tintIndex = type.tintIndex)
-            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
+            // EntryListRow shows the "Most used" badge on the logins in LocalMostUsedLogins.
+            else -> CompositionLocalProvider(LocalMostUsedLogins provides mostUsed) { LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = if (codes) Arrangement.spacedBy(10.dp) else Arrangement.Top) {
                 item(key = "count") {
@@ -184,7 +194,7 @@ internal fun TypeCollection(
                     EntryRowWithActions(item, position, visible.size, item.entry.id == selectedId, false, copy, authenticate,
                         Modifier.animateItemPlacement()) { select(item.entry.id) }
                 }
-            }
+            } }
         }
     }
 }

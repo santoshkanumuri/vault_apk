@@ -26,7 +26,7 @@ import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.security.UsageSnapshot
 import com.privatevault.app.security.matchingCodeEntries
-import com.privatevault.app.security.mostUsedPerSite
+import com.privatevault.app.security.mostUsedLogins
 import com.privatevault.app.security.sortedByUse
 
 /**
@@ -84,8 +84,8 @@ internal fun ColumnScope.VaultQuickAccessContent(
     val suggested = if (category == QuickCategory.CODES) matchingCodeEntries(accounts, suggestedApp) else emptyList()
     val pool = if (search.isBlank() && !showAll && suggested.isNotEmpty()) suggested else entries
     val matches = quickCopyMatches(pool, category, search, usage)
-    // One badge per site, chosen from every saved password so a search never moves it.
-    val mostUsed = remember(entries, usage) { mostUsedPerSite(entries.filter { it.type == EntryType.PASSWORD }, usage) }
+    // Chosen from every saved password so a search never moves it (MostUsedRule: at most one per site).
+    val mostUsed = remember(entries, usage) { mostUsedLogins(entries, usage) }
     CategoryButtons(category, entries) { selected ->
         category = selected; search = ""
         tabStore?.save?.invoke(selected.ordinal)

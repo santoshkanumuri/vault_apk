@@ -103,9 +103,16 @@ internal class EditorDraftData(
             return try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) }
         }
 
-        fun of(entryId: String?, type: String, fields: List<DraftField>, photos: Int = 0): EditorDraftData =
-            EditorDraftData(entryId, type, fields.associate { it.key to it.current },
-                fields.filter { it.changed }.map { it.key }.toSet(), photos)
+        /**
+         * [together] lists fields that only make sense as a set (a login's linked apps and their signing
+         * certificates): when one of them changed, all of them count as changed, so they come back together.
+         */
+        fun of(entryId: String?, type: String, fields: List<DraftField>, photos: Int = 0,
+               together: List<Set<String>> = emptyList()): EditorDraftData {
+            val changed = fields.filter { it.changed }.mapTo(LinkedHashSet()) { it.key }
+            together.filter { set -> set.any { it in changed } }.forEach { set -> changed += set.filter { key -> fields.any { it.key == key } } }
+            return EditorDraftData(entryId, type, fields.associate { it.key to it.current }, changed, photos)
+        }
     }
 }
 

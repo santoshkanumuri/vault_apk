@@ -74,6 +74,27 @@ class EditorDraftDataTest {
         assertTrue(text.contains("PASSWORD"))
     }
 
+    @Test fun linkedAppsAndTheirSignaturesComeBackTogether() {
+        val fields = listOf(
+            DraftField("title", "Bank", "Bank"),
+            DraftField("linkedApps", "com.bank.app", ""),
+            DraftField("autofillSignatures", "", ""),
+            DraftField("autofillOrigins", "https://bank.example", "https://bank.example"),
+        )
+        val pair = listOf(setOf("linkedApps", "autofillSignatures"))
+        val draft = EditorDraftData.of("entry-1", "PASSWORD", fields, together = pair)
+        assertEquals(setOf("linkedApps", "autofillSignatures"), draft.changed)
+        assertEquals(mapOf("linkedApps" to "com.bank.app", "autofillSignatures" to ""),
+            draft.fieldsToRestore(itemStillExists = true))
+        // Nothing in the pair changed: neither comes back.
+        val untouched = EditorDraftData.of("entry-1", "PASSWORD", listOf(fields[0], DraftField("linkedApps", "a", "a"),
+            DraftField("autofillSignatures", "s", "s")), together = pair)
+        assertTrue(untouched.changed.isEmpty())
+        // A key of the pair the editor doesn't have isn't invented.
+        val one = EditorDraftData.of(null, "PASSWORD", listOf(DraftField("linkedApps", "a", "")), together = pair)
+        assertEquals(setOf("linkedApps"), one.changed)
+    }
+
     @Test fun aFieldIsChangedWhenItDiffersFromWhatTheEditorFirstShowed() {
         assertFalse(DraftField("title", "Bank", "Bank").changed)
         assertTrue(DraftField("title", "Bank ", "Bank").changed)

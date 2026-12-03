@@ -1728,6 +1728,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             // password writes it.
             if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.adoptPassword(key, replacement) }
+            editorDrafts.forgetSaved()
             // Wrong tries with the old password no longer count: the new one works at once, as after an unlock.
             preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).commit()
             val checkSaved = group == null || runCatching {

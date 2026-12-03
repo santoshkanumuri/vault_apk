@@ -1839,10 +1839,14 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     var fourth by draft.text("fourth") { existing?.fourthValue.orEmpty() }
     var cardKind by draft.cardKind { existing?.cardKind ?: CardKind.CREDIT }
     var network by draft.text("network") { existing?.network.orEmpty() }
-    var loginApps by remember { mutableStateOf(existing?.linkedApps.orEmpty()) }
-    var loginSignatures by remember { mutableStateOf(existing?.autofillSignatures.orEmpty()) }
-    var loginOrigins by remember { mutableStateOf(existing?.autofillOrigins.orEmpty()) }
-    var linkedCode by remember { mutableStateOf(existing?.linkedAuthenticatorId.orEmpty()) }
+    // Linked apps and their signing certificates are kept and restored as a pair.
+    draft.together("linkedApps", "autofillSignatures")
+    var loginApps by draft.text("linkedApps") { existing?.linkedApps.orEmpty() }
+    var loginSignatures by draft.text("autofillSignatures") { existing?.autofillSignatures.orEmpty() }
+    var loginOrigins by draft.text("autofillOrigins") { existing?.autofillOrigins.orEmpty() }
+    // A restored link to an authenticator deleted meanwhile is dropped, so the login still saves.
+    var linkedCode by draft.text("linkedCode", accept = { id -> id.isBlank() ||
+        vaultEntries.any { it.entry.id == id && it.entry.type == EntryType.AUTHENTICATOR } }) { existing?.linkedAuthenticatorId.orEmpty() }
     val nfcEnabled by viewModel.nfcEnabled.collectAsStateWithLifecycle()
     val scanning by viewModel.nfcScanning.collectAsStateWithLifecycle()
     val scanned by viewModel.nfcResult.collectAsStateWithLifecycle()

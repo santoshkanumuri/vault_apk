@@ -203,6 +203,8 @@ internal class EditorDraft(
     }
 
     private val fields = LinkedHashMap<String, Field<*>>()
+    /** Keys restored only together ([together]). */
+    private val sets = mutableListOf<Set<String>>()
     /** The rich note being edited, if this is a note. */
     var noteState: RichNoteEditorState? = null
         private set
@@ -219,7 +221,15 @@ internal class EditorDraft(
         return state
     }
 
-    fun text(key: String, initial: () -> String): MutableState<String> = keep(key, { it }, { it }, initial)
+    /** A text field. A restored value that [accept] refuses (it points at something deleted meanwhile) isn't used. */
+    fun text(key: String, accept: (String) -> Boolean = { true }, initial: () -> String): MutableState<String> =
+        keep(key, { it }, { it.takeIf(accept) }, initial)
+
+    /** Fields restored only as a set: see [EditorDraftData.of]. */
+    fun together(vararg keys: String) {
+        val set = keys.toSet()
+        if (set !in sets) sets += set
+    }
     /** Ids of groups and folders, compared in sorted order. Restored ids not in [known] (deleted meanwhile) are left out, so the item still saves. */
     fun ids(key: String, known: Set<String>, initial: () -> Set<String>): MutableState<Set<String>> =
         keep(key, { DraftText.joinIds(it.sorted()) }, { text -> DraftText.splitIds(text)?.filterTo(LinkedHashSet()) { it in known } }, initial)
@@ -263,7 +273,7 @@ internal class EditorDraft(
             list += DraftField(NOTE_PLAIN, plain, changed)
             list += DraftField(NOTE_JSON, json, changed)
         }
-        return EditorDraftData.of(entryId, type.name, list, photos?.size ?: 0)
+        return EditorDraftData.of(entryId, type.name, list, photos?.size ?: 0, sets)
     }
 
     private companion object {

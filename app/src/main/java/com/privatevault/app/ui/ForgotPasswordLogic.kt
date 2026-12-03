@@ -48,6 +48,14 @@ internal fun forgotPasswordOption(unlocked: Boolean, biometricSession: Boolean, 
     else -> ForgotPasswordOption.WAIT
 }
 
+/**
+ * Whether Settings > Security offers Change master password ([VaultViewModel.changePassword] applies the same rules).
+ * Unpaired, always. Paired, only the managing device changes the group's shared password, and the other devices
+ * switch to it; [role] is null while the check runs, and nothing is offered until it answers.
+ */
+internal fun canChangeMasterPassword(paired: Boolean, role: ForgotPasswordRole?): Boolean =
+    !paired || role == ForgotPasswordRole.MANAGING || role == ForgotPasswordRole.ALONE
+
 /** How long the lock screen's Forgot it? waits for the fingerprint or face unlock it asked for. */
 internal const val FORGOT_PASSWORD_REQUEST_MS = 120_000L
 

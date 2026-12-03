@@ -1371,11 +1371,15 @@ internal fun CategoryCollection(
     cardScroll: androidx.compose.foundation.ScrollState? = null,
     onAdd: (() -> Unit)? = null,
 ) {
+    // Passwords: logins saved for websites, for Android apps ("android://…"), or both. Shown only when there are app logins.
+    val hasAppLogins = tab.type == EntryType.PASSWORD && entries.any { com.privatevault.app.security.isAndroidAppLogin(it.entry) }
+    var source by rememberSaveable(tab) { mutableStateOf(com.privatevault.app.security.LoginSource.ALL) }
+    val bySource = if (hasAppLogins) entries.filter { com.privatevault.app.security.matchesLoginSource(it.entry, source) } else entries
     val visible = when {
         tab == VaultTab.CARDS -> entries
-        selectedFolder != null -> entries.filter { item -> item.groups.any { it.id == selectedFolder.id } }
-        search.isNotBlank() -> entries
-        else -> entries.filter { item -> item.groups.none { it.folderType != null } }
+        selectedFolder != null -> bySource.filter { item -> item.groups.any { it.id == selectedFolder.id } }
+        search.isNotBlank() -> bySource
+        else -> bySource.filter { item -> item.groups.none { it.folderType != null } }
     }
     val matchingFolders = if (search.isBlank()) folders else folders.filter { it.name.contains(search, true) || it.notes.contains(search, true) }
     var folderMenuExpanded by remember(selectedFolder?.id) { mutableStateOf(false) }
@@ -1413,6 +1417,16 @@ internal fun CategoryCollection(
             listOf("Default" to "Recent first", "Name" to "Name", "Oldest" to "Oldest").forEach { (option, label) ->
                 FilterChip(sortBy == option, { onSort(option) }, { Text(label) }, shape = NuvoriShapes.Chip,
                     leadingIcon = if (sortBy == option) {{ Icon(NuvoriIcons.Check, null, Modifier.size(16.dp)) }} else null)
+            }
+            if (hasAppLogins) {
+                Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 32.dp).background(MaterialTheme.colorScheme.outlineVariant)
+                    .align(Alignment.CenterVertically))
+                listOf(com.privatevault.app.security.LoginSource.ALL to R.string.app_logins_all,
+                    com.privatevault.app.security.LoginSource.WEBSITES to R.string.app_logins_websites,
+                    com.privatevault.app.security.LoginSource.APPS to R.string.app_logins_apps).forEach { (option, label) ->
+                    FilterChip(source == option, { source = option }, { Text(stringResource(label)) }, shape = NuvoriShapes.Chip,
+                        leadingIcon = if (source == option) {{ Icon(NuvoriIcons.Check, null, Modifier.size(16.dp)) }} else null)
+                }
             }
         }
         val type = tab.type
@@ -2657,12 +2671,26 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     else viewModel.setMasterPasswordInterval(value)
                 }
                 val hasPairedDevices = pairedDevices.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name }
+                // While paired, Change master password follows the group's rules (VaultViewModel.changePassword): the
+                // managing phone changes the shared password and the other devices switch to it; any other device is
+                // told which device can. The same check decides what Forgot it? offers.
+                var group by remember(hasPairedDevices) { mutableStateOf<ForgotPasswordCheck?>(null) }
+                LaunchedEffect(hasPairedDevices) { if (hasPairedDevices) group = viewModel.forgotPasswordCheck() }
+                val canChange = canChangeMasterPassword(hasPairedDevices, group?.role)
                 SettingsSection(stringResource(R.string.master_password), description = stringResource(R.string.existing_backup_files_keep_their_origina)) {
-                    if (hasPairedDevices) StatusBanner(kind = StatusKind.WARNING,
-                        message = stringResource(R.string.paired_devices_must_keep_the_same_master))
-                    SettingsSecondaryButton(stringResource(R.string.change_master_password), icon = NuvoriIcons.Password, enabled = !hasPairedDevices,
+                    if (hasPairedDevices) when (group?.role) {
+                        null -> Text(stringResource(R.string.forgot_password_checking), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
+                            message = stringResource(R.string.change_password_managing))
+                        ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
+                            message = group?.detail?.let { stringResource(R.string.change_password_other_device, it) }
+                                ?: stringResource(R.string.change_password_other_device_unnamed))
+                        ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
+                            message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
+                    }
+                    SettingsSecondaryButton(stringResource(R.string.change_master_password), icon = NuvoriIcons.Password, enabled = canChange,
                         onClick = { action = "password" })
-                    // Change stays off while paired; Forgot it? follows the group's rules (only the managing device sets one).
                     if (hasPairedDevices) {
                         TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.forgot_password_title))

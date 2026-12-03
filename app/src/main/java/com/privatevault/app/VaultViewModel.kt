@@ -1455,6 +1455,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * "Also use on": links [origin], the website that lists this login's Android app as its own
+     * ([com.privatevault.app.security.AppWebsiteCheck]), so the login fills there too. Only this login changes, as
+     * Add a website in the editor would change it.
+     */
+    fun linkAppWebsite(entry: VaultEntry, origin: String): Job = securedLaunch(getApplication<Application>().getString(R.string.app_logins_link_failed)) {
+        require(com.privatevault.app.security.httpsOrigin(origin) == origin) { "Not a website" }
+        val current = requireNotNull(dao().entry(entry.id)) { "Entry is missing" }
+        val linked = com.privatevault.app.security.withLinkedWebsite(current.entry.autofillOrigins, origin)
+        saveLocalEntry(current.entry.copy(autofillOrigins = linked), current.groups.map { it.id }.toSet())
+        refresh()
+        notify(getApplication<Application>().getString(R.string.app_logins_linked, com.privatevault.app.security.websiteLabel(origin)), StatusKind.SUCCESS)
+    }
+
     fun duplicateEntry(item: EntryWithDetails) = securedLaunch("Couldn't create a copy.") {
         val source = item.entry
         require(source.type != com.privatevault.app.data.EntryType.AUTHENTICATOR) { "Add each authenticator using its own setup key." }

@@ -143,7 +143,7 @@ internal object PasskeyCallerCheck {
     internal fun clear() = grants.clear()
 
     /** A small JSON file over https, without following redirects; null on any failure. */
-    private fun fetchSmall(url: URL): String? = runCatching {
+    internal fun fetchSmall(url: URL): String? = runCatching {
         require(url.protocol == "https")
         val connection = url.openConnection() as HttpURLConnection
         try {

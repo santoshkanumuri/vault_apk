@@ -24,12 +24,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -37,7 +40,9 @@ import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.security.AppWebsiteCheck
 import com.privatevault.app.security.NewLinkedWebsite
+import com.privatevault.app.security.androidPackage
 import com.privatevault.app.security.linkedWebsites
 import com.privatevault.app.security.newLinkedWebsite
 import com.privatevault.app.security.websiteLabel
@@ -82,8 +87,13 @@ internal fun OpenWebsiteMenuItem(entry: VaultEntry, viewModel: VaultViewModel, o
  * [sectionTitle] draws the detail page's own section heading.
  */
 internal fun LazyListScope.linkedWebsiteItems(entry: VaultEntry, viewModel: VaultViewModel, sectionTitle: @Composable (String) -> Unit) {
+    if (entry.type != EntryType.PASSWORD) return
+    // A login saved for an Android app: offer the app's own website ([AppWebsiteSuggestion]).
+    androidPackage(entry.tertiaryValue)?.let { packageName ->
+        item(key = "app-website-suggestion") { AppWebsiteSuggestion(entry, packageName, viewModel, sectionTitle) }
+    }
     val websites = linkedWebsites(entry.autofillOrigins)
-    if (entry.type != EntryType.PASSWORD || websites.isEmpty()) return
+    if (websites.isEmpty()) return
     item(key = "linked-websites-title") { sectionTitle(stringResource(R.string.linked_websites_also_fills_on)) }
     item(key = "linked-websites") {
         val context = LocalContext.current
@@ -128,6 +138,37 @@ internal fun LinkedWebsitesEditor(website: String, autofillOrigins: String, onCh
     if (adding) AddLinkedWebsiteDialog(website, autofillOrigins, onDismiss = { adding = false }) { origin ->
         onChange(withLinkedWebsite(autofillOrigins, origin))
         adding = false
+    }
+}
+
+/**
+ * "Also use on" for a login saved for an Android app ("android://…@com.hulu.plus/"): when the app's website lists the
+ * app as its own ([AppWebsiteCheck], one request when the page opens), Link adds that website so the login fills
+ * there too. Nothing changes until Link. A website already linked, or its "www." twin, offers nothing.
+ */
+@Composable
+private fun AppWebsiteSuggestion(entry: VaultEntry, packageName: String, viewModel: VaultViewModel,
+    sectionTitle: @Composable (String) -> Unit) {
+    val origin by produceState<String?>(null, packageName) { value = AppWebsiteCheck.confirmedWebsite(packageName) }
+    val found = origin ?: return
+    val host = websiteLabel(found)
+    val twin = if (host.startsWith("www.")) host.removePrefix("www.") else "www.$host"
+    if (linkedWebsites(entry.autofillOrigins).any { websiteLabel(it) == host || websiteLabel(it) == twin }) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sectionTitle(stringResource(R.string.app_logins_also_use_on))
+        HairlineCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(host, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.app_logins_suggest_note, host), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val linkLabel = stringResource(R.string.app_logins_link_named, host)
+                OutlinedButton(onClick = { viewModel.linkAppWebsite(entry, found) },
+                    modifier = Modifier.semantics { contentDescription = linkLabel }) { Text(stringResource(R.string.app_logins_link)) }
+            }
+        }
     }
 }
 

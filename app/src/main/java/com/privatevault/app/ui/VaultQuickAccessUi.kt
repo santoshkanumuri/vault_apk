@@ -193,7 +193,7 @@ private fun PasswordCopyCard(entry: VaultEntry, all: List<VaultEntry>, mostUsed:
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AccountLetterAvatar(entry.title, site = entry.tertiaryValue)
+                AccountLetterAvatar(entry.title, site = com.privatevault.app.security.loginIconSite(entry))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (mostUsed) MostUsedBadge(decorative = false)

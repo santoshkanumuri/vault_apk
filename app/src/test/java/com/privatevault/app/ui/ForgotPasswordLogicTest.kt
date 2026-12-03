@@ -1,6 +1,7 @@
 package com.privatevault.app.ui
 
 import com.privatevault.app.FORGOT_PASSWORD_REQUEST_MS
+import com.privatevault.app.canChangeMasterPassword
 import com.privatevault.app.ForgotPasswordOption
 import com.privatevault.app.ForgotPasswordRole
 import com.privatevault.app.NotManagingDeviceException
@@ -83,5 +84,17 @@ class ForgotPasswordLogicTest {
         // Change master password shows its own message for IllegalArgumentException (VaultViewModel.userMessage).
         val thrown: Throwable = NotManagingDeviceException(null)
         assertTrue(thrown is IllegalArgumentException)
+    }
+
+    @Test
+    fun changeMasterPasswordIsOfferedOnTheManagingPhoneAndWhenUnpaired() {
+        // Unpaired: always, whatever the check says.
+        for (role in listOf(null) + ForgotPasswordRole.entries) assertTrue(canChangeMasterPassword(false, role))
+        // Paired: the managing phone changes the shared password; the others switch to it.
+        assertTrue(canChangeMasterPassword(true, ForgotPasswordRole.MANAGING))
+        assertTrue("the group check found no other device", canChangeMasterPassword(true, ForgotPasswordRole.ALONE))
+        assertFalse(canChangeMasterPassword(true, ForgotPasswordRole.NOT_MANAGING))
+        assertFalse(canChangeMasterPassword(true, ForgotPasswordRole.WAITING))
+        assertFalse("nothing is offered until the check answers", canChangeMasterPassword(true, null))
     }
 }

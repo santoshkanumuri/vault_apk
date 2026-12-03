@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logins saved for an Android app (security/AppLogins.kt): the website the app's own site confirms, and the
+     Passwords list filter. -->
+<resources>
+    <string name="app_logins_also_use_on">Also use on</string>
+    <string name="app_logins_suggest_note">%1$s lists this Android app as its own. Link it to fill this login there too.</string>
+    <string name="app_logins_link">Link</string>
+    <string name="app_logins_link_named">Link %1$s</string>
+    <string name="app_logins_linked">This login now fills on %1$s.</string>
+    <string name="app_logins_link_failed">Couldn\'t link the website.</string>
+    <string name="app_logins_all">All</string>
+    <string name="app_logins_websites">Websites</string>
+    <string name="app_logins_apps">Android apps</string>
+</resources>

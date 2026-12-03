@@ -16,9 +16,9 @@ import javax.crypto.spec.SecretKeySpec
  * `recovery-kit/recovery-kit-v1.json` (the same file as Nuvori for Windows' `recovery_kit.rs` tests;
  * change them in both repositories together).
  *
- * This release only reads: the text form and its checks (SPEC 1), the kit keys and the seal (SPEC 2),
- * and the local record (SPEC 3). Nothing here is called by the app yet except the backup reader
- * ([com.privatevault.app.backup.BackupHeader]); building a record is used by tests only.
+ * The text form and its checks (SPEC 1), the kit keys and the seal (SPEC 2), and the local record
+ * (SPEC 3). The decisions built on them are in [RecoveryKitRules]; the record is kept by
+ * `RecoveryKitStore` and the backup slots by [com.privatevault.app.backup.BackupHeader].
  *
  * Nothing here logs, and no exception message holds the typed text, a key or a character of it. Every
  * key, shared secret and key copy made here is filled with zero after use; the caller wipes what it
@@ -30,7 +30,7 @@ internal object RecoveryKit {
     const val KIT_ID_BYTES = 5
     const val RECORD_BYTES = 174
 
-    /** Where the record lives in the `vault_bootstrap` preferences (SPEC 3.2). This release only removes it. */
+    /** Where the record lives in the `vault_bootstrap` preferences (SPEC 3.2), written only when the user makes or adds a kit. */
     const val RECORD_PREFERENCE = "recovery_kit_v1"
 
     /** Crockford Base32: no I, L, O or U. A symbol's value is its index. */
@@ -162,17 +162,11 @@ internal object RecoveryKit {
         try {
             var index = 0
             while (index < text.length) {
-                var c = Character.codePointAt(text, index)
-                index += Character.charCount(c)
-                if (c in 0xFF01..0xFF5E) c -= 0xFEE0 else if (c == 0x3000) c = 0x20
-                if (c in SEPARATORS) continue
-                if (c in 0x61..0x7A) c -= 0x20
-                c = when (c) {
-                    'O'.code -> '0'.code
-                    'I'.code, 'L'.code -> '1'.code
-                    else -> c
-                }
-                val value = if (c <= 0x7F) ALPHABET.indexOf(c.toChar()) else -1
+                val codePoint = Character.codePointAt(text, index)
+                index += Character.charCount(codePoint)
+                val c = folded(codePoint)
+                if (c == SKIPPED) continue
+                val value = valueOf(c)
                 if (value < 0) throw RecoveryKitException(Failure.INVALID_CHARACTER)
                 symbols[count++] = value
                 if (count > MAX_PARSED_SYMBOLS) throw RecoveryKitException(Failure.TOO_LONG)
@@ -185,6 +179,57 @@ internal object RecoveryKit {
                 return keyOf(key)
             } finally { key.fill(0) }
         } finally { symbols.fill(0) }
+    }
+
+    private const val SKIPPED = -1
+
+    /**
+     * Steps 2.1 to 2.4 of SPEC 1.5 for one code point: the full-width fold, then [SKIPPED] for a separator,
+     * otherwise the code point after upper-casing ASCII and mapping O, I and L.
+     */
+    private fun folded(codePoint: Int): Int {
+        var c = codePoint
+        if (c in 0xFF01..0xFF5E) c -= 0xFEE0 else if (c == 0x3000) c = 0x20
+        if (c in SEPARATORS) return SKIPPED
+        if (c in 0x61..0x7A) c -= 0x20
+        return when (c) {
+            'O'.code -> '0'.code
+            'I'.code, 'L'.code -> '1'.code
+            else -> c
+        }
+    }
+
+    /** The symbol value of a folded code point, or -1 when the alphabet doesn't have it. */
+    private fun valueOf(c: Int): Int = if (c <= 0x7F) ALPHABET.indexOf(c.toChar()) else -1
+
+    /**
+     * For the screen only, never for a log: the first character of [text] that isn't used in keys, as
+     * [parse] sees it after the full-width fold, upper-casing and the look-alikes (SPEC 1.5 steps 2.1 to
+     * 2.4), or null when there is none. [parse] keeps its error to the kind; a field that shows
+     * [Failure.INVALID_CHARACTER] names the character with this, from its own text (SPEC 7.2).
+     */
+    fun invalidCharacter(text: CharSequence): String? {
+        var index = 0
+        while (index < text.length) {
+            val codePoint = Character.codePointAt(text, index)
+            index += Character.charCount(codePoint)
+            val c = folded(codePoint)
+            if (c != SKIPPED && valueOf(c) < 0) return String(Character.toChars(c))
+        }
+        return null
+    }
+
+    /** How many key characters [text] holds so far, for "n of 28 characters": separators and unused characters don't count. */
+    fun symbolCount(text: CharSequence): Int {
+        var count = 0
+        var index = 0
+        while (index < text.length) {
+            val codePoint = Character.codePointAt(text, index)
+            index += Character.charCount(codePoint)
+            val c = folded(codePoint)
+            if (c != SKIPPED && valueOf(c) >= 0) count++
+        }
+        return count
     }
 
     /** R from the 26 data symbols: their 130 bits without the last 2 (zero after [valid]). */
@@ -317,7 +362,7 @@ internal object RecoveryKit {
 
     /**
      * The 174-byte record for [key] and [vaultKey] (SPEC 3.1): the local slot seals the vault key to the
-     * kit, and the MAC under the vault key stops a swapped kitPublic. The writer release saves it.
+     * kit, and the MAC under the vault key stops a swapped kitPublic. `RecoveryKitStore` saves it.
      */
     fun buildRecord(key: ByteArray, vaultKey: ByteArray, createdAt: Long, random: SecureRandom = SecureRandom()): ByteArray {
         val ephemeral = ByteArray(32).also(random::nextBytes)

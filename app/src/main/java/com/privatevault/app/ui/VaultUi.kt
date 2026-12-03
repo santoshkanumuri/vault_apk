@@ -304,11 +304,13 @@ fun PrivateVaultApp(
                             firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel, setupBack)
                             else -> SetupScreen(viewModel, firstRunChoice, setupBack)
                         }
-                        is VaultStatus.Locked -> UnlockScreen(
-                            viewModel, state,
-                            biometricAvailable && state.canUseBiometric,
-                            onBiometricUnlock
-                        )
+                        is VaultStatus.Locked -> RecoveryKitLockGate(viewModel) {
+                            UnlockScreen(
+                                viewModel, state,
+                                biometricAvailable && state.canUseBiometric,
+                                onBiometricUnlock
+                            )
+                        }
                         VaultStatus.Unlocked -> PasskeyLoginsProvider(viewModel) {
                             VaultHome(viewModel, onCopySecret, onBiometricAction,
                                 firstRunChoice, { firstRunChoice = FirstRunChoice.NEW },
@@ -390,7 +392,9 @@ internal fun UnlockScreen(viewModel: VaultViewModel, state: VaultStatus.Locked, 
             Button(onClick = unlock, enabled = password.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 if (checking) PasswordCheckProgress(stringResource(R.string.unlocking)) else Text(stringResource(R.string.unlock))
             }
-            ForgotPasswordLink(canUseBiometric) { viewModel.requestForgotPasswordAfterUnlock(); password = ""; biometric() }
+            ForgotPasswordLink(canUseBiometric, onUseRecoveryKit = rememberRecoveryKitUnlock(viewModel)) {
+                viewModel.requestForgotPasswordAfterUnlock(); password = ""; biometric()
+            }
         } else {
             Text(stringResource(R.string.if_the_prompt_doesn_t_appear_tap_use_fin), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f))
             OutlinedButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.use_master_password)) }
@@ -522,6 +526,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     MembershipNoticesEffect(viewModel)
     MasterPasswordSwitchPrompt(viewModel)
     ForgotMasterPasswordHost(viewModel)
+    RecoveryKitOffers(viewModel)
     val navigate: (() -> Unit) -> Unit = { action ->
         if (editorOpen) pendingNavigation = action else action()
     }
@@ -2345,6 +2350,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var replacement by remember { mutableStateOf("") }
     var replacementConfirm by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<CharArray?>(null) }
+    // Restore with the Recovery Kit (SPEC 5.3): the key field replaces the password field, and the key goes where the password would.
+    var restoreWithKit by remember { mutableStateOf(false) }
+    var pendingBackupKit by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { pendingBackupPassword?.fill('\u0000'); pendingBackupPassword = null } }
     LaunchedEffect(passwordDuplicateReview) {
         if (passwordDuplicateReview == null) confirmPasswordDuplicateDelete = false
@@ -2360,7 +2368,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val pass = pendingBackupPassword
         pendingBackupPassword = null
-        if (viewModel.pickerReturned(PickerAction.RESTORE_BACKUP, uri) && uri != null && pass != null) viewModel.restoreBackup(uri, pass)
+        if (viewModel.pickerReturned(PickerAction.RESTORE_BACKUP, uri) && uri != null && pass != null) viewModel.restoreBackup(uri, pass, pendingBackupKit)
         else { pass?.fill('\u0000'); viewModel.touch() }
     }
     val importPasswords = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2663,6 +2671,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                RecoveryKitSection(viewModel)
             }
             if (page == "Confirm interval") {
                 SettingsSection(stringResource(R.string.ask_for_the_master_password_less_often)) {
@@ -2816,35 +2825,46 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     if (action == "export" || action == "restore") AlertDialog(
         modifier = wideDialogModifier,
         properties = wideDialogProperties,
-        onDismissRequest = { action = null; password = ""; resumeBackupUri = null },
+        onDismissRequest = { action = null; password = ""; resumeBackupUri = null; restoreWithKit = false },
         title = { Text(if (action == "export") "Protect backup" else "Restore a backup") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (resumeBackupUri != null) StatusBanner(kind = StatusKind.INFO, message = if (action == "export")
                 "The vault locked while you chose where to save. Enter the password again to finish the backup."
                 else "The vault locked while you chose the backup. Enter its password again to continue.")
-            Text(if (action == "export") "This backup will always require the current master password." else "Enter the password the backup was made with. You'll see what it holds before anything is replaced.")
-            SecretField(if (action == "export") "Current master password" else "Backup password", password) { password = it }
+            val withKit = action == "restore" && restoreWithKit
+            Text(when {
+                action == "export" -> "This backup will always require the current master password."
+                withKit -> stringResource(R.string.recovery_kit_restore_body)
+                else -> "Enter the password the backup was made with. You'll see what it holds before anything is replaced."
+            })
+            if (action == "export") RecoveryKitExportNote(viewModel)
+            else RecoveryKitRestoreSwitch(restoreWithKit) { restoreWithKit = it; password = "" }
+            if (withKit) RecoveryKitKeyField(password, { password = it })
+            else SecretField(if (action == "export") "Current master password" else "Backup password", password) { password = it }
         } },
         confirmButton = { Button(onClick = {
             val resume = resumeBackupUri
             resumeBackupUri = null
+            val withKit = action == "restore" && restoreWithKit
+            restoreWithKit = false
             if (resume != null) {
                 // The file was chosen before the vault locked.
                 val pass = password.toCharArray(); password = ""
-                if (action == "export") viewModel.exportBackup(resume, pass) else viewModel.restoreBackup(resume, pass)
+                if (action == "export") viewModel.exportBackup(resume, pass) else viewModel.restoreBackup(resume, pass, withKit)
             } else {
                 pendingBackupPassword = password.toCharArray(); password = ""
+                pendingBackupKit = withKit
                 viewModel.externalFlowActive = true
                 if (action == "export") export.launch("nuvori.pvault") else restore.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
             }
             action = null
-        }, enabled = password.isNotEmpty()) { Text(when {
+        }, enabled = if (action == "restore" && restoreWithKit) recoveryKitTypingReady(password) else password.isNotEmpty()) { Text(when {
             resumeBackupUri != null && action == "export" -> "Save backup"
             resumeBackupUri != null -> "Check backup"
             action == "export" -> "Choose location"
             else -> "Choose backup"
         }) } },
-        dismissButton = { TextButton(onClick = { action = null; password = ""; resumeBackupUri = null }) { Text(stringResource(R.string.cancel)) } }
+        dismissButton = { TextButton(onClick = { action = null; password = ""; resumeBackupUri = null; restoreWithKit = false }) { Text(stringResource(R.string.cancel)) } }
     )
 
     if (action == "forgot") ForgotMasterPasswordDialog(viewModel, onClose = { action = null })

@@ -38,6 +38,8 @@ internal enum class BackupCheckFailure {
     WRONG_PASSWORD,
     /** A newer Nuvori made the backup. */
     NEWER_FORMAT,
+    /** The backup has no password slot: it opens only with its Recovery Kit (SPEC 4.6), so no password can open it. */
+    KIT_ONLY,
     /** The key opened, but the backup is damaged or incomplete. */
     DAMAGED,
 }
@@ -72,6 +74,7 @@ internal object BackupCheckRules {
      */
     fun failure(error: Throwable): BackupCheckFailure = when {
         error is AEADBadTagException -> BackupCheckFailure.WRONG_PASSWORD
+        error is BackupFormatException && error.failure == BackupHeader.Failure.NO_PASSWORD_SLOT -> BackupCheckFailure.KIT_ONLY
         error is IllegalArgumentException && error.message?.startsWith("Unsupported backup") == true -> BackupCheckFailure.NEWER_FORMAT
         else -> BackupCheckFailure.DAMAGED
     }

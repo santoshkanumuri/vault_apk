@@ -26,8 +26,18 @@ class VaultBackupManager(
     private val dao: VaultDao,
     private val photoStore: EncryptedPhotoStore
 ) {
+    /** A `.pvault` file that opens with [password] only (`PVLT0002`): sync snapshots and the backup before a join use this. */
     suspend fun export(output: OutputStream, password: CharArray, vaultKey: ByteArray) {
-        BackupCipher.create(password, com.privatevault.app.security.vaultKdf(context)).use { key -> export(output, key, vaultKey) }
+        export(output, password, vaultKey, kit = null)
+    }
+
+    /**
+     * A manual export (SPEC 4.7): with this device's [kit], checked with the open vault key just before, the file
+     * opens with [password] and with that Recovery Kit (`PVLT0003`); without one it is the usual `PVLT0002` file.
+     */
+    internal suspend fun export(output: OutputStream, password: CharArray, vaultKey: ByteArray,
+        kit: com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit?) {
+        BackupCipher.create(password, com.privatevault.app.security.vaultKdf(context), kit = kit).use { key -> export(output, key, vaultKey) }
     }
 
     /**
@@ -70,7 +80,7 @@ class VaultBackupManager(
 
     /**
      * [prepareRestore] with the 16 key bytes of a parsed Recovery Kit instead of the backup's password
-     * (SPEC 5.3). The review and [commitRestore] are the same. The caller wipes [key]. No screen calls it yet.
+     * (SPEC 5.3). The review and [commitRestore] are the same. The caller wipes [key].
      */
     suspend fun prepareRestoreWithKit(input: InputStream, key: ByteArray, vaultKey: ByteArray): PreparedRestore =
         prepareDecrypted(BackupCipher.decryptWithKit(input, key), vaultKey)

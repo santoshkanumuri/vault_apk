@@ -144,6 +144,7 @@ internal fun DriveBackupCard(viewModel: VaultViewModel) {
                     message = stringResource(R.string.access_was_removed_or_expired_your_vault),
                     actionLabel = if (waiting) null else "Sign in again", onAction = signIn)
                 else status.lastError?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.last_backup_didn_t_finish), message = it) }
+                RecoveryKitDriveNote(viewModel)
                 Text("Last backup: " + if (status.lastBackupAt > 0) relativeTime(status.lastBackupAt, now) else "not yet",
                     style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.back_up_every), style = MaterialTheme.typography.labelLarge)
@@ -189,6 +190,8 @@ internal fun DriveRestoreSection(viewModel: VaultViewModel, primary: Boolean) {
     val context = LocalContext.current
     var selected by remember { mutableStateOf<DriveBackupFile?>(null) }
     var password by remember { mutableStateOf("") }
+    // Use Recovery Kit instead (SPEC 5.3): the key field replaces the password field.
+    var withKit by remember { mutableStateOf(false) }
     val (waiting, signIn) = rememberDriveSignIn(viewModel) { viewModel.findDriveBackups() }
     SettingsSection(stringResource(R.string.restore_from_google_drive),
         description = stringResource(R.string.use_a_backup_that_nuvori_saved_in_your_g)) {
@@ -202,7 +205,7 @@ internal fun DriveRestoreSection(viewModel: VaultViewModel, primary: Boolean) {
     AlertDialog(
         modifier = backupDialogModifier,
         properties = backupDialogProperties,
-        onDismissRequest = { viewModel.closeDriveBackups(); password = "" },
+        onDismissRequest = { viewModel.closeDriveBackups(); password = ""; withKit = false },
         title = { Text(if (found.isEmpty()) "No backups found" else "Restore a backup") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (found.isEmpty()) {
@@ -227,19 +230,25 @@ internal fun DriveRestoreSection(viewModel: VaultViewModel, primary: Boolean) {
                     }
                 }
             }
-            SecretField(stringResource(R.string.master_password_of_the_backup), password) { password = it }
-            Text(stringResource(R.string.this_is_the_master_password_of_your_old),
-                style = MaterialTheme.typography.bodySmall)
+            RecoveryKitRestoreSwitch(withKit) { withKit = it; password = "" }
+            if (withKit) {
+                RecoveryKitKeyField(password, { password = it })
+                Text(stringResource(R.string.recovery_kit_restore_body), style = MaterialTheme.typography.bodySmall)
+            } else {
+                SecretField(stringResource(R.string.master_password_of_the_backup), password) { password = it }
+                Text(stringResource(R.string.this_is_the_master_password_of_your_old),
+                    style = MaterialTheme.typography.bodySmall)
+            }
         } },
         confirmButton = {
             if (found.isEmpty()) TextButton(onClick = { viewModel.closeDriveBackups() }) { Text(stringResource(R.string.close)) }
-            else Button(enabled = selected != null && password.isNotEmpty(), onClick = {
-                selected?.let { viewModel.restoreFromDrive(it, password.toCharArray()) }
+            else Button(enabled = selected != null && (if (withKit) recoveryKitTypingReady(password) else password.isNotEmpty()), onClick = {
+                selected?.let { viewModel.restoreFromDrive(it, password.toCharArray(), withKit) }
                 password = ""
             }) { Text(stringResource(R.string.check_backup)) }
         },
         dismissButton = {
-            if (found.isNotEmpty()) TextButton(onClick = { viewModel.closeDriveBackups(); password = "" }) { Text(stringResource(R.string.cancel)) }
+            if (found.isNotEmpty()) TextButton(onClick = { viewModel.closeDriveBackups(); password = ""; withKit = false }) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

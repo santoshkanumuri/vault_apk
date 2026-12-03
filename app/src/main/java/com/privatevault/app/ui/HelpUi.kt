@@ -28,8 +28,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
+/** [questionId] and [answerId], when set, are string resources that replace [question] and [answer]. */
 private data class HelpAnswer(val question: String, val answer: String,
-    val destination: String? = null, val action: String? = null, val section: String? = null)
+    val destination: String? = null, val action: String? = null, val section: String? = null,
+    val questionId: Int = 0, val answerId: Int = 0)
 
 private val helpAnswers = listOf(
     HelpAnswer("I lost or reset my phone",
@@ -182,6 +184,10 @@ private val helpAnswers = listOf(
         "Open Security and choose Change master password. While devices share a vault, this action is unavailable because they must keep the same password. To change only this device's password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
             "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, Nuvori can't recover or reset it.",
         "Security", "Open Security"),
+    HelpAnswer("", "", "Security", "Open Security",
+        questionId = R.string.recovery_kit_help_question, answerId = R.string.recovery_kit_help_answer),
+    HelpAnswer("", "", "Security", "Open Security",
+        questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
     HelpAnswer("How do I restore or import data?",
         "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created.",
         "Backup and import", "Open Backup and import"),
@@ -209,13 +215,13 @@ internal fun HelpPage(openPage: (String) -> Unit) {
                     expanded = if (expanded == index) -1 else index
                 }.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.question, style = MaterialTheme.typography.titleSmall,
+                    Text(if (item.questionId != 0) stringResource(item.questionId) else item.question, style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f))
                     Icon(if (expanded == index) NuvoriIcons.ChevronUp else NuvoriIcons.ChevronDown,
                         contentDescription = null)
                 }
                 if (expanded == index) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                    Text(item.answer, style = MaterialTheme.typography.bodyMedium)
+                    Text(if (item.answerId != 0) stringResource(item.answerId) else item.answer, style = MaterialTheme.typography.bodyMedium)
                     if (item.destination != null && item.action != null)
                         TextButton(onClick = { openPage(item.destination) }) { Text(item.action) }
                 }

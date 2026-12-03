@@ -33,6 +33,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.privatevault.app.controls.Button
+import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.security.PasswordCrypto
 import kotlinx.coroutines.flow.first
@@ -50,9 +51,12 @@ private val forgotDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).f
 // No screenshots or screen recording while a password is on screen, as in the other password dialogs.
 private val forgotDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
 
-/** The lock screen's link under the master password field. [canUseBiometric]: a fingerprint or face session is valid. */
+/**
+ * The lock screen's link under the master password field. [canUseBiometric]: a fingerprint or face session is valid.
+ * [onUseRecoveryKit]: this device has a Recovery Kit (RecoveryKitLockUi.kt), offered first.
+ */
 @Composable
-internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUnlockWithBiometric: () -> Unit) {
+internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUseRecoveryKit: (() -> Unit)? = null, onUnlockWithBiometric: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp)) {
         Text(stringResource(R.string.forgot_password_link))
@@ -66,11 +70,17 @@ internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUnlockWithBiometric:
         onDismissRequest = close,
         title = { Text(stringResource(R.string.forgot_password_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onUseRecoveryKit != null) {
+                Text(stringResource(R.string.recovery_kit_forgot_body))
+                OutlinedButton(onClick = { open = false; onUseRecoveryKit() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.recovery_kit_use))
+                }
+            }
             if (option == ForgotPasswordOption.UNLOCK_WITH_BIOMETRIC) {
                 Text(stringResource(R.string.forgot_password_locked_biometric))
                 Text(stringResource(R.string.forgot_password_locked_sync), style = MaterialTheme.typography.bodySmall)
             } else {
-                NoRecoveryText()
+                NoRecoveryText(withKit = onUseRecoveryKit != null)
                 Text(stringResource(R.string.forgot_password_reset), style = MaterialTheme.typography.bodySmall)
             }
         } },
@@ -195,10 +205,10 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
     )
 }
 
-/** Why the master password can't be recovered here, and what may still help. */
+/** Why the master password can't be recovered here, and what may still help. [withKit]: a Recovery Kit is offered above. */
 @Composable
-private fun NoRecoveryText() {
-    Text(stringResource(R.string.forgot_password_cannot_recover))
+private fun NoRecoveryText(withKit: Boolean = false) {
+    if (!withKit) Text(stringResource(R.string.forgot_password_cannot_recover))
     Text(stringResource(R.string.forgot_password_other_device), style = MaterialTheme.typography.bodySmall)
     Text(stringResource(R.string.forgot_password_backups), style = MaterialTheme.typography.bodySmall)
 }

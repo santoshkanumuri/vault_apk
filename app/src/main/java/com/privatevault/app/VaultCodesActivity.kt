@@ -179,6 +179,14 @@ class VaultCodesActivity : FragmentActivity() {
     private var generating by mutableStateOf(false)
     private var generationEntry by mutableStateOf<VaultEntry?>(null)
     private var generationUsername by mutableStateOf("")
+    /** Length limits and passwordrules of this form's password fields, from the screen Android sent with the request. */
+    private val passwordLimits by lazy {
+        loginFill?.let { com.privatevault.app.autofill.passwordFieldLimits(intent, it.password, it.newPasswords) }
+            ?: com.privatevault.app.autofill.PasswordFieldLimits.NONE
+    }
+    /** A saved password longer than its field, waiting for "Fill anyway"; [lengthConfirmedFor] is the login the user confirmed. */
+    private var longPasswordFill by mutableStateOf<Pair<VaultEntry, () -> Unit>?>(null)
+    private var lengthConfirmedFor: String? = null
     private var autofillMode = false
     /** Set when a "Just signed in" tap came too late: the section hides and the normal list remains. */
     private var codeAfterLoginRefused by mutableStateOf(false)
@@ -406,7 +414,9 @@ class VaultCodesActivity : FragmentActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra<android.view.inputmethod.InlineSuggestionsRequest>(AutofillManager.EXTRA_INLINE_SUGGESTIONS_REQUEST)
             } else null
-            passwordSuggestions(this, request, entries, inlineRequest, passkeyLogins, usage, signInReminder)
+            // A login whose password is longer than the field fills from the list instead, after a warning.
+            passwordSuggestions(this, request, entries.filter { it.type != EntryType.PASSWORD || passwordLimits.current.fits(it.secondaryValue) },
+                inlineRequest, passkeyLogins, usage, signInReminder)
         }.getOrElse { message = "Couldn't show keyboard suggestions. Choose a login here."; return }
         setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
         dismissPicker()
@@ -740,8 +750,15 @@ class VaultCodesActivity : FragmentActivity() {
         if (username.isBlank() || username.length > 1024) return
         val entry = generationEntry
         val key = saveKey?.copyOf() ?: return
-        // The settings last chosen in the password generator on this device.
-        val generated = com.privatevault.app.security.PasswordGenerator.generateWithSavedSettings(applicationContext)
+        // The settings last chosen in the password generator on this device, within the field's length and rules.
+        val generated = runCatching {
+            com.privatevault.app.security.PasswordGenerator.generateForField(applicationContext, passwordLimits.fresh)
+        }.getOrElse {
+            key.fill(0)
+            generating = false
+            message = "Couldn't make a password this website accepts. Nothing was saved or filled."
+            return
+        }
         busy = true
         message = null
         saving = lifecycleScope.launch {
@@ -818,6 +835,12 @@ class VaultCodesActivity : FragmentActivity() {
             com.privatevault.app.security.ItemUsageStore.record(applicationContext, selected.id)
             rememberForCodeStep(selected, request)
             dismissPicker()
+            return
+        }
+        // The field would cut off a longer saved password: say so first, and fill only after "Fill anyway".
+        if (entry != null && request.password != null && request.otp == null && generated == null && lengthConfirmedFor != entry.id &&
+            !passwordLimits.current.fits(entry.secondaryValue)) {
+            longPasswordFill = entry to { fillLogin(entry, null, null, confirmedDialogAction = true, grant = grant, announce = announce) }
             return
         }
         val result = runCatching {
@@ -1111,6 +1134,10 @@ class VaultCodesActivity : FragmentActivity() {
                 text = { LoginUpdateMessage(entry, loginSave?.let(::saveDestination).orEmpty(), loginSave?.origin) },
                 confirmButton = { Button(enabled = !busy, onClick = { selectedUpdate = null; saveLogin(entry) }) { Text(stringResource(R.string.replace_password)) } },
                 dismissButton = { TextButton(onClick = { selectedUpdate = null }) { Text(stringResource(R.string.cancel)) } })
+        }
+        longPasswordFill?.let { (entry, fill) ->
+            LongPasswordDialog(entry.primaryValue.ifBlank { entry.title }, entry.secondaryValue.length, passwordLimits.current.maxLength, busy,
+                onFill = { longPasswordFill = null; lengthConfirmedFor = entry.id; fill() }, onCancel = { longPasswordFill = null })
         }
         pendingLoginLink?.let { entry ->
             val request = loginFill

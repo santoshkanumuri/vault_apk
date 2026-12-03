@@ -266,7 +266,8 @@ internal class VaultKeyFile(
         require(password.size >= PasswordCrypto.MIN_PASSWORD_LENGTH)
         check(!isInitialized)
         val vaultKey = ByteArray(32).also(random::nextBytes)
-        persistWrappedKey(vaultKey, password, PasswordCrypto.calibrated(targetMillis))
+        // A Recovery Kit record left by an earlier vault can't open this one: it goes in the same commit (SPEC 3.2).
+        persistWrappedKey(vaultKey, password, PasswordCrypto.calibrated(targetMillis), alsoRemove = setOf(RecoveryKit.RECORD_PREFERENCE))
         return vaultKey
     }
 
@@ -337,7 +338,8 @@ internal class VaultKeyFile(
         )
     }
 
-    private fun persistWrappedKey(vaultKey: ByteArray, password: CharArray, kdf: KdfParams, verify: Boolean = false) {
+    private fun persistWrappedKey(vaultKey: ByteArray, password: CharArray, kdf: KdfParams, verify: Boolean = false,
+        alsoRemove: Set<String> = emptySet()) {
         check(kdf.valid)
         val salt = ByteArray(16).also(random::nextBytes)
         val wrapped = PasswordCrypto.wrap(vaultKey, password, salt, random, kdf)
@@ -361,7 +363,7 @@ internal class VaultKeyFile(
                 "kdf_parallelism" to kdf.parallelism,
                 "format" to if (sealed != null) HARDWARE else TIMED,
             ),
-            remove = if (sealed != null) emptySet() else setOf("hw_iv"),
+            remove = (if (sealed != null) emptySet<String>() else setOf("hw_iv")) + alsoRemove,
         )
     }
 

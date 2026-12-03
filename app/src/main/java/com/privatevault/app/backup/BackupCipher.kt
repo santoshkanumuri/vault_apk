@@ -11,14 +11,10 @@ import com.privatevault.app.security.KdfParams
 import com.privatevault.app.security.PasswordCrypto
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * The `.pvault` envelope. Format `PVLT0002` (written since the timed Argon2id settings):
@@ -29,7 +25,10 @@ import javax.crypto.spec.SecretKeySpec
  * ```
  *
  * Format `PVLT0001` (2.3.1 and earlier) has no settings after the magic and always used
- * [KdfParams.LEGACY]. Both formats open.
+ * [KdfParams.LEGACY]. Format `PVLT0003` (Recovery Kit, SPEC 4) holds a list of slots: the password
+ * slot is a `PVLT0002` header without its magic, and a recovery slot seals the same keyset to a
+ * Recovery Kit. Every format opens ([BackupHeader] reads them); this release still writes only
+ * `PVLT0002`.
  *
  * The wrapped keyset is a Tink `AES128_GCM_HKDF_1MB` keyset, sealed with AES-256-GCM under
  * Argon2id(password, salt). The associated data is everything before the salt: the magic, and in
@@ -42,13 +41,14 @@ import javax.crypto.spec.SecretKeySpec
  * safe, and every file still opens with the password and [decrypt].
  */
 internal object BackupCipher {
-    private val MAGIC_V1 = "PVLT0001".toByteArray(Charsets.US_ASCII)
-    private val MAGIC = "PVLT0002".toByteArray(Charsets.US_ASCII)
-    private const val SETTINGS_BYTES = 12
-    private val ASSOCIATED_DATA = "private-vault-backup-v1".toByteArray()
-    private const val SALT_BYTES = 16
-    private const val NONCE_BYTES = 12
-    private const val MAX_WRAPPED_KEY = 128 * 1024
+    private val MAGIC_V1 = BackupHeader.MAGIC_V1
+    private val MAGIC = BackupHeader.MAGIC_V2
+    private val MAGIC_V3 = BackupHeader.MAGIC_V3
+    private const val SETTINGS_BYTES = BackupHeader.SETTINGS_BYTES
+    private val ASSOCIATED_DATA = BackupHeader.BODY_ASSOCIATED_DATA
+    private const val SALT_BYTES = BackupHeader.SALT_BYTES
+    private const val NONCE_BYTES = BackupHeader.NONCE_BYTES
+    private const val MAX_WRAPPED_KEY = BackupHeader.MAX_WRAPPED_KEY
     private const val KEY_TEMPLATE = "AES128_GCM_HKDF_1MB"
 
     init { TinkConfig.register() }
@@ -76,83 +76,63 @@ internal object BackupCipher {
 
     /**
      * The same keyset under new settings: a backup key from 2.3.1 or earlier moves to [kdf]. The
-     * files already made with [key] keep opening, because each file carries its own header.
+     * files already made with [key] keep opening, because each file carries its own header. In a
+     * `PVLT0003` key only the password slot changes; every other slot stays byte for byte, in its place.
      */
     fun rewrap(key: Key, password: CharArray, kdf: KdfParams, random: SecureRandom = SecureRandom()): Key {
         val keyset = key.keyset().copyOf()
-        return Key(wrapKeyset(keyset, password, kdf, random), keyset)
+        try {
+            val wrapped = wrapKeyset(keyset, password, kdf, random)
+            val header = if (BackupHeader.isV3(key.header)) {
+                BackupHeader.withPasswordBody(key.header, wrapped.copyOfRange(MAGIC.size, wrapped.size))
+            } else wrapped
+            return Key(header, keyset)
+        } catch (failure: Exception) {
+            keyset.fill(0)
+            throw failure
+        }
     }
 
-    /** The settings that [key] was wrapped with. */
-    fun settings(key: Key): KdfParams = readHeader(DataInputStream(key.header.inputStream())).kdf
+    /** The settings that [key] was wrapped with: those of its password slot. */
+    fun settings(key: Key): KdfParams {
+        val settings = (BackupHeader.parse(key.header).password ?: throw IllegalArgumentException("Invalid backup key")).settings
+        return KdfParams(settings.memoryKib, settings.iterations, settings.parallelism)
+    }
 
     /** True when [password] opens the header of [key]. Slow (Argon2id). */
     fun opens(key: Key, password: CharArray): Boolean =
-        runCatching { unwrapKeyset(readHeader(DataInputStream(key.header.inputStream())), password).fill(0) }.isSuccess
+        runCatching { unwrapKeyset(BackupHeader.parse(key.header), password).fill(0) }.isSuccess
 
+    /**
+     * The kit ID in the recovery slot of [key], or null for a key without one (every `PVLT0001` and
+     * `PVLT0002` key). The writer release matches it against this device's kit (SPEC 4.7).
+     */
+    fun kitId(key: Key): ByteArray? = BackupHeader.parse(key.header).recovery?.kitId?.copyOf()
+
+    /** A `PVLT0002` header: the magic, then [BackupHeader.passwordBody]. */
     private fun wrapKeyset(serialized: ByteArray, password: CharArray, kdf: KdfParams, random: SecureRandom): ByteArray {
         require(kdf.valid) { "Invalid key settings" }
-        val prefix = ByteArrayOutputStream().also { buffer ->
-            DataOutputStream(buffer).apply {
-                write(MAGIC); writeInt(kdf.memoryKib); writeInt(kdf.iterations); writeInt(kdf.parallelism); flush()
-            }
-        }.toByteArray()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val wrappingKey = PasswordCrypto.derive(password, salt, kdf)
-        val wrapped = try {
-            Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.ENCRYPT_MODE, SecretKeySpec(wrappingKey, "AES"), GCMParameterSpec(128, nonce))
-                updateAAD(prefix)
-                doFinal(serialized)
-            }
+        val body = try {
+            BackupHeader.passwordBody(serialized, BackupHeader.Settings(kdf.memoryKib, kdf.iterations, kdf.parallelism), salt, nonce, wrappingKey)
         } catch (failure: Exception) {
             serialized.fill(0)
             throw failure
         } finally {
             wrappingKey.fill(0)
         }
-        return ByteArrayOutputStream().also { buffer ->
-            DataOutputStream(buffer).apply {
-                write(prefix); write(salt); write(nonce); writeInt(wrapped.size); write(wrapped); flush()
-            }
-        }.toByteArray()
+        return MAGIC + body
     }
 
-    private class Header(val prefix: ByteArray, val kdf: KdfParams, val salt: ByteArray, val nonce: ByteArray, val wrapped: ByteArray)
-
-    /** Reads either header format. Settings outside the limits are refused before any key derivation. */
-    private fun readHeader(data: DataInputStream): Header {
-        val magic = ByteArray(MAGIC.size).also(data::readFully)
-        val (prefix, kdf) = when {
-            magic.contentEquals(MAGIC_V1) -> magic to KdfParams.LEGACY
-            magic.contentEquals(MAGIC) -> {
-                val settings = ByteArray(SETTINGS_BYTES).also(data::readFully)
-                val values = ByteBuffer.wrap(settings)
-                val kdf = KdfParams(values.int, values.int, values.int)
-                require(kdf.valid) { "Invalid backup header" }
-                (magic + settings) to kdf
-            }
-            else -> throw IllegalArgumentException("Unsupported backup format. Update Nuvori to open it.")
+    /** The keyset under the password slot of [header], with Argon2id under the slot's own settings. */
+    private fun unwrapKeyset(header: BackupHeader.Header, password: CharArray): ByteArray =
+        BackupHeader.openWithPassword(header) { salt, settings ->
+            val kdf = KdfParams(settings.memoryKib, settings.iterations, settings.parallelism)
+            require(kdf.valid) { "Invalid backup header" }
+            PasswordCrypto.derive(password, salt, kdf)
         }
-        val salt = ByteArray(SALT_BYTES).also(data::readFully)
-        val nonce = ByteArray(NONCE_BYTES).also(data::readFully)
-        val wrappedSize = data.readInt()
-        require(wrappedSize in 1..MAX_WRAPPED_KEY) { "Invalid backup header" }
-        val wrapped = ByteArray(wrappedSize).also(data::readFully)
-        return Header(prefix, kdf, salt, nonce, wrapped)
-    }
-
-    private fun unwrapKeyset(header: Header, password: CharArray): ByteArray {
-        val wrappingKey = PasswordCrypto.derive(password, header.salt, header.kdf)
-        return try {
-            Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.DECRYPT_MODE, SecretKeySpec(wrappingKey, "AES"), GCMParameterSpec(128, header.nonce))
-                updateAAD(header.prefix)
-                doFinal(header.wrapped)
-            }
-        } finally { wrappingKey.fill(0) }
-    }
 
     /**
      * Writes the header of [key] to [output] and returns the stream for the backup body. Closing
@@ -167,14 +147,24 @@ internal object BackupCipher {
     /**
      * Reads the header from [input], opens the keyset with [password], and returns the decrypted
      * body. A wrong password or a changed header fails here; a changed body fails while reading.
+     * A `PVLT0003` file opens through its password slot; one without a password slot throws
+     * [BackupFormatException] with [BackupHeader.Failure.NO_PASSWORD_SLOT].
      */
     fun decrypt(input: InputStream, password: CharArray): InputStream {
         val data = DataInputStream(input)
-        val serialized = unwrapKeyset(readHeader(data), password)
-        val keyset = try {
-            CleartextKeysetHandle.read(BinaryKeysetReader.withBytes(serialized))
-        } finally { serialized.fill(0) }
-        return keyset.getPrimitive(StreamingAead::class.java).newDecryptingStream(data, ASSOCIATED_DATA)
+        return BackupHeader.decryptingStream(unwrapKeyset(BackupHeader.read(data), password), data)
+    }
+
+    /**
+     * [decrypt] with the 16 key bytes of a parsed Recovery Kit (`RecoveryKit.parse`) instead of a
+     * password: opens the recovery slot of a `PVLT0003` file. Fails with [BackupFormatException]:
+     * [BackupHeader.Failure.NO_KIT_SLOT] (every `PVLT0001` and `PVLT0002` file),
+     * [BackupHeader.Failure.DIFFERENT_KIT] or [BackupHeader.Failure.WRONG_SECRET_OR_DAMAGED]. The caller
+     * wipes [key]. No screen calls it yet.
+     */
+    fun decryptWithKit(input: InputStream, key: ByteArray): InputStream {
+        val data = DataInputStream(input)
+        return BackupHeader.decryptingStream(BackupHeader.openWithKit(BackupHeader.read(data), key), data)
     }
 
     /** `header length (int32) | header | keyset`, for [DriveBackupKeyFile]. The caller encrypts it. */
@@ -184,14 +174,24 @@ internal object BackupCipher {
             .putInt(key.header.size).put(key.header).put(keyset).array()
     }
 
+    /**
+     * The key that [encode] wrote. A `PVLT0001` or `PVLT0002` header is taken as before; a `PVLT0003`
+     * header (up to [BackupHeader.MAX_V3_HEADER] bytes) must be exactly one valid header with a
+     * password slot.
+     */
     fun decode(bytes: ByteArray): Key {
         val buffer = ByteBuffer.wrap(bytes)
         val headerSize = buffer.int
-        require(headerSize in MAGIC.size + SALT_BYTES + NONCE_BYTES + 5..MAX_WRAPPED_KEY + 64 + SETTINGS_BYTES &&
+        require(headerSize in MAGIC.size + SALT_BYTES + NONCE_BYTES + 5..BackupHeader.MAX_V3_HEADER &&
             headerSize < bytes.size - 4) { "Invalid backup key" }
         val header = ByteArray(headerSize).also(buffer::get)
         val magic = header.copyOfRange(0, MAGIC.size)
-        require(magic.contentEquals(MAGIC) || magic.contentEquals(MAGIC_V1)) { "Invalid backup key" }
+        when {
+            magic.contentEquals(MAGIC) || magic.contentEquals(MAGIC_V1) ->
+                require(headerSize <= MAX_WRAPPED_KEY + 64 + SETTINGS_BYTES) { "Invalid backup key" }
+            magic.contentEquals(MAGIC_V3) -> require(BackupHeader.isStorableV3(header)) { "Invalid backup key" }
+            else -> throw IllegalArgumentException("Invalid backup key")
+        }
         val keyset = ByteArray(buffer.remaining()).also(buffer::get)
         return Key(header, keyset)
     }

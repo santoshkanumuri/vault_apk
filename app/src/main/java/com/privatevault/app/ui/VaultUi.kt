@@ -584,6 +584,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
             if (editorType == EntryType.AUTHENTICATOR)
                 AuthenticatorEditor(editing, groups.filter { it.folderType == null }, editorGroups, viewModel, dismiss, save)
+            else if (editorType == EntryType.CARD) CardEditor(editing, groups, editorGroups, viewModel, dismiss, save)
             else EntryEditor(editing, editorType, groups, editorGroups, viewModel, dismiss, save)
         }
     }
@@ -619,6 +620,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val tabContent: @Composable (VaultTab) -> Unit = { shownTab ->
         when (shownTab) {
             VaultTab.HOME -> homeContent(Modifier.fillMaxSize())
+            VaultTab.CARDS -> CardsWallet(
+                remember(entries) { entries.filter { it.entry.type == EntryType.CARD }.sortedBy { it.entry.sortOrder } },
+                listStates.getValue(VaultTab.CARDS), selectedId, selectEntry, onCopySecret, onBiometricAction,
+                { navigate { addType = EntryType.CARD } }, Modifier.fillMaxSize()
+            )
             VaultTab.MORE -> MoreScreen(groups.count { it.folderType == null }, entries, { showGroups = true },
                 { selectTab(VaultTab.QUESTIONS.ordinal) }, { selectTab(VaultTab.NOTES.ordinal) },
                 { selectTab(VaultTab.AUTOFILL.ordinal) }, { openSettings(null) },
@@ -682,7 +688,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                     transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                     val item = entries.firstOrNull { it.entry.id == id }
                                     if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true)
+                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
                                     else EmptyDetail(Modifier.fillMaxSize())
                                 }
                             }
@@ -713,7 +719,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize())
+                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry)
                     }
                 }
             }
@@ -1448,7 +1454,7 @@ private fun CompactCardAction(label: String, accessibleLabel: String? = null, ac
 }
 
 @Composable
-internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false) {
+internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {}) {
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1531,7 +1537,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (item.entry.type == EntryType.CARD) {
+            // Cards use the calm wallet details (ui/cards); the older card rows below are no longer reached.
+            if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
+                CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
+            } else if (item.entry.type == EntryType.CARD) {
                 item {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CardFace(item.entry, Modifier.widthIn(max = 560.dp).fillMaxWidth().aspectRatio(CARD_ASPECT_RATIO), copy, authenticate) {}

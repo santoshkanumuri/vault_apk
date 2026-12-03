@@ -146,7 +146,7 @@ class RealisticEnrollmentFixtureTest {
             LocalPasskeyChangeWriter(phone, phoneIdentity).save(VaultPasskey(PasskeyCrypto.encode(ByteArray(32) { 1 }),
                 "example.com", PasskeyCrypto.encode(ByteArray(16) { 2 }), "me", "Me",
                 PasskeyCrypto.encode(pair.private.encoded), PasskeyCrypto.encode(pair.public.encoded), 1_700_000_000_000), vaultKey)
-            LocalDeviceNameChangeWriter(phone, phoneIdentity).save("Owner's phone", vaultKey)
+            LocalDeviceNameChangeWriter(phone, phoneIdentity).save("Owner's phone", vaultKey, DriveClaim.Off)
 
             // The tablet: an edit, a new item, a delete (a tombstone) and its name.
             fun entryPayload(entry: VaultEntry, groups: Set<String> = setOf(logins.id)) = MergeJoin.entryPayload(entry, groups).toString()

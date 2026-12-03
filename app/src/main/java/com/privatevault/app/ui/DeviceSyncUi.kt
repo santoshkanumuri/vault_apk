@@ -132,7 +132,7 @@ internal fun rememberSyncWords(): SyncWords {
  */
 @Composable
 internal fun DeviceSyncState(text: SyncOverviewText, connected: Int, paired: Int,
-    waiting: Long = 0L, busy: Boolean = false, onSyncNow: (() -> Unit)? = null) {
+    waiting: Long = 0L, busy: Boolean = false, onSyncNow: (() -> Unit)? = null, extraNote: String? = null) {
     val kind = text.kind
     val colors = statusColors(kind)
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = NuvoriShapes.Card,
@@ -151,6 +151,8 @@ internal fun DeviceSyncState(text: SyncOverviewText, connected: Int, paired: Int
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
             // A transport that failed while the other one carried the changes: a quiet line, not the headline.
             text.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            // A device on another Google account than the group's (drive-account spec 5.2, 5.4).
+            extraNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.accent,
                 trackColor = colors.accent.copy(alpha = .24f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -743,7 +745,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // 1. Status and the main action.
     if (devices.isNotEmpty()) DeviceSyncState(overviewText, connectedCount, activeDeviceCount - 1, waitingCount,
         busy = syncStatus.phase == DeviceSyncPhase.CONNECTING || syncStatus.phase == DeviceSyncPhase.TRANSFERRING,
-        onSyncNow = { SyncRequests.request(); viewModel.syncDevicesNow() })
+        onSyncNow = { SyncRequests.request(); viewModel.syncDevicesNow() }, extraNote = driveAccountStatusNote(viewModel))
 
     // 2. Problems next.
     // A device silent for months holds back the cleanup of old sync history: a suggestion only.
@@ -1250,6 +1252,13 @@ private fun CloudPoint(title: String, detail: String) {
 internal fun CloudSyncCard(viewModel: VaultViewModel) {
     val status by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
     val checkInterval by com.privatevault.app.sync.CloudSyncRunner.checkInterval.collectAsStateWithLifecycle()
+    // One Google account for the whole group (drive-account spec 5): kept current while this card shows.
+    val driveView by viewModel.driveAccount.collectAsStateWithLifecycle()
+    DriveAccountUpdates(viewModel, status)
+    val differs = driveView?.state == com.privatevault.app.sync.DriveAccountState.DIFFERS
+    val offered = driveView.offeredEmail()
+    var moveTo by remember { mutableStateOf<com.privatevault.app.sync.DrivePick.Confirm?>(null) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var waiting by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
@@ -1264,12 +1273,12 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
             try { viewModel.connectGoogleDrive(result.data, fromGoogle = true) } finally { waiting = false }
         }
     }
-    val connect: () -> Unit = {
+    val connectWith: (String?) -> Unit = { picked ->
         waiting = true
         scope.launch {
             var opened = false
             try {
-                viewModel.connectGoogleDrive()?.let { screen ->
+                viewModel.connectGoogleDrive(picked = picked)?.let { screen ->
                     googleScreen.launch(androidx.activity.result.IntentSenderRequest.Builder(screen).build())
                     opened = true
                 }
@@ -1278,11 +1287,22 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
             finally { if (!opened) waiting = false }
         }
     }
-    val (chipKind, chipLabel) = when {
-        status.syncing -> StatusKind.PROGRESS to "Syncing"
-        status.needsSignIn -> StatusKind.WARNING to "Sign in again"
-        status.lastError != null -> StatusKind.WARNING to "Needs attention"
-        else -> StatusKind.SUCCESS to "On"
+    val connect: () -> Unit = { connectWith(null) }
+    // "Use another Google account": the move on the managing device, or a plain choice (spec 5.1, 6.4).
+    val pickAccount = rememberGoogleAccountPicker(onPicked = { email ->
+        when (val pick = viewModel.pickDriveAccount(email)) {
+            is com.privatevault.app.sync.DrivePick.Confirm -> { moveTo = pick }
+            is com.privatevault.app.sync.DrivePick.Connect -> connectWith(pick.email)
+            else -> {}
+        }
+    }, onFailed = { viewModel.notify(context.getString(R.string.drive_account_picker_failed), StatusKind.ERROR) })
+    val (chipKind, chipLabel) = when (com.privatevault.app.sync.DriveAccountRules.chip(status.syncing, differs,
+            status.needsSignIn, status.lastError != null)) {
+        com.privatevault.app.sync.DriveAccountChip.SYNCING -> StatusKind.PROGRESS to "Syncing"
+        com.privatevault.app.sync.DriveAccountChip.DIFFERENT -> StatusKind.WARNING to stringResource(R.string.drive_account_chip_different)
+        com.privatevault.app.sync.DriveAccountChip.SIGN_IN -> StatusKind.WARNING to "Sign in again"
+        com.privatevault.app.sync.DriveAccountChip.ATTENTION -> StatusKind.WARNING to "Needs attention"
+        com.privatevault.app.sync.DriveAccountChip.ON -> StatusKind.SUCCESS to "On"
     }
     HairlineCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1291,24 +1311,36 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(if (status.connected) "Google Drive" else "Sync when your devices are apart",
                         modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                    Text(if (status.connected) status.account else "Optional. Uses your own Google Drive, not a Nuvori server.",
+                    Text(if (status.connected) status.account
+                        else offered?.let { stringResource(R.string.drive_account_offer_subtitle, it) }
+                            ?: "Optional. Uses your own Google Drive, not a Nuvori server.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (status.connected) StatusChip(chipKind, chipLabel)
             }
             if (!status.connected) {
+                driveView?.let { DrivePeersDifferBanner(it) }
                 CloudPoint(stringResource(R.string.works_anywhere), stringResource(R.string.your_devices_sync_through_your_drive_whe))
                 CloudPoint(stringResource(R.string.google_can_t_read_it), stringResource(R.string.every_change_is_encrypted_on_this_device))
                 CloudPoint(stringResource(R.string.only_a_hidden_nuvori_folder), stringResource(R.string.nuvori_can_t_see_or_change_your_other_dr))
-                CloudPoint(stringResource(R.string.one_account_for_all_devices), stringResource(R.string.use_the_same_google_account_on_every_dev))
-                SettingsPrimaryButton(if (waiting) "Waiting for Google…" else "Connect Google Drive", onClick = connect,
-                    icon = NuvoriIcons.Cloud, enabled = !waiting)
+                CloudPoint(stringResource(R.string.one_account_for_all_devices),
+                    offered?.let { stringResource(R.string.drive_account_offer_point, it) }
+                        ?: stringResource(R.string.use_the_same_google_account_on_every_dev))
+                SettingsPrimaryButton(if (waiting) "Waiting for Google…"
+                    else offered?.let { stringResource(R.string.drive_account_connect, it) } ?: "Connect Google Drive",
+                    onClick = connect, icon = NuvoriIcons.Cloud, enabled = !waiting)
+                if (com.privatevault.app.sync.DriveAccountRules.offersOtherAccount(driveView))
+                    SettingsSecondaryButton(stringResource(R.string.drive_account_use_another), onClick = pickAccount,
+                        icon = NuvoriIcons.LogIn, enabled = !waiting)
             } else {
-                if (status.needsSignIn) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
+                // This device on another account than the group's: switching also answers a needed sign-in.
+                driveView?.takeIf { differs }?.let { DriveDiffersBanner(it, waiting, onSwitch = connect) }
+                if (status.needsSignIn) { if (!differs) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
                     message = stringResource(R.string.access_was_removed_or_expired_nothing_is),
-                    actionLabel = if (waiting) null else "Sign in again", onAction = connect)
+                    actionLabel = if (waiting) null else "Sign in again", onAction = connect) }
                 else status.lastError?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.last_drive_sync_didn_t_finish), message = it) }
+                driveView?.let { DrivePeersDifferBanner(it) }
                 Text("Last Drive sync: ${if (status.lastSyncAt > 0) relativeTime(status.lastSyncAt, now) else "not yet"}",
                     style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.check_google_drive_every), style = MaterialTheme.typography.labelLarge)
@@ -1336,9 +1368,15 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.your_drive_stores_encrypted_changes_only),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (com.privatevault.app.sync.DriveAccountRules.offersOtherAccount(driveView))
+                    SettingsSecondaryButton(stringResource(R.string.drive_account_use_another), onClick = pickAccount,
+                        icon = NuvoriIcons.LogIn, enabled = !waiting)
                 SettingsSecondaryButton(stringResource(R.string.disconnect), onClick = { confirmDisconnect = true }, icon = NuvoriIcons.LogOut)
             }
         }
+    }
+    moveTo?.let { move ->
+        DriveMoveConfirm(move.from, move.to, onMove = { moveTo = null; connectWith(move.to) }, onDismiss = { moveTo = null })
     }
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false },
         title = { Text(stringResource(R.string.disconnect_google_drive_on_this_device)) },

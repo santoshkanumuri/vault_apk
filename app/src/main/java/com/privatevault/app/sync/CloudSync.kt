@@ -279,15 +279,22 @@ internal data class CloudSyncState(
     /** Per author, when this device last uploaded a range again for a device stuck below it (M6). */
     @SerializedName("reuploadedAt") val reuploadedAt: Map<String, Long> = emptyMap(),
     /** When this device last listed the whole folder; an incremental listing can miss a late file (L3). */
-    @SerializedName("fullListedAt") val fullListedAt: Long = 0L) {
+    @SerializedName("fullListedAt") val fullListedAt: Long = 0L,
+    /**
+     * Drive's id of [account] (`permissionId`), "" until known: a connection saved before this field
+     * learns it once on its next pass ([DriveAccountRules], shared spec drive-account 6.6).
+     */
+    @SerializedName("accountId") val accountId: String = "",
+    /** When this device connected [account] (RFC 3339 UTC, whole seconds); kept by a sign-in again with the same account. */
+    @SerializedName("connectedAt") val connectedAt: String = "") {
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     fun normalized() = CloudSyncState(enabled, account ?: "", vaultId ?: "", covered ?: emptyMap(),
         cursor ?: "", progressDigest ?: "", lastSyncAt, progressWrittenAt, driveCompactedAt, relayRefill,
-        reuploadedAt ?: emptyMap(), fullListedAt)
+        reuploadedAt ?: emptyMap(), fullListedAt, accountId ?: "", connectedAt ?: "")
 
     /** The same connection with the pass state of another group cleared. */
     fun forGroup(groupVaultId: String) = if (vaultId == groupVaultId) this
-        else CloudSyncState(enabled, account, groupVaultId)
+        else CloudSyncState(enabled, account, groupVaultId, accountId = accountId, connectedAt = connectedAt)
 }
 
 /** The transport state a cloud pass reads and writes. [LockedSyncStore] is the production one. */

@@ -90,5 +90,13 @@ class CloudSyncFormatTest {
         assertEquals("2026-11-12T09:50:00Z", CloudSyncPass.relistFrom("2026-11-12T10:00:00.000Z"))
         assertNull(CloudSyncPass.relistFrom(""))
         assertNotNull(CloudSyncState().forGroup("v").normalized())
+        // The Drive account id and connect time belong to the connection, not to a group's pass state.
+        val connection = CloudSyncState(enabled = true, account = "ada@example.com", vaultId = "a", cursor = "c",
+            accountId = "111", connectedAt = "2026-12-01T10:00:00Z")
+        assertEquals(CloudSyncState(enabled = true, account = "ada@example.com", vaultId = "b", accountId = "111",
+            connectedAt = "2026-12-01T10:00:00Z"), connection.forGroup("b"))
+        // A file from before the fields reads them as "".
+        val older = com.google.gson.Gson().fromJson("""{"enabled":true,"account":"ada@example.com"}""", CloudSyncState::class.java).normalized()
+        assertEquals("" to "", older.accountId to older.connectedAt)
     }
 }

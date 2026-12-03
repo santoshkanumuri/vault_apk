@@ -41,6 +41,18 @@ internal class GoogleDrive(private val access: DriveAccess) : CloudDrive {
         return runCatching { json.getAsJsonObject("user").get("emailAddress").asString }.getOrNull() ?: "Google account"
     }
 
+    /**
+     * The signed-in account's address and Drive's stable id for it (`permissionId`), from the same call as
+     * [account] with one more field. Works with the `drive.appdata` scope alone (shared spec D4).
+     */
+    fun user(): DriveUser {
+        val json = send { bearer -> readJson(call("GET", "$ABOUT_URL?fields=${percent("user(emailAddress,permissionId)")}", bearer)) }
+        val user = runCatching { json.getAsJsonObject("user") }.getOrNull()
+        fun text(key: String) = runCatching { user?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString }.getOrNull()
+        return DriveUser(text("emailAddress")?.trim()?.takeIf(DriveAccountRules::validEmail),
+            text("permissionId")?.takeIf(DriveAccountRules::validId).orEmpty())
+    }
+
     override fun list(modifiedAfter: String?): List<CloudFile> {
         val query = if (modifiedAfter != null) "trashed = false and modifiedTime > '${modifiedAfter.replace("'", "")}'"
             else "trashed = false"
@@ -285,6 +297,11 @@ internal class GoogleDrive(private val access: DriveAccess) : CloudDrive {
     }
 }
 
+/** Who is signed in: [email] is null when Google sent no usable address, [id] is "" when it sent no id. */
+internal data class DriveUser(val email: String?, val id: String) {
+    override fun toString() = "DriveUser(…)"
+}
+
 /** An access token for one pass. [refresh] drops a token Google rejected. */
 internal interface DriveAccess {
     fun token(): String
@@ -305,22 +322,33 @@ internal object GoogleDriveSignIn {
         data class Token(val accessToken: String) : Outcome
         /** Google must show its consent or account screen first. */
         data class NeedsUser(val intent: PendingIntent) : Outcome
-        data class Failed(val message: String) : Outcome
+        data class Failed(val message: String, val reason: FailReason = FailReason.OTHER) : Outcome
         data object Canceled : Outcome
     }
 
+    /** Why a sign-in failed, so a preselected account's failure can be told from a network or setup problem. */
+    enum class FailReason { OFFLINE, NO_PLAY_SERVICES, NOT_REGISTERED, OTHER }
+
     const val NO_PLAY_SERVICES = "Google Drive sync needs Google Play services, which are missing or out of date on this device. Nothing changed."
 
-    private fun request(): AuthorizationRequest = AuthorizationRequest.builder()
-        .setRequestedScopes(listOf(Scope(GoogleDrive.SCOPE))).build()
+    /** With an [account] (an address on this device), Google uses that account instead of the default one. */
+    private fun request(account: String?): AuthorizationRequest = AuthorizationRequest.builder()
+        .setRequestedScopes(listOf(Scope(GoogleDrive.SCOPE)))
+        .apply { if (account != null) setAccount(android.accounts.Account(account, GOOGLE_ACCOUNT_TYPE)) }
+        .build()
+
+    const val GOOGLE_ACCOUNT_TYPE = "com.google"
 
     fun available(context: Context): Boolean =
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
 
-    /** Blocking; call off the main thread. */
-    fun authorize(context: Context): Outcome {
-        if (!available(context)) return Outcome.Failed(NO_PLAY_SERVICES)
-        return outcome { Tasks.await(Identity.getAuthorizationClient(context).authorize(request()), 60, TimeUnit.SECONDS) }
+    /**
+     * Blocking; call off the main thread. [account] preselects that Google account (shared spec 6.1);
+     * null uses the app's default account, as Drive backup does.
+     */
+    fun authorize(context: Context, account: String? = null): Outcome {
+        if (!available(context)) return Outcome.Failed(NO_PLAY_SERVICES, FailReason.NO_PLAY_SERVICES)
+        return outcome { Tasks.await(Identity.getAuthorizationClient(context).authorize(request(account)), 60, TimeUnit.SECONDS) }
     }
 
     /** Reads the answer of Google's screen that [Outcome.NeedsUser] opened. */
@@ -351,24 +379,29 @@ internal object GoogleDriveSignIn {
         // The status code only; never the token or account. It tells a setup problem from a cancel.
         android.util.Log.w("NuvoriDrive", "Google authorization failed: status=${api?.statusCode} ${failure.javaClass.simpleName}")
         when {
-            failure is TimeoutException -> Outcome.Failed(CloudError.OFFLINE.message)
-            api?.statusCode == CommonStatusCodes.NETWORK_ERROR -> Outcome.Failed(CloudError.OFFLINE.message)
+            failure is TimeoutException -> Outcome.Failed(CloudError.OFFLINE.message, FailReason.OFFLINE)
+            api?.statusCode == CommonStatusCodes.NETWORK_ERROR -> Outcome.Failed(CloudError.OFFLINE.message, FailReason.OFFLINE)
             api?.statusCode == CommonStatusCodes.CANCELED -> Outcome.Canceled
             api?.statusCode == CommonStatusCodes.DEVELOPER_ERROR ->
-                Outcome.Failed("Google doesn't recognize this copy of Nuvori (Google code 10). Google Drive sync isn't set up for it. Sync over Wi-Fi works as usual.")
+                Outcome.Failed("Google doesn't recognize this copy of Nuvori (Google code 10). Google Drive sync isn't set up for it. Sync over Wi-Fi works as usual.",
+                    FailReason.NOT_REGISTERED)
             else -> Outcome.Failed("Couldn't connect Google Drive (Google code ${api?.statusCode ?: "none"}). Try again.")
         }
     }
 }
 
-/** Tokens for background passes: no screen can be shown, so a needed consent is [CloudError.AUTH]. */
-internal class GoogleDriveAccess(private val context: Context) : DriveAccess {
+/**
+ * Tokens for background passes: no screen can be shown, so a needed consent is [CloudError.AUTH].
+ * Drive sync passes its saved [account] (shared spec D10), so a phone with two Google accounts never
+ * syncs into whichever is the default; Drive backup passes none.
+ */
+internal class GoogleDriveAccess(private val context: Context, private val account: String? = null) : DriveAccess {
     private var token: String? = null
 
-    override fun token(): String = token ?: when (val outcome = GoogleDriveSignIn.authorize(context)) {
+    override fun token(): String = token ?: when (val outcome = GoogleDriveSignIn.authorize(context, account)) {
         is GoogleDriveSignIn.Outcome.Token -> outcome.accessToken.also { token = it }
         is GoogleDriveSignIn.Outcome.Failed ->
-            throw CloudException(if (outcome.message == CloudError.OFFLINE.message) CloudError.OFFLINE else CloudError.AUTH)
+            throw CloudException(if (outcome.reason == GoogleDriveSignIn.FailReason.OFFLINE) CloudError.OFFLINE else CloudError.AUTH)
         else -> throw CloudException(CloudError.AUTH)
     }
 

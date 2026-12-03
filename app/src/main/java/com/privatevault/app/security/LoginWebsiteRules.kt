@@ -34,31 +34,30 @@ internal fun newLinkedWebsite(input: String, website: String, autofillOrigins: S
 
 /** How a saved login relates to the website where autofill offers to save a password. */
 internal enum class SaveMatch {
-    /** Its website (an https address or a bare host) or one of its linked websites is this origin. */
+    /** It fills on this origin without asking: its website or a linked website is this origin or its "www." twin. */
     EXACT,
     /** One of them is another page of the same site, such as example.com for accounts.example.com. */
     SAME_SITE,
 }
 
 /**
- * Where [entry] stands for a password saved at [origin]. Same site means an equal registrable domain under the full
- * Public Suffix List, private section included, so a.github.io and b.github.io stay apart. http websites never
- * count. Null for anything but a login, or when [origin] is not an exact https origin.
+ * Where [entry] stands for a password saved at [origin], by the rule autofill fills by ([loginMatch]). Same site means
+ * an equal registrable domain under the full Public Suffix List, private section included, so a.github.io and
+ * b.github.io stay apart. An http website counts as its https origin. Null for anything but a login, or when [origin]
+ * is not an exact https origin.
  */
 internal fun browserSaveMatch(entry: VaultEntry, origin: String): SaveMatch? {
-    if (entry.type != EntryType.PASSWORD || httpsOrigin(origin) != origin) return null
-    val saved = savedLoginOrigins(entry)
-    if (origin in saved) return SaveMatch.EXACT
-    val site = registrableDomain(origin) ?: return null
-    return SaveMatch.SAME_SITE.takeIf { saved.any { registrableDomain(it) == site } }
+    if (entry.type != EntryType.PASSWORD) return null
+    return when (loginMatch(entry.tertiaryValue, entry.autofillOrigins, origin)) {
+        LoginMatch.EXACT -> SaveMatch.EXACT
+        LoginMatch.SAME_SITE -> SaveMatch.SAME_SITE
+        LoginMatch.NONE -> null
+    }
 }
 
 /** The saved website that makes [entry] a same-site match for [origin], to name it; null for any other match. */
-internal fun sameSiteSavedWebsite(entry: VaultEntry, origin: String): String? {
-    if (browserSaveMatch(entry, origin) != SaveMatch.SAME_SITE) return null
-    val site = registrableDomain(origin) ?: return null
-    return savedLoginOrigins(entry).firstOrNull { registrableDomain(it) == site }
-}
+internal fun sameSiteSavedWebsite(entry: VaultEntry, origin: String): String? =
+    if (entry.type != EntryType.PASSWORD) null else sameSiteLoginOrigin(entry.tertiaryValue, entry.autofillOrigins, origin)
 
 /**
  * The logins a password saved here could update, so autofill offers Update instead of a duplicate. They name the
@@ -83,11 +82,11 @@ internal fun loginSaveCandidates(
 
 /** True when [entry] already fills at [origin] without asking: the same origin test as [loginAuthorizedForDestination]. */
 private fun linkedToOrigin(entry: VaultEntry, origin: String): Boolean =
-    httpsOrigin(entry.tertiaryValue) == origin || entry.autofillOrigins.lineSequence().any { it == origin }
+    loginFillsExactly(entry.tertiaryValue, entry.autofillOrigins, origin)
 
 /**
- * True when updating [entry] with a password saved at [origin] also links it there: its website is a bare host or
- * another page of the same site. The update dialog says so before the user confirms.
+ * True when updating [entry] with a password saved at [origin] also links it there: it is saved for another page of
+ * the same site. The update dialog says so before the user confirms.
  */
 internal fun browserUpdateLinks(entry: VaultEntry, origin: String): Boolean =
     browserSaveMatch(entry, origin) != null && !linkedToOrigin(entry, origin)

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Backup and import: unencrypted exports of logins and codes. -->
+    <string name="plain_export_title">Unencrypted export</string>
+    <string name="plain_export_description">Move your logins or codes to another app. These files aren\'t encrypted.</string>
+    <string name="plain_export_logins">Export logins (unencrypted CSV)</string>
+    <string name="plain_export_codes">Export codes (unencrypted)</string>
+    <string name="plain_export_not_included">Cards, notes and other items aren\'t exported. An encrypted backup keeps everything.</string>
+
+    <string name="plain_export_logins_title">Export logins</string>
+    <string name="plain_export_codes_title">Export codes</string>
+    <string name="plain_export_logins_warning">This file isn\'t encrypted. Anyone who opens it can read every password in it. Keep it out of shared folders, and delete it after you import it.</string>
+    <string name="plain_export_codes_warning">This file isn\'t encrypted. Anyone who opens it can make your 2FA codes. Keep it out of shared folders, and delete it after you import it.</string>
+    <string name="plain_export_include_codes">Include 2FA codes</string>
+    <string name="plain_export_include_codes_hint">Adds each login\'s linked code as an otpauth link, with its setup key.</string>
+    <string name="plain_export_codes_as_file">Text file, one otpauth link per line</string>
+    <string name="plain_export_codes_as_qr">QR codes for Google Authenticator</string>
+    <string name="plain_export_password_only">Enter your master password. Fingerprint and screen lock can\'t approve an unencrypted export.</string>
+    <string name="plain_export_master_password">Master password</string>
+    <string name="plain_export_wrong_password">That isn\'t your master password.</string>
+    <string name="plain_export_checking">Checking…</string>
+    <string name="plain_export_choose_location">Choose where to save</string>
+    <string name="plain_export_show_qr">Show QR codes</string>
+
+    <!-- Google Authenticator transfer QR codes. -->
+    <string name="code_transfer_title">Transfer codes</string>
+    <string name="code_transfer_warning">Anyone who sees these QR codes can copy your codes. Show them only to your new phone\'s camera.</string>
+    <string name="code_transfer_how">In Google Authenticator, or another app that imports its transfer QR codes, scan each page in order.</string>
+    <!-- %1$d: this page; %2$d: how many pages. -->
+    <string name="code_transfer_page">Page %1$d of %2$d</string>
+    <!-- %1$s: the page text, for example "Page 1 of 3". -->
+    <string name="code_transfer_qr_description">Transfer QR code, %1$s</string>
+    <string name="code_transfer_empty">There are no codes to transfer.</string>
+    <string name="code_transfer_none">None of your codes fit these QR codes. Export them as a text file instead.</string>
+    <plurals name="code_transfer_not_supported">
+        <item quantity="one">%d code isn\'t included: these QR codes hold only 6 or 8-digit codes that change every 30 seconds. Export it as a text file instead.</item>
+        <item quantity="other">%d codes aren\'t included: these QR codes hold only 6 or 8-digit codes that change every 30 seconds. Export them as a text file instead.</item>
+    </plurals>
+    <plurals name="code_transfer_over_limit">
+        <item quantity="one">%d more code doesn\'t fit in 100 pages. Export it as a text file instead.</item>
+        <item quantity="other">%d more codes don\'t fit in 100 pages. Export them as a text file instead.</item>
+    </plurals>
+    <string name="code_transfer_next">Next page</string>
+    <string name="code_transfer_previous">Previous page</string>
+    <string name="code_transfer_done">Done</string>
+</resources>

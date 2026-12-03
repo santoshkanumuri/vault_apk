@@ -2624,6 +2624,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 if (restoreFirst) DriveBackupCard(viewModel)
                 else DriveRestoreSection(viewModel, primary = false)
                 if (initialImportChoice != FirstRunChoice.BROWSER_IMPORT) browserImportContent()
+                PlainExportSection(viewModel)
                 SettingsSection(stringResource(R.string.exact_duplicate_passwords),
                     description = stringResource(R.string.find_password_entries_whose_saved_fields)) {
                     SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,

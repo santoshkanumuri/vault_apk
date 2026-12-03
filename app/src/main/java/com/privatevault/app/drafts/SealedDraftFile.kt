@@ -2,6 +2,8 @@ package com.privatevault.app.drafts
 
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * The one kept draft, in `noBackupFilesDir` (never in a backup: the app also turns backups off), replaced as a
@@ -17,7 +19,8 @@ internal class SealedDraftFile(private val directory: File, name: String = "edit
         directory.mkdirs()
         try {
             FileOutputStream(partial).use { out -> out.write(sealed); out.fd.sync() }
-            if (!partial.renameTo(file)) throw java.io.IOException("Couldn't keep the draft")
+            // One atomic replace. File.renameTo also replaces on Android, but not on a Windows JVM (unit tests).
+            Files.move(partial.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (failure: Exception) {
             partial.delete()
             throw failure

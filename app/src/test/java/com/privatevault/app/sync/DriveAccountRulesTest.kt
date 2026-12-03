@@ -32,6 +32,9 @@ class DriveAccountRulesTest {
         return all.keySet().filter { it !in removed }.associateWith { claim(all.get(it)) }
     }
 
+    /** Android's org.json has no `keySet()`, and unit tests compile against it. */
+    private fun JSONObject.keySet(): Set<String> = keys().asSequence().toSet()
+
     private fun account(value: JSONObject) = DriveAccount(value.getString("email"), value.getString("id"))
     private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
     private fun JSONArray.strings() = (0 until length()).map(::getString).toSet()

@@ -2924,23 +2924,6 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
     )
 }
 
-/**
- * A rough, offline strength hint for a new master password, ported from the Windows app's
- * src/lib/strength.ts so both apps say the same thing. It only advises; it never blocks.
- */
-internal fun passwordStrengthHint(password: String): String? {
-    if (password.isEmpty()) return null
-    val score = com.privatevault.app.security.passwordStrengthScore(password)
-    val label = com.privatevault.app.security.PASSWORD_STRENGTH_LABELS[score]
-    val hint = when {
-        password.length < PasswordCrypto.MIN_PASSWORD_LENGTH -> "Use at least ${PasswordCrypto.MIN_PASSWORD_LENGTH} characters."
-        score < 2 -> "Add more words, numbers or symbols."
-        score < 3 -> "A longer passphrase is even better."
-        else -> ""
-    }
-    return if (hint.isEmpty()) "Strength: $label." else "Strength: $label. $hint"
-}
-
 /** A field label inside a sentence ("Copy card number"); acronyms such as "CVV" keep their capitals. */
 private fun spokenLabel(label: String): String =
     if (label.length > 1 && label.all { it.isUpperCase() }) label else label.lowercase(Locale.ROOT)

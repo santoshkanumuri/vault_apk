@@ -27,6 +27,7 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.LoginImportAction
 import com.privatevault.app.data.LoginImportMatch
 import com.privatevault.app.data.LoginImportRequest
+import com.privatevault.app.data.importLoginsWithExtras
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
@@ -37,6 +38,9 @@ import com.privatevault.app.security.VaultKeyManager
 import com.privatevault.app.security.PasswordColumnMapping
 import com.privatevault.app.security.PasswordColumnMappingRequired
 import com.privatevault.app.security.PasswordColumnPreview
+import com.privatevault.app.security.toSavedCard
+import com.privatevault.app.security.toSavedCode
+import com.privatevault.app.security.toVaultEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -91,7 +95,10 @@ data class PasswordImportItem(
     val label: String,
     val status: PasswordImportStatus,
     val decision: PasswordImportDecision? = null,
-    val selected: Boolean = status == PasswordImportStatus.NEW
+    val selected: Boolean = status == PasswordImportStatus.NEW,
+    /** Other websites the login will fill on, shown because each is a new place autofill offers the password. */
+    val linkedWebsites: List<String> = emptyList(),
+    val hasCode: Boolean = false,
 )
 
 data class PasswordImportPreview(
@@ -101,7 +108,9 @@ data class PasswordImportPreview(
     val newCount: Int,
     val alreadySavedCount: Int,
     val conflictCount: Int,
-    val ambiguousCount: Int
+    val ambiguousCount: Int,
+    /** Codes, folders, cards and what stays behind. */
+    val extras: com.privatevault.app.security.ImportExtrasReview = com.privatevault.app.security.ImportExtrasReview(),
 )
 
 internal data class PasswordDuplicateReview(
@@ -312,6 +321,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _restoreCanMoveRole = MutableStateFlow(false)
     internal val restoreCanMoveRole = _restoreCanMoveRole.asStateFlow()
     private var pendingLoginRequests = emptyList<LoginImportRequest>()
+    /** The reviewed export's codes (by incoming login ID) and cards. Cleared with the review, and on lock. */
+    private var pendingImportFile: com.privatevault.app.security.PasswordImportFile? = null
+    private var pendingLoginCodes = emptyMap<String, com.privatevault.app.security.TotpSetup>()
     private var pendingPasswordImportUri: Uri? = null
     private val _importPreview = MutableStateFlow<PasswordImportPreview?>(null)
     val importPreview = _importPreview.asStateFlow()
@@ -325,6 +337,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelPasswordImport() {
         pendingLoginRequests = emptyList()
+        pendingImportFile = null
+        pendingLoginCodes = emptyMap()
         pendingPasswordImportUri = null
         _importPreview.value = null
         _importMapping.value = null
@@ -433,7 +447,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     internal fun previewPasswordImport(uri: Uri, mapping: PasswordColumnMapping? = null) = securedLaunch("Couldn't read that file.") {
         cancelPasswordImport()
         val activeKey = requireNotNull(sessionKey)
-        val parsed = try {
+        val file = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).buffered().use {
                     com.privatevault.app.security.readBrowserPasswords(it, mapping)
@@ -446,9 +460,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             return@securedLaunch
         }
+        val imported = file.logins.map { it to it.toVaultEntry() }
+        val parsed = imported.map { it.second }
         val unique = com.privatevault.app.security.deduplicateImportedLogins(parsed)
         if (sessionKey !== activeKey || _status.value !is VaultStatus.Unlocked) return@securedLaunch
-        val existing = dao().loginAndCodeEntries().filter { it.type == com.privatevault.app.data.EntryType.PASSWORD }
+        val savedEntries = dao().allEntries().map { it.entry }
+        val existing = savedEntries.filter { it.type == com.privatevault.app.data.EntryType.PASSWORD }
+        val loginCodes = imported.mapNotNull { (login, entry) -> login.code?.let { entry.id to it } }.toMap()
         if (sessionKey === activeKey && _status.value is VaultStatus.Unlocked) {
             val requests = unique.map { entry ->
                 val matches = existing.filter { com.privatevault.app.security.sameImportedAccount(it, entry) }
@@ -460,6 +478,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 LoginImportRequest(entry, action, matches.map(LoginImportMatch::from), matches.singleOrNull()?.id)
             }
+            // The codes this import saves, by the same rule as the import: see importedCodeOwners.
+            val (codeOwners, ambiguousCodes) = com.privatevault.app.data.importedCodeOwners(requests, loginCodes, savedEntries)
+            val linkedCodeLogins = codeOwners.mapTo(hashSetOf()) { it.incoming.id }
             val items = requests.map { request ->
                 val status = when (request.action) {
                     LoginImportAction.ADD -> PasswordImportStatus.NEW
@@ -469,14 +490,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 PasswordImportItem(request.incoming.id, request.matchedSavedEntryId,
                     "${request.incoming.title} · ${request.incoming.primaryValue}", status,
-                    if (status == PasswordImportStatus.PASSWORD_DIFFERS) PasswordImportDecision.KEEP_SAVED else null)
+                    if (status == PasswordImportStatus.PASSWORD_DIFFERS) PasswordImportDecision.KEEP_SAVED else null,
+                    linkedWebsites = request.incoming.autofillOrigins.lines().filter(String::isNotBlank),
+                    hasCode = request.incoming.id in linkedCodeLogins)
             }
+            val codeMatches = com.privatevault.app.security.matchImportedCodes(
+                savedEntries.filter { it.type == com.privatevault.app.data.EntryType.AUTHENTICATOR }.map { it.toSavedCode() },
+                (codeOwners + ambiguousCodes).map { loginCodes.getValue(it.incoming.id) } + file.separateCodes)
             pendingLoginRequests = requests
+            pendingImportFile = file
+            pendingLoginCodes = loginCodes
             _importPreview.value = PasswordImportPreview(items, parsed.size, parsed.size - unique.size,
                 items.count { it.status == PasswordImportStatus.NEW },
                 items.count { it.status == PasswordImportStatus.ALREADY_SAVED },
                 items.count { it.status == PasswordImportStatus.PASSWORD_DIFFERS },
-                items.count { it.status == PasswordImportStatus.AMBIGUOUS })
+                items.count { it.status == PasswordImportStatus.AMBIGUOUS },
+                com.privatevault.app.security.importExtrasReview(file, codeMatches,
+                    savedEntries.filter { it.type == com.privatevault.app.data.EntryType.CARD }.map { it.toSavedCard() }))
         }
     }
 
@@ -510,26 +540,50 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    fun setImportedCardSelected(index: Int, selected: Boolean) {
+        val preview = _importPreview.value ?: return
+        _importPreview.value = preview.copy(extras = preview.extras.copy(cards = preview.extras.cards.map {
+            if (it.index == index && !it.alreadySaved) it.copy(selected = selected) else it
+        }))
+    }
+
     fun confirmPasswordImport() = securedLaunch("Couldn't import the logins.") {
         val preview = _importPreview.value
-        if (preview != null) {
+        val file = pendingImportFile
+        if (preview != null && file != null) {
             require(preview?.items?.filter { it.status == PasswordImportStatus.PASSWORD_DIFFERS }
                 ?.all { it.decision != null } == true) { "Choose how to handle every changed password." }
             val selectedNewRows = preview.items.filter { it.status == PasswordImportStatus.NEW && it.selected }
                 .mapTo(hashSetOf()) { it.rowId }
             val requests = pendingLoginRequests.filter { it.action != LoginImportAction.ADD || it.incoming.id in selectedNewRows }
-            val result = requireNotNull(database).let { db ->
+            val cards = preview.extras.cards.filter { it.selected && !it.alreadySaved }.map { file.cards[it.index] }
+            val outcome = requireNotNull(database).let { db ->
                 db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
-                    importLogins(requests)
+                    importLoginsWithExtras(requests, pendingLoginCodes, file.separateCodes, cards)
                 }
             }
+            val result = outcome.logins
             cancelPasswordImport()
             refresh()
             val duplicateRows = preview?.duplicateRows ?: 0
+            val extras = listOfNotNull(
+                quantity(outcome.codesAdded, "code").takeIf { outcome.codesAdded > 0 },
+                quantity(outcome.cardsAdded, "card").takeIf { outcome.cardsAdded > 0 },
+            )
+            val skippedExtras = listOfNotNull(
+                "${quantity(outcome.codeConflicts, "code")} whose name is saved with another setup key".takeIf { outcome.codeConflicts > 0 },
+                "${quantity(outcome.cardsAlreadySaved, "card")} already saved".takeIf { outcome.cardsAlreadySaved > 0 },
+            )
             notify("Added ${quantity(result.added, "login")} and updated ${result.updated}. " +
                 "Skipped ${quantity(result.skippedExact + duplicateRows, "duplicate")} and ${quantity(result.skippedConflicts, "incoming password change")}. " +
+                (if (extras.isEmpty()) "" else "Also added ${extras.joinToString(" and ")}. ") +
+                (if (skippedExtras.isEmpty()) "" else "Skipped ${skippedExtras.joinToString(" and ")}. ") +
                 "Delete the readable export file after checking your logins.",
-                if (result.added + result.updated > 0) StatusKind.SUCCESS else StatusKind.INFO)
+                when {
+                    outcome.codeConflicts > 0 -> StatusKind.WARNING
+                    result.added + result.updated + outcome.codesAdded + outcome.cardsAdded + outcome.savedLoginsLinked > 0 -> StatusKind.SUCCESS
+                    else -> StatusKind.INFO
+                })
         }
     }
     fun cancelRestore() {
@@ -1296,11 +1350,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAutofillCopy() = securedLaunch { refresh() }
 
     fun importAuthenticatorAccounts(accounts: List<com.privatevault.app.security.TotpSetup>) = securedLaunch("Couldn't import the accounts.") {
-        require(accounts.isNotEmpty() && accounts.size <= 100)
+        require(accounts.isNotEmpty() && accounts.size <= com.privatevault.app.security.MAX_IMPORTED_CODES)
+        // Large exports go in parts, one transaction each. A part that fails leaves the earlier ones saved, and
+        // importing the file again shows them as already saved.
         val result = requireNotNull(database).let { db ->
-            db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
-                importAuthenticatorAccounts(accounts)
-            }
+            accounts.chunked(com.privatevault.app.security.CODE_IMPORT_BATCH).map { batch ->
+                db.captureEntryUpserts(deviceIdentityStore, requireNotNull(sessionKey)) {
+                    importAuthenticatorAccounts(batch)
+                }
+            }.reduce { a, b -> com.privatevault.app.data.AuthenticatorImportResult(a.added + b.added, a.alreadySaved + b.alreadySaved, a.conflicts + b.conflicts) }
         }
         refresh()
         notify("Imported ${quantity(result.added, "authenticator account")}. ${result.alreadySaved} already saved. ${quantity(result.conflicts, "conflict")} skipped.",
@@ -2162,6 +2220,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** A login's earlier passwords, newest first. Empty while the vault is locked. */
     suspend fun passwordHistory(entryId: String): List<com.privatevault.app.data.PasswordHistoryEntry> =
         database?.dao()?.passwordHistory(entryId).orEmpty()
+
+    /** Password health: each login's newest Previous passwords time, by login id. Empty while the vault is locked. */
+    suspend fun passwordChangeTimes(): Map<String, Long> =
+        database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
 
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
         dao().clearPasswordHistory(entryId)

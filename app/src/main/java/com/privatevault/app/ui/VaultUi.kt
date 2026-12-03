@@ -482,7 +482,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var folderName by remember { mutableStateOf("") }
     var folderToEdit by remember { mutableStateOf<VaultGroup?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultGroup?>(null) }
-    var sortBy by rememberSaveable { mutableStateOf("Default") }
+    val listSorts = rememberListSorts()
     val searchQuery = search.trim()
     val tab = VaultTab.entries[tabIndex]
     val categoryFolders = if (tab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == tab.type }
@@ -497,7 +497,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         VaultTab.MORE -> "More"
         VaultTab.AUTOFILL -> "Autofill details"
     }
-    val shown = remember(entries, tab, searchQuery, sortBy) { entriesForTab(entries, tab, searchQuery, sortBy) }
     val selected = entries.firstOrNull { it.entry.id == selectedId }
     val editorOpen = addType != null || editing != null
     // Scroll positions live here, one per destination, so switching tabs or opening an item and coming back
@@ -609,9 +608,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
                 switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size, openSettings) })
             else {
-                val results = remember(entries, searchQuery) { entriesForTab(entries, VaultTab.HOME, searchQuery, "Default") }
-                GlobalSearchResults(results, groups.filter { it.folderType != null &&
-                    (it.name.contains(searchQuery, true) || it.notes.contains(searchQuery, true)) }, searchQuery,
+                val searchIndex = remember(entries) { VaultSearchIndex(entries) }
+                val results = remember(searchIndex, searchQuery) { searchVault(searchIndex, searchQuery) }
+                GlobalSearchResults(results, groups.filter { it.folderType != null && folderMatches(it, searchQuery) }, searchQuery,
                     { folder -> navigate { tabIndex = VaultTab.entries.first { it.type == folder.folderType }.ordinal; selectedFolderId = folder.id; search = "" } },
                     selectEntry, Modifier.fillMaxSize())
             }
@@ -629,14 +628,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 signIns = { openSettings("Sign-ins") }, signInCount = signInMethods.size,
                 devicesSubtitle = devicesSubtitle(homeSync))
             else -> {
-                // Each tab computes its own list so an outgoing tab never shows the incoming tab's items.
-                val tabEntries = if (shownTab == tab) shown
-                    else remember(entries, shownTab) { entriesForTab(entries, shownTab, "", sortBy) }
+                // Each tab computes its own list (TypeListUi.kt) so an outgoing tab never shows the incoming tab's items.
                 val tabFolders = if (shownTab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == shownTab.type }
                 val tabFolder = if (shownTab == tab) selectedFolder else null
-                CategoryCollection(shownTab, tabEntries, tabFolders, tabFolder,
-                    if (shownTab == VaultTab.CARDS || shownTab != tab) "" else searchQuery, sortBy,
-                    { sortBy = it }, { id -> navigate { selectedFolderId = id; selectedId = null } },
+                TypeCollection(shownTab, entries, tabFolders, tabFolder,
+                    if (shownTab == VaultTab.CARDS || shownTab != tab) "" else searchQuery, listSorts,
+                    { id -> navigate { selectedFolderId = id; selectedId = null } },
                     { folderToEdit = it; folderName = it?.name.orEmpty(); showFolderEditor = true },
                     { folderToDelete = it }, selectedId, selectEntry, onCopySecret, onBiometricAction, Modifier.fillMaxSize(),
                     listState = listStates.getValue(shownTab), cardScroll = cardScroll,
@@ -1089,7 +1086,7 @@ private fun EntryCollection(
 
 /** A list row whose long-press offers the same copy shortcuts as Home. */
 @Composable
-private fun EntryRowWithActions(item: EntryWithDetails, index: Int, count: Int, selected: Boolean, includeType: Boolean,
+internal fun EntryRowWithActions(item: EntryWithDetails, index: Int, count: Int, selected: Boolean, includeType: Boolean,
     copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, modifier: Modifier = Modifier, open: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val actions = remember(item.entry) { copyActions(item.entry, copy, authenticate) }
@@ -1273,7 +1270,7 @@ internal fun BackIcon(onClick: () -> Unit) {
 
 /** Calm empty state: tinted icon, one line, and the action that fills it. */
 @Composable
-private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String?, modifier: Modifier,
+internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String?, modifier: Modifier,
     actionLabel: String? = null, onAction: (() -> Unit)? = null, tintIndex: Int = 0) {
     Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2167,7 +2164,7 @@ private fun GroupEntryDetails(
                         "PIN or postal code" to profile.postalCode, "Country" to profile.country)
                         .filter { it.second.isNotBlank() }.forEach { (label, value) -> PlainRow(label, value, copy) }
                 }
-                EntryType.AUTHENTICATOR -> TotpTile(entry, copy, open)
+                EntryType.AUTHENTICATOR -> CodeTile(entry, copy, open = null)
                 EntryType.CARD -> Unit
             }
             if (entry.type != EntryType.NOTE && entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)

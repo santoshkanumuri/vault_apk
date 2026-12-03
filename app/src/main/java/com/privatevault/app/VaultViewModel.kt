@@ -194,6 +194,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val syncManagerDeviceId = _syncManagerDeviceId.asStateFlow()
     private val _authorityTransfer = MutableStateFlow<AuthorityTransferState?>(null)
     val authorityTransfer = _authorityTransfer.asStateFlow()
+    /** The newest completed handoff of the managing role in the signed history, for "Replace this phone". */
+    private val _lastAuthorityTransfer = MutableStateFlow<com.privatevault.app.sync.ReplaceTransfer?>(null)
+    internal val lastAuthorityTransfer = _lastAuthorityTransfer.asStateFlow()
     private val _masterPasswordSwitch = MutableStateFlow<MasterPasswordSwitchState?>(null)
     /** Non-null while this phone owes a switch to its managing device's new master password; sync waits until then. */
     val masterPasswordSwitch = _masterPasswordSwitch.asStateFlow()
@@ -1213,6 +1216,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _lostManager.value = null
         _syncManagerDeviceId.value = null
         _authorityTransfer.value = null
+        _lastAuthorityTransfer.value = null
         _masterPasswordSwitch.value = null
         _canHostDevicePairing.value = false
         _syncConflicts.value = emptyList()
@@ -2313,6 +2317,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _authorityTransfer.value = membership?.pendingTransferDeviceId?.let {
             AuthorityTransferState(it, membership.transferAccepted)
         }
+        _lastAuthorityTransfer.value = membership?.events?.lastOrNull { it.action == com.privatevault.app.sync.MembershipAction.TRANSFER }
+            ?.let { com.privatevault.app.sync.ReplaceTransfer(it.issuerDeviceId, it.subjectDeviceId) }
         masterPassword.onSuccess { state ->
             val pending = state?.pending
             _masterPasswordSwitch.value = pending?.let { MasterPasswordSwitchState(it.managerName, it.epoch) }

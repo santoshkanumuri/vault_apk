@@ -450,7 +450,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val file = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).buffered().use {
-                    com.privatevault.app.security.readPasswordExport(it, mapping)
+                    com.privatevault.app.security.readBrowserPasswords(it, mapping)
                 }
             }
         } catch (required: PasswordColumnMappingRequired) {
@@ -2194,6 +2194,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** A login's earlier passwords, newest first. Empty while the vault is locked. */
     suspend fun passwordHistory(entryId: String): List<com.privatevault.app.data.PasswordHistoryEntry> =
         database?.dao()?.passwordHistory(entryId).orEmpty()
+
+    /** Password health: each login's newest Previous passwords time, by login id. Empty while the vault is locked. */
+    suspend fun passwordChangeTimes(): Map<String, Long> =
+        database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
 
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
         dao().clearPasswordHistory(entryId)

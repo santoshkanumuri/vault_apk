@@ -584,6 +584,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
             if (editorType == EntryType.AUTHENTICATOR)
                 AuthenticatorEditor(editing, groups.filter { it.folderType == null }, editorGroups, viewModel, dismiss, save)
+            else if (editorType == EntryType.CARD) CardEditor(editing, groups, editorGroups, viewModel, dismiss, save)
             else EntryEditor(editing, editorType, groups, editorGroups, viewModel, dismiss, save)
         }
     }
@@ -619,6 +620,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val tabContent: @Composable (VaultTab) -> Unit = { shownTab ->
         when (shownTab) {
             VaultTab.HOME -> homeContent(Modifier.fillMaxSize())
+            VaultTab.CARDS -> CardsWallet(
+                remember(entries) { entries.filter { it.entry.type == EntryType.CARD }.sortedBy { it.entry.sortOrder } },
+                listStates.getValue(VaultTab.CARDS), selectedId, selectEntry, onCopySecret, onBiometricAction,
+                { navigate { addType = EntryType.CARD } }, Modifier.fillMaxSize()
+            )
             VaultTab.MORE -> MoreScreen(groups.count { it.folderType == null }, entries, { showGroups = true },
                 { selectTab(VaultTab.QUESTIONS.ordinal) }, { selectTab(VaultTab.NOTES.ordinal) },
                 { selectTab(VaultTab.AUTOFILL.ordinal) }, { openSettings(null) },
@@ -652,10 +658,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var lastSelected by remember { mutableStateOf<EntryWithDetails?>(null) }
     if (selected != null) lastSelected = selected
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null)
+        val covered = !wide && (editorOpen || selected != null) || showPasswordHealth
         Scaffold(
             modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
@@ -682,7 +689,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                     transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                     val item = entries.firstOrNull { it.entry.id == id }
                                     if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true)
+                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
                                     else EmptyDetail(Modifier.fillMaxSize())
                                 }
                             }
@@ -691,6 +698,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         }
+        // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
+        PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
+            openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
         androidx.compose.animation.AnimatedVisibility(!wide && selected != null && !editorOpen,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
@@ -713,7 +723,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize())
+                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry)
                     }
                 }
             }
@@ -748,7 +758,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {
             SettingsDialog(viewModel, initialImportChoice,
-                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage) {
+                copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage,
+                openPasswordHealth = {
+                    showSettings = false; initialImportChoice = null; settingsPage = null
+                    selectedId = null; showPasswordHealth = true
+                }) {
                 showSettings = false; initialImportChoice = null; settingsPage = null
             }
         }
@@ -1448,7 +1462,7 @@ private fun CompactCardAction(label: String, accessibleLabel: String? = null, ac
 }
 
 @Composable
-internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false) {
+internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {}) {
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1531,7 +1545,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (item.entry.type == EntryType.CARD) {
+            // Cards use the calm wallet details (ui/cards); the older card rows below are no longer reached.
+            if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
+                CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
+            } else if (item.entry.type == EntryType.CARD) {
                 item {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CardFace(item.entry, Modifier.widthIn(max = 560.dp).fillMaxWidth().aspectRatio(CARD_ASPECT_RATIO), copy, authenticate) {}
@@ -1932,7 +1949,8 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                 }
                 EntryType.PASSWORD -> {
                     item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.username)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { SecretField(stringResource(R.string.password), secondary) { secondary = it } }
+                    item { SecretField(stringResource(R.string.password), secondary,
+                        supporting = passwordReuseHint(existing?.id, secondary, tertiary, title, vaultEntries)) { secondary = it } }
                     item { OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.website_url)) }, supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                     item { LinkedWebsitesEditor(tertiary, loginOrigins) { loginOrigins = it } }
                     item { LoginOptions(loginApps, loginSignatures, linkedCode,
@@ -2196,7 +2214,8 @@ private fun SecurityChoices(title: String, explanation: String, selected: Long, 
 
 @Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
-    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, close: () -> Unit) {
+    copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, openPasswordHealth: (() -> Unit)? = null,
+    close: () -> Unit) {
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val savedAuthenticatorEntries by viewModel.entries.collectAsStateWithLifecycle()
@@ -2602,6 +2621,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,
                         onClick = viewModel::checkPasswordDuplicates)
                 }
+                openPasswordHealth?.let { PasswordHealthSettingsSection(it) }
             }
             if (page == "Security") {
                 SettingsPrimaryButton(stringResource(R.string.lock_now), icon = NuvoriIcons.Lock,
@@ -2906,21 +2926,8 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
  */
 internal fun passwordStrengthHint(password: String): String? {
     if (password.isEmpty()) return null
-    val lower = password.lowercase(Locale.ROOT)
-    var pool = 0
-    if (password.any { it in 'a'..'z' }) pool += 26
-    if (password.any { it in 'A'..'Z' }) pool += 26
-    if (password.any { it in '0'..'9' }) pool += 10
-    if (password.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' }) pool += 33
-    val unique = password.toSet().size.toDouble()
-    var bits = kotlin.math.log2(maxOf(pool, 1).toDouble()) * password.length *
-        minOf(1.0, unique / maxOf(4.0, password.length * 0.6))
-    val common = listOf("password", "123456", "qwerty", "letmein", "welcome", "admin", "iloveyou", "monkey", "dragon", "abc123", "nuvori")
-    if (common.any { lower.contains(it) }) bits -= 25
-    if (Regex("(.)\\1{2,}").containsMatchIn(password)) bits -= 10
-    if (Regex("^(?:[a-zA-Z]+|\\d+)$").matches(password)) bits -= 8
-    val score = when { bits < 35 -> 0; bits < 50 -> 1; bits < 65 -> 2; bits < 85 -> 3; else -> 4 }
-    val label = listOf("Weak", "Fair", "Good", "Strong", "Very strong")[score]
+    val score = com.privatevault.app.security.passwordStrengthScore(password)
+    val label = com.privatevault.app.security.PASSWORD_STRENGTH_LABELS[score]
     val hint = when {
         password.length < PasswordCrypto.MIN_PASSWORD_LENGTH -> "Use at least ${PasswordCrypto.MIN_PASSWORD_LENGTH} characters."
         score < 2 -> "Add more words, numbers or symbols."

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The calm wallet on the Cards tab (Cards design, concept A): gallery, details, Add card and tap to fill. -->
+<resources>
+    <!-- Card face -->
+    <string name="cw_face_untitled">Card</string>
+    <string name="cw_kind_credit">Credit</string>
+    <string name="cw_kind_debit">Debit</string>
+    <string name="cw_kind_word_credit">credit</string>
+    <string name="cw_kind_word_debit">debit</string>
+    <string name="cw_face_expires">Expires</string>
+    <string name="cw_security_code">Security code</string>
+    <string name="cw_back_note">%1$s, ending %2$s</string>
+
+    <!-- Spoken labels: joined with commas into one sentence per card -->
+    <string name="cw_label_type">%1$s card</string>
+    <string name="cw_label_type_ending">%1$s card ending %2$s</string>
+    <string name="cw_label_expired">expired %1$s</string>
+    <string name="cw_label_expires">expires %1$s</string>
+    <string name="cw_label_expires_this_month">expires this month</string>
+    <string name="cw_label_replaced_by">replaced by the card that expires %1$s</string>
+    <string name="cw_label_replaces">replaces the %1$s card</string>
+    <string name="cw_label_kept">kept for records</string>
+    <string name="cw_label_favorite">favorite</string>
+    <string name="cw_ending">ending %1$s</string>
+
+    <!-- Gallery -->
+    <plurals name="cw_card_count">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
+    <string name="cw_filter_placeholder">Filter by name, network or last 4 digits</string>
+    <string name="cw_view_faces">Faces</string>
+    <string name="cw_view_compact">Compact</string>
+    <string name="cw_line_lost">%1$s has expired and has no replacement yet.</string>
+    <string name="cw_line_update_it">Update it</string>
+    <string name="cw_line_soon_this_month">%1$s expires at the end of this month.</string>
+    <string name="cw_line_soon">%1$s expires on %2$s.</string>
+    <string name="cw_line_show_card">Show card</string>
+    <string name="cw_line_current">Every card is current.</string>
+    <string name="cw_group_in_use">In use</string>
+    <string name="cw_group_expiring_soon">Expiring soon</string>
+    <string name="cw_group_expiring_soon_note">Within the next 90 days</string>
+    <string name="cw_group_expired">Expired</string>
+    <string name="cw_group_expired_note">Each one points to the card that replaced it</string>
+    <string name="cw_caption_replacement_saved">Replacement saved. Expires %1$s</string>
+    <string name="cw_caption_this_month">Expires at the end of this month</string>
+    <string name="cw_caption_expires">Expires %1$s</string>
+    <string name="cw_caption_replaces">Replaces the %1$s card</string>
+    <string name="cw_caption_expired">Expired %1$s</string>
+    <string name="cw_renewed">Renewed</string>
+    <string name="cw_not_renewed_yet">Not renewed yet</string>
+    <string name="cw_open_replacement">Open the replacement: %1$s</string>
+    <string name="cw_got_new_card">Got the new card?</string>
+    <string name="cw_got_new_card_label">Got the new card for %1$s? Update its expiry and security code</string>
+    <string name="cw_got_new_card_note">Update its expiry and security code</string>
+    <string name="cw_reason_same_number">Same number, new expiry %1$s</string>
+    <string name="cw_reason_same_last_four">Same last four digits, expires %1$s</string>
+    <string name="cw_reason_same_name">Likely replacement, expires %1$s</string>
+    <plurals name="cw_kept_count">
+        <item quantity="one">%1$d card kept for records</item>
+        <item quantity="other">%1$d cards kept for records</item>
+    </plurals>
+    <string name="cw_kept_show">Show cards kept for records</string>
+    <string name="cw_kept_hide">Hide cards kept for records</string>
+    <string name="cw_chip_expired">Expired</string>
+    <string name="cw_chip_this_month">This month</string>
+    <string name="cw_chip_soon">Soon</string>
+    <string name="cw_chip_replaced">Replaced</string>
+    <string name="cw_copy_number_for">Copy card number for %1$s</string>
+    <string name="cw_copy_code_for">Copy security code for %1$s, asks for your fingerprint or face</string>
+    <string name="cw_no_matches">No matches</string>
+    <string name="cw_no_matches_note">Try a name, a network or the last four digits.</string>
+    <string name="cw_clear_filter">Clear filter</string>
+    <string name="cw_add_first_card">Add your first card</string>
+    <string name="cw_empty_title">No cards yet</string>
+    <string name="cw_empty_body">Nuvori keeps each card\'s number, expiry and security code in your encrypted vault. The number stays masked, and your phone confirms it\'s you before the security code shows.</string>
+    <string name="cw_empty_sync">Cards saved on your PC appear here after the next sync.</string>
+
+    <!-- Details -->
+    <string name="cw_details_card">Card</string>
+    <string name="cw_field_number">Card number</string>
+    <string name="cw_field_holder">Name on card</string>
+    <string name="cw_field_expiry">Expiry</string>
+    <string name="cw_field_type">Type</string>
+    <string name="cw_network_not_set">network not set</string>
+    <string name="cw_not_set">Not set</string>
+    <string name="cw_show_number">Show card number</string>
+    <string name="cw_hide_number">Hide card number</string>
+    <string name="cw_copy_number">Copy card number</string>
+    <string name="cw_copy_holder">Copy name on card</string>
+    <string name="cw_copy_expiry">Copy expiry</string>
+    <string name="cw_show_code_asks">Show security code, asks for your fingerprint or face</string>
+    <string name="cw_copy_code_asks">Copy security code, asks for your fingerprint or face</string>
+    <string name="cw_hide_code">Hide security code</string>
+    <string name="cw_code_hidden_spoken">Hidden</string>
+    <string name="cw_code_asks_first">Your phone asks first</string>
+    <string name="cw_code_waiting">Waiting for your fingerprint or face</string>
+    <string name="cw_code_hides_in">Hides in %1$d s</string>
+    <string name="cw_code_copied">Copied without showing it</string>
+    <string name="cw_code_declined">Not confirmed. The security code stays hidden.</string>
+    <string name="cw_try_again">Try again</string>
+    <string name="cw_moment_waiting">Your phone is asking you to confirm it\'s you.</string>
+    <string name="cw_moment_shown">Shown on this screen only. It hides by itself.</string>
+    <string name="cw_moment_shown_amex">Amex prints this code on the front. Shown here only.</string>
+    <string name="cw_moment_copied">Copied without showing it.</string>
+    <string name="cw_moment_declined">Not confirmed. The security code stays hidden.</string>
+    <string name="cw_moment_hidden">Security code hidden.</string>
+    <string name="cw_replaced_by">Replaced by %1$s</string>
+    <string name="cw_replaced_by_ending">Replaced by %1$s, ending %2$s</string>
+    <string name="cw_open_new_card">Open new card</string>
+    <string name="cw_not_the_replacement">Not the replacement</string>
+    <string name="cw_unlinked">Noted on this phone. The cards stay unlinked.</string>
+    <string name="cw_undo">Undo</string>
+    <string name="cw_keep_question">The old card can still help with refunds and disputes. Keep it for records, or delete it.</string>
+    <string name="cw_keep_for_records">Keep for records</string>
+    <string name="cw_kept_note">Kept for records on this phone.</string>
+    <string name="cw_kept_here">Kept for records on this phone.</string>
+    <string name="cw_stop_keeping">Stop keeping</string>
+    <string name="cw_delete_old_card">Delete old card</string>
+    <string name="cw_delete_title">Delete %1$s?</string>
+    <string name="cw_expired_title">Expired at the end of %1$s</string>
+    <string name="cw_expired_note">Banks usually renew with the same number. Update the expiry and security code, and the card moves back to In use.</string>
+    <string name="cw_soon_title">Expires at the end of %1$s</string>
+    <string name="cw_soon_note">When the new card arrives, update the expiry and security code here.</string>
+    <string name="cw_update">Update</string>
+    <string name="cw_replacement_ready_title">Replacement saved</string>
+    <string name="cw_replacement_ready">%1$s is in your wallet and expires %2$s.</string>
+    <string name="cw_renew_note">Most renewals keep the number. Change only these two.</string>
+    <string name="cw_new_expiry">New expiry</string>
+    <string name="cw_expiry_placeholder">MM/YY</string>
+    <string name="cw_new_code">New security code</string>
+    <string name="cw_new_code_note">Leave empty to keep the saved code.</string>
+    <string name="cw_update_card">Update card</string>
+    <string name="cw_number_changed">The number changed</string>
+    <string name="cw_error_month">Month must be 01 to 12.</string>
+    <string name="cw_error_new_expiry">Enter the new expiry as MM/YY.</string>
+    <string name="cw_error_new_expiry_passed">That date has passed. Check the new card.</string>
+    <string name="cw_warn_code_length">%1$s codes have %2$d digits.</string>
+    <string name="cw_warn_code_length_plain">This card\'s code has %1$d digits.</string>
+
+    <!-- Add and edit -->
+    <string name="cw_add_card">Add card</string>
+    <string name="cw_edit_card">Edit card</string>
+    <string name="cw_save_card">Save card</string>
+    <string name="cw_preview_label">Preview of the card</string>
+    <string name="cw_field_name">Card name</string>
+    <string name="cw_field_name_placeholder">e.g. Travel card</string>
+    <string name="cw_scan_nfc">Fill in by tapping the card on your phone</string>
+    <string name="cw_field_network">Network</string>
+    <string name="cw_network_placeholder">Visa, Mastercard, RuPay…</string>
+    <string name="cw_network_detected">%1$s detected</string>
+    <string name="cw_network_from_number">Filled in from the number until you change it.</string>
+    <string name="cw_network_typed">You typed this. Clear it to use the detected network.</string>
+    <string name="cw_card_color">Card color</string>
+    <string name="cw_more_colors">More colors</string>
+    <string name="cw_fewer_colors">Fewer colors</string>
+    <string name="cw_error_name">Add a name.</string>
+    <string name="cw_error_number">Enter the full card number.</string>
+    <string name="cw_error_expiry">Enter the expiry as MM/YY.</string>
+    <string name="cw_error_fields">Check the marked fields, then save again.</string>
+    <string name="cw_warn_number_check">This number fails the card check. Look for a typo.</string>
+    <string name="cw_warn_number_short">Card numbers have 12 to 19 digits.</string>
+    <string name="cw_warn_expiry_passed">This date has passed. Save it only to keep an old card on record.</string>
+    <plurals name="cw_warn_details">
+        <item quantity="one">%1$d detail looks off</item>
+        <item quantity="other">%1$d details look off</item>
+    </plurals>
+    <string name="cw_warn_save_again">Check it below, or save again to keep the card as it is.</string>
+
+    <!-- Tap to fill (NFC) -->
+    <string name="cw_tap_hold">Hold your card to the back of the phone</string>
+    <string name="cw_tap_hold_note">Keep it still until the details appear. The security code is never read this way.</string>
+    <string name="cw_tap_read">Card read</string>
+    <string name="cw_tap_read_note">These details are filled in. Add the security code yourself.</string>
+    <string name="cw_tap_done">Done</string>
+    <string name="cw_tap_by_hand">Enter by hand</string>
+    <string name="cw_tap_timed_out">No card yet</string>
+    <string name="cw_tap_timed_out_note">Hold the card flat against the back of the phone, near the top, until it\'s read.</string>
+    <string name="cw_tap_moved">The card moved away</string>
+    <string name="cw_tap_moved_note">Hold it still against the phone until the details appear.</string>
+    <string name="cw_tap_unreadable">This card doesn\'t share its details</string>
+    <string name="cw_tap_unreadable_note">Some cards keep the number private over NFC. Enter this one by hand.</string>
+    <string name="cw_tap_nfc_off">NFC is off</string>
+    <string name="cw_tap_nfc_off_note">Turn on NFC in your phone\'s settings, then try again.</string>
+    <string name="cw_tap_unavailable">NFC can\'t read cards right now</string>
+    <string name="cw_tap_unavailable_note">Enter the card by hand instead.</string>
+    <string name="cw_tap_stopped">The scan stopped</string>
+    <string name="cw_tap_stopped_note">Try again, or enter the card by hand.</string>
+</resources>

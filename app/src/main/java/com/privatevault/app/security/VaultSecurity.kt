@@ -298,7 +298,8 @@ internal class VaultKeyFile(
 
     /**
      * Saves [vaultKey] under [replacement] without the current password: the managing device of this phone's sync
-     * group changed the master password, and [replacement] passed its password check (`MasterPasswordRules`).
+     * group changed the master password, and [replacement] passed its password check (`MasterPasswordRules`); or
+     * Forgot it? proved [vaultKey] with a fresh strong fingerprint or face check (`VaultViewModel.setForgottenPassword`).
      * [vaultKey] is the key of the open vault, from this session's unlock. The new wrap is opened again in memory
      * before anything is saved, so a wrong key or a fault can't leave an unopenable vault.
      */
@@ -513,13 +514,49 @@ class BiometricGate(context: Context) {
     }
 }
 
+/**
+ * The keys behind the CVV check ([CvvCheck]). They encrypt nothing kept: only a real check lets them encrypt, which
+ * proves the check happened (security review L-08). [encryptionCipher] needs a fresh Class 3 fingerprint or face;
+ * [screenLockCipher] the screen lock, for a phone without one. Enrolling a fingerprint or face invalidates the
+ * biometric key for good, so Nuvori replaces it; the new key needs a fresh check with what is enrolled now (CARD-1).
+ */
 class BiometricActionGate {
     private val alias = "private_vault_action_gate"
+    private val screenLockAlias = "nuvori_action_gate_screen_lock"
 
-    fun encryptionCipher(): Cipher {
+    fun encryptionCipher(): Cipher = cipher(alias, ::generateKey)
+
+    /** Null before Android 11, which can't tie a key to the screen lock alone. */
+    fun screenLockCipher(): Cipher? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) cipher(screenLockAlias, ::generateScreenLockKey) else null
+
+    /** A cipher from the saved key, or from a new one when there is none or Android invalidated it. */
+    private fun cipher(keyAlias: String, generate: () -> SecretKey): Cipher {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key = (keyStore.getKey(alias, null) as? SecretKey) ?: generateKey()
-        return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        return startGateKey(
+            load = { keyStore.getKey(keyAlias, null) as? SecretKey },
+            start = { key -> Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) } },
+            delete = { keyStore.deleteEntry(keyAlias) },
+            generate = generate,
+        )
+    }
+
+    /** The screen lock key: the PIN, pattern or password for each use. */
+    private fun generateScreenLockKey(): SecretKey {
+        check(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) { "Needs Android 11" }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(screenLockAlias, KeyProperties.PURPOSE_ENCRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setUserAuthenticationRequired(true)
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                        setUserAuthenticationParameters(0, KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                }
+                .build()
+        )
+        return generator.generateKey()
     }
 
     private fun generateKey(): SecretKey {

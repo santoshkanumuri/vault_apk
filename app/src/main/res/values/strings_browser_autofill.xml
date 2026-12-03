@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Autofill and codes: whether Chrome, Brave and Edge send their forms to Nuvori ("Autofill using another service"). -->
+<resources>
+    <string name="browser_autofill_service_title">Nuvori is your Autofill service</string>
+    <string name="browser_autofill_ready_message">Linked native apps and exact HTTPS sites in verified browser releases can offer logins. Supported browser forms can offer Save after you unlock and confirm.</string>
+    <string name="browser_autofill_checking">Checking whether your browsers use Nuvori</string>
+    <string name="browser_autofill_main_off_title">%1$s doesn\'t use Nuvori yet</string>
+    <string name="browser_autofill_main_off_google">Nuvori is your Autofill service, but %1$s uses Google\'s autofill, so it never asks Nuvori. Choose Autofill using another service in %1$s to fill your logins there.</string>
+    <string name="browser_autofill_main_off_own">Nuvori is your Autofill service, but %1$s uses its own autofill, so it never asks Nuvori. Choose Autofill using another service in %1$s to fill your logins there.</string>
+    <string name="browser_autofill_uses_nuvori">%1$s: uses Nuvori</string>
+    <string name="browser_autofill_uses_nuvori_unverified">%1$s: asks Nuvori, but Nuvori can\'t verify it</string>
+    <string name="browser_autofill_unverified_note">Nuvori verifies only release versions of browsers. In %1$s it lists no logins: search for the one you want and confirm before it fills.</string>
+    <string name="browser_autofill_uses_google">%1$s: uses Google\'s autofill</string>
+    <string name="browser_autofill_uses_own">%1$s: uses its own autofill</string>
+    <string name="browser_autofill_cant_tell">%1$s: can\'t tell</string>
+    <string name="browser_autofill_turn_on">Turn on</string>
+    <string name="browser_autofill_turn_on_description">Turn on Nuvori in %1$s</string>
+    <string name="browser_autofill_open_setting">Open setting</string>
+    <string name="browser_autofill_open_setting_description">Open setting in %1$s</string>
+    <string name="browser_autofill_steps">In %1$s, open Settings, tap Autofill services, then choose Autofill using another service and confirm.</string>
+    <string name="browser_autofill_steps_cant_tell">%1$s didn\'t report this setting. If its Settings has Autofill services, choose Autofill using another service there and confirm.</string>
+    <string name="browser_autofill_restart_note">After you confirm, the browser restarts. Come back here and Nuvori checks again.</string>
+</resources>

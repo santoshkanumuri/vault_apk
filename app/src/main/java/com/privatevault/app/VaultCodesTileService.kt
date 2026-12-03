@@ -12,7 +12,20 @@ import android.service.quicksettings.TileService
 import android.widget.Toast
 
 class VaultCodesTileService : TileService() {
+    // Finish setting up shows whether the tile is in Quick Settings; Android only tells the tile itself.
+    override fun onTileAdded() {
+        super.onTileAdded()
+        com.privatevault.app.setup.FinishSetupStore.setTileAdded(this, true)
+    }
+
+    override fun onTileRemoved() {
+        super.onTileRemoved()
+        com.privatevault.app.setup.FinishSetupStore.setTileAdded(this, false)
+    }
+
     override fun onStartListening() {
+        // Showing in Quick Settings means it was added, also before Finish setting up existed.
+        com.privatevault.app.setup.FinishSetupStore.setTileAdded(this, true)
         qsTile?.apply {
             label = "Quick copy"
             state = Tile.STATE_INACTIVE
@@ -44,6 +57,9 @@ internal fun requestVaultCodesTile(context: Context) {
             ComponentName(context, VaultCodesTileService::class.java), "Quick copy",
             Icon.createWithResource(context, R.drawable.ic_vault_codes), context.mainExecutor
         ) { result ->
+            if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
+                com.privatevault.app.setup.FinishSetupStore.setTileAdded(context, true)
             val text = when (result) {
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Quick copy added to Quick Settings."
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Quick copy is already in Quick Settings."

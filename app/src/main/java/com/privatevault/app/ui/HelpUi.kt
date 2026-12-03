@@ -32,11 +32,60 @@ private data class HelpAnswer(val question: String, val answer: String,
     val destination: String? = null, val action: String? = null, val section: String? = null)
 
 private val helpAnswers = listOf(
+    HelpAnswer("I lost or reset my phone",
+        "Only changes that reached another of your devices, or a backup, can come back. A paired device usually has newer changes than a backup. Treat a reset phone as a new phone.\n\n" +
+            "If the lost phone wasn't the managing device:\n" +
+            "1. On the managing device, open Devices & sync, tap Remove [phone] on its card, then confirm.\n" +
+            "2. Pair the new phone from the managing device, as in How do I pair a new phone or tablet?\n\n" +
+            "If it was the managing device and you still have a phone or tablet:\n" +
+            "1. On that phone or tablet, open Devices & sync, tap Mark [phone] as lost, then confirm.\n" +
+            "2. Tap Make this the managing device, then Start new group. It keeps its items.\n" +
+            "3. To bring in another phone or tablet, first tap Mark [phone] as lost on it. Then tap Create QR on the new managing device, and within 2 minutes tap Scan QR on the other one.\n" +
+            "4. To bring in a Windows PC, first choose Mark as lost next to Lost [phone]? in its Devices & sync. Then pair it as in How do I sync with a Windows PC?\n" +
+            "5. To add a new phone, choose Join an existing vault when you set it up and use the same master password. Then tap Create QR on the new managing device and scan it.\n" +
+            "Each device keeps its items, with no duplicates. Items that differ are kept as conflicts for you to review.\n\n" +
+            "If only a Windows PC is left:\n" +
+            "1. On the new phone, choose New vault and use the same master password as before.\n" +
+            "2. On the PC, open Devices & sync and choose Mark as lost next to Lost [phone]?\n" +
+            "3. On the new phone, open Devices & sync and tap Create QR.\n" +
+            "4. Within 2 minutes, on the PC choose Scan phone's QR, scan the code and enter the phone's master password. Confirm the matching code on both.\n" +
+            "The PC keeps its items, and they sync to the new phone.\n\n" +
+            "If you have no other device:\n" +
+            "1. On the new phone, choose Restore a backup when you set it up, and create a master password. Your old one is simplest.\n" +
+            "2. Tap Find backups in Google Drive and sign in with the old phone's Google account. For a .pvault file, tap Restore encrypted backup instead.\n" +
+            "3. Choose a backup, enter the master password the old phone had when it was made, and tap Check backup. Review it, then tap Replace vault.\n" +
+            "4. When Nuvori locks, unlock with the new phone's master password, not the backup's. Then turn on Google Drive backup.\n" +
+            "Changes made after that backup are lost. With no other device and no backup, Nuvori can't recover the vault.",
+        "Android devices", "Open Devices & sync", "Lost or new phone"),
+    HelpAnswer("Move to a new phone",
+        "Keep the old phone until the new one has everything.\n" +
+            "1. On the new phone, choose Join an existing vault when you set it up, and use the old phone's master password.\n" +
+            "2. Put both phones on the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. Within 2 minutes, tap Scan QR on the new phone and confirm the matching code on both. If you chose a different password, tap Change this empty vault's password at the password step.\n" +
+            "3. If the old phone is the managing device, tap Offer to [new phone] under Managing role on it. Let both sync, tap Accept managing role on the new phone, then tap Complete transfer on the old phone.\n" +
+            "4. On the new phone, turn on Google Drive backup in Backup and import. Set up autofill, Google Drive sync and your watch again if you use them.\n" +
+            "5. On the old phone, open Devices & sync and tap Remove this device from the group. Choose Leave and empty this device, then Leave and empty. If it asks you to sync first, tap Sync now and try again.\n" +
+            "Emptied items stay in the old phone's Recently deleted for 30 days, so uninstall Nuvori or reset that phone before you give it away. " +
+            "If the old phone is your only device, you can instead turn on Google Drive backup there, tap Back up now, then choose Restore a backup on the new phone.",
+        "Android devices", "Open Devices & sync"),
+    HelpAnswer("Google Drive sync and backup",
+        "Nuvori can use your Google Drive in two separate ways. Both store only encrypted files, in a hidden Nuvori folder.\n\n" +
+            "Google Drive sync, in Devices & sync, carries changes between your paired devices when they aren't on the same Wi-Fi. Use the same Google account on each device. It isn't a backup: it can't bring the vault back if every device is gone.\n\n" +
+            "Google Drive backup, in Backup and import, saves the whole vault on a schedule while Nuvori is unlocked, with or without paired devices. If a backup comes due while Nuvori is locked, it runs at the next unlock. A new phone restores from it.\n" +
+            "1. Open Backup and import and choose how often under Back up every.\n" +
+            "2. Tap Turn on Google Drive backup and sign in to Google.\n" +
+            "3. Enter your master password and tap Turn on.\n" +
+            "Check Last backup on that card now and then. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
+        "Backup and import", "Open Backup and import"),
     HelpAnswer("How do I pair a new phone or tablet?",
         "Set up an empty vault on the new device with the same master password. Connect both devices to the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. On the new device, tap Scan QR, then confirm the matching code on both. The new device receives a vault copy after confirmation.",
         "Android devices", "Open Devices & sync", "Pairing and syncing"),
-    HelpAnswer("How do I add a Windows PC?",
-        "Create and unlock a local Windows vault. If the PC can reach the phone, create a QR on the managing phone and scan it in Windows Sync. If the phone can reach the PC instead, choose Show QR for phone to scan in Windows Sync, then tap Scan Windows QR on the managing phone. Enter the phone's master password in Windows and confirm the matching code on both devices. Windows keeps existing local items when it receives the vault copy. Later edits do not sync with Windows yet.",
+    HelpAnswer("How do I sync with a Windows PC?",
+        "A Windows PC syncs edits both ways with your phones and tablets, over Wi-Fi or through Google Drive. Up to 2 PCs can join. Only a phone or tablet can manage the group, so you add and remove devices there.\n" +
+            "1. On the PC, create and unlock a vault, then open Devices & sync.\n" +
+            "2. On the managing device, open Devices & sync, tap Create QR and enter your master password.\n" +
+            "3. Within 2 minutes, on the PC choose Scan phone's QR. Scan the code or paste the setup link, then enter the phone's master password.\n" +
+            "4. Confirm the matching code on both devices.\n" +
+            "If the phone can't reach the PC, choose Show QR to phone on the PC instead. Then on the managing device, tap \"Scan Windows QR if the PC cannot reach this phone\" and scan it. The PC keeps the items it already had, and items your phone already has aren't added twice. Afterward the PC unlocks with the phone's master password. To sync while apart, connect Google Drive on each device with the same Google account.",
         "Android devices", "Open Devices & sync"),
     HelpAnswer("Which device creates the pairing QR?",
         "The managing device creates the QR. The new, empty device scans it. A paired device that isn't the managing device can still sync edits, but cannot invite another device.",
@@ -56,14 +105,15 @@ private val helpAnswers = listOf(
     HelpAnswer("How do I transfer management to another device?",
         "Keep both devices syncing and finish any waiting changes. On the current managing device, open Devices & sync and tap Offer to and the other device's name, under Managing role. On the other device, tap Accept managing role. Sync both again, then tap Complete transfer on the old managing device. It can still edit and sync afterward. Only an Android phone or tablet can manage the group.",
         "Android devices", "Open Devices & sync"),
-    HelpAnswer("What if I lose the managing device?",
-        "Nobody can add or remove devices in that group any more. On a phone or tablet that has your vault copy, open Devices & sync and tap Remove this device from the group under Leave the group. It keeps its items and starts a new group that it manages. Use Create QR there to pair a new, empty phone. A Windows PC first taps Leave group: choose Start with an empty vault if it has the same items, or they appear twice after it pairs. Only changes that reached a surviving device are kept. If no device has a copy, restore an encrypted backup.",
-        "Android devices", "Open Devices & sync"),
     HelpAnswer("Can this device leave sync without losing its vault?",
-        "Yes. In Devices & sync, tap Remove this device from the group under Leave the group. This device keeps its items and photos and starts a separate sync group. Finish waiting changes first. The managing device removes it from the old group when it gets the request, over Wi-Fi or Google Drive. The managing device itself must transfer the managing role first, or tap Start a separate group on this device instead; the other devices then can't add or remove members until they start a new group.",
+        "Yes. In Devices & sync, tap Remove this device from the group under Leave the group. This device keeps its items and photos and starts a separate sync group. Finish waiting changes first. The managing device removes it from the old group when it gets the request, over Wi-Fi or Google Drive. The managing device itself must transfer the managing role first, or tap Start a separate group on this device instead; the other devices then can't add or remove members until one of them marks it as lost and starts a new group.",
         "Android devices", "Open Devices & sync"),
     HelpAnswer("Can I remove a lost or old paired device?",
-        "Yes, from the managing device, in a group of any size. In Devices & sync, tap Remove and the device name on its card, then confirm. The removed device doesn't need to be online or approve. Your other devices learn about it the next time they sync, over Wi-Fi or Google Drive, and refuse its later changes. Removal can't erase data already on that device, and it doesn't change the vault's encryption keys.",
+        "Yes, from the managing device, in a group of any size. The device doesn't need to be online or approve.\n" +
+            "1. On the managing device, open Devices & sync.\n" +
+            "2. Tap Remove [device] on its card, then confirm.\n" +
+            "Your other devices learn about it the next time they sync, over Wi-Fi or Google Drive, and stop taking its new changes. Nuvori also changes the sync keys, so the removed device can't read what you add later. If the dialog says a device needs an update first, update and sync that device before you remove, or the removed device could still read new changes. Removal can't erase what's already on the removed device. If it used Google Drive sync, also remove Nuvori's access in your Google account. That can sign out your other devices too, which stops their Drive sync and backup: tap Sign in again on each device you keep. " +
+            "Finish or cancel a managing-role transfer first. To replace a lost managing device, see I lost or reset my phone.",
         "Android devices", "Open Devices & sync"),
     HelpAnswer("Why does it say Looking for your devices?",
         "Nuvori has no authenticated connection yet. Check that both devices are on the same local Wi-Fi and automatic sync is active. Some guest networks block device-to-device traffic.",
@@ -129,7 +179,8 @@ private val helpAnswers = listOf(
         "It protects this device's vault key. Nuvori cannot reset a forgotten password. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
         "Security", "Open Security"),
     HelpAnswer("How do I change my master password?",
-        "Open Security and choose Change master password. While devices share a vault, this action is unavailable because they must keep the same password. To change only this device's password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing.",
+        "Open Security and choose Change master password. While devices share a vault, this action is unavailable because they must keep the same password. To change only this device's password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
+            "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, Nuvori can't recover or reset it.",
         "Security", "Open Security"),
     HelpAnswer("How do I restore or import data?",
         "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created.",

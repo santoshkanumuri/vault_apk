@@ -1,28 +1,25 @@
 package com.privatevault.app
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.PersistableBundle
 import android.service.quicksettings.TileService
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
-import androidx.core.content.getSystemService
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
@@ -31,12 +28,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import com.privatevault.app.nfc.NfcCardReader
+import com.privatevault.app.notes.rememberSensitiveClipboard
 import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.BiometricActionGate
+import com.privatevault.app.security.CvvCheck
+import com.privatevault.app.security.cvvCheck
 
 class MainActivity : FragmentActivity() {
     companion object {
         const val ACTION_OPEN_SYNC_SETTINGS = "com.privatevault.app.OPEN_SYNC_SETTINGS"
+        /** The stale-backup notification: opens Backup and import ([BackupSettingsRequest]). */
+        const val ACTION_OPEN_BACKUP_SETTINGS = "com.privatevault.app.OPEN_BACKUP_SETTINGS"
     }
 
     private lateinit var viewModel: VaultViewModel
@@ -50,6 +52,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         syncSettingsRequested = opensSyncSettings(intent)
+        if (savedInstanceState == null && intent?.action == ACTION_OPEN_BACKUP_SETTINGS) BackupSettingsRequest.request()
         val emulatorDebug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             Build.FINGERPRINT.contains("sdk_gphone")
         if (!emulatorDebug) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -71,16 +74,20 @@ class MainActivity : FragmentActivity() {
             }
         }.also { registerReceiver(it, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
         setContent {
-            PrivateVaultApp(
-                viewModel = viewModel,
-                biometricAvailable = biometricAvailable(),
-                onBiometricUnlock = ::showBiometricPrompt,
-                onEnableDailyBiometric = ::enableDailyBiometric,
-                onBiometricAction = ::showBiometricAction,
-                onCopySecret = ::copySecret,
-                openSyncSettings = syncSettingsRequested,
-                onSyncSettingsOpened = { syncSettingsRequested = false }
-            )
+            // Copy or cut in any text field (a shown password or answer, a card number, the master password) goes
+            // through ClipboardGuard too, like the copy buttons.
+            CompositionLocalProvider(LocalClipboardManager provides rememberSensitiveClipboard("Text")) {
+                PrivateVaultApp(
+                    viewModel = viewModel,
+                    biometricAvailable = biometricAvailable(),
+                    onBiometricUnlock = ::showBiometricPrompt,
+                    onEnableDailyBiometric = ::enableDailyBiometric,
+                    onBiometricAction = ::showBiometricAction,
+                    onCopySecret = ::copySecret,
+                    openSyncSettings = syncSettingsRequested,
+                    onSyncSettingsOpened = { syncSettingsRequested = false }
+                )
+            }
         }
     }
 
@@ -88,6 +95,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (opensSyncSettings(intent)) syncSettingsRequested = true
+        if (intent.action == ACTION_OPEN_BACKUP_SETTINGS) BackupSettingsRequest.request()
     }
 
     @Suppress("DEPRECATION")
@@ -185,53 +193,67 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
+    /**
+     * Shows or copies a CVV after a fresh check (card review CARD-1): a Class 3 fingerprint or face when one is
+     * enrolled, otherwise the screen lock on Android 11+. A key that a new fingerprint invalidated is replaced, and the
+     * new key still needs the check. Without any way to check, the CVV stays hidden.
+     */
     private fun showBiometricAction(onSuccess: () -> Unit) {
-        val cipher = runCatching { BiometricActionGate().encryptionCipher() }.getOrNull() ?: run {
-            viewModel.notify("Fingerprint or face unlock isn't available on this device.", StatusKind.WARNING)
+        val gate = BiometricActionGate()
+        val strongEnrolled = biometricAvailable()
+        val strongCipher = if (strongEnrolled) runCatching { gate.encryptionCipher() }.getOrNull() else null
+        val screenLockSet = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        val check = cvvCheck(strongEnrolled, strongCipher != null, screenLockSet, Build.VERSION.SDK_INT)
+        val cipher = when (check) {
+            CvvCheck.STRONG_BIOMETRIC -> strongCipher
+            CvvCheck.SCREEN_LOCK -> runCatching { gate.screenLockCipher() }.getOrNull()
+            else -> null
+        }
+        if (cipher == null) {
+            viewModel.notify(getString(when (check) {
+                CvvCheck.SET_UP_SCREEN_LOCK -> R.string.cvv_check_set_up_screen_lock
+                CvvCheck.SET_UP_FINGERPRINT -> R.string.cvv_check_set_up_fingerprint
+                else -> R.string.cvv_check_try_again
+            }), StatusKind.WARNING)
             return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    // Security review L-08: the action key needs a fresh strong biometric for each use, so only a real
-                    // authentication lets this cipher encrypt. A faked callback (hooked process) can't pass.
+                    // Security review L-08: the action key needs a fresh check for each use (strong biometric, or the
+                    // screen lock without one), so only a real check lets this cipher encrypt. A faked callback can't pass.
                     val proven = runCatching { result.cryptoObject?.cipher?.doFinal(ByteArray(16))?.isNotEmpty() == true }.getOrDefault(false)
                     if (proven) onSuccess()
-                    else viewModel.notify("Fingerprint check did not complete.", StatusKind.WARNING)
+                    else viewModel.notify(if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_incomplete)
+                        else "Fingerprint check did not complete.", StatusKind.WARNING)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     if (!biometricDismissed(errorCode))
-                        viewModel.notify(errString.toString().ifBlank { "Fingerprint or face check didn't finish." }, StatusKind.WARNING)
+                        viewModel.notify(errString.toString().ifBlank {
+                            if (check == CvvCheck.SCREEN_LOCK) getString(R.string.cvv_check_screen_lock_unfinished)
+                            else "Fingerprint or face check didn't finish."
+                        }, StatusKind.WARNING)
                 }
             })
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Reveal CVV")
-            .setSubtitle("Confirm it's you")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButtonText("Cancel")
-            .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Reveal CVV")
+        if (check == CvvCheck.SCREEN_LOCK) {
+            // Android shows its own Cancel on the screen lock prompt and refuses a second one.
+            info.setSubtitle(getString(R.string.cvv_check_screen_lock_subtitle))
+                .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        } else {
+            info.setSubtitle("Confirm it's you")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButtonText("Cancel")
+        }
+        prompt.authenticate(info.build(), BiometricPrompt.CryptoObject(cipher))
     }
 
     private fun copySecret(label: String, value: String) {
-        val clipboard = getSystemService<ClipboardManager>() ?: return
-        val token = java.util.UUID.randomUUID().toString()
-        val clip = ClipData.newPlainText(label, value)
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
-            putString("vault_clip_token", token)
-        }
-        if (runCatching { clipboard.setPrimaryClip(clip) }.isFailure) {
+        if (runCatching { com.privatevault.app.security.ClipboardGuard.copy(this, label, value) }.isFailure) {
             viewModel.notify("Couldn't copy $label.", StatusKind.ERROR)
             return
         }
-        // Android may deny background clipboard access. Never erase a newer clipboard item.
-        Handler(Looper.getMainLooper()).postDelayed({
-            runCatching {
-                if (clipboard.primaryClipDescription?.extras?.getString("vault_clip_token") == token) clipboard.clearPrimaryClip()
-            }
-        }, 30_000)
         viewModel.notify("$label copied", StatusKind.SUCCESS)
     }
 }

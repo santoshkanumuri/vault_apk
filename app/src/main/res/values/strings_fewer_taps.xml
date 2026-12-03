@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Find and fill in fewer taps: the only matching login fills after unlock (AF-4), and Android's passkey sheet shows
+     Nuvori only for sites with a Nuvori passkey (PK-1). -->
+<resources>
+    <string name="fewer_taps_fill_single_match">Fill the only match right away</string>
+    <string name="fewer_taps_fill_single_match_description">On by default. When exactly one saved login is linked to the app or website and no other login fits, Nuvori fills it as soon as you unlock and tells you which account it used. Codes, new passwords, in-app pages and pages Nuvori can\'t confirm still show the list. Turn this off to choose from the list every time, for example to use another account.</string>
+    <!-- %1$s: the username or email of the login that was filled. -->
+    <string name="fewer_taps_filled">Filled %1$s</string>
+    <string name="fewer_taps_filled_code_next">Filled %1$s. If the next screen asks for a code, choose Nuvori there.</string>
+    <!-- %2$s: the name of the linked authenticator account whose code was copied. -->
+    <string name="fewer_taps_filled_code_copied">Filled %1$s. Code for %2$s copied.</string>
+    <string name="fewer_taps_passkey_sheet">Android\'s passkey sheet</string>
+    <string name="fewer_taps_offer_only_with_passkey">Show Nuvori only where it has a passkey</string>
+    <string name="fewer_taps_offer_only_with_passkey_description">On by default. The sheet shows Nuvori only for websites and apps that have a Nuvori passkey. To know this while Nuvori is locked, this phone keeps a list of coded site fingerprints, which Nuvori updates when you unlock it. Its key stays in Android\'s secure key storage, and the list holds no site names, accounts or keys. When there is no list yet, or passkeys from your other devices are still on their way, Nuvori shows up as before. Turn this off to show Nuvori in every passkey sheet and delete the list.</string>
+    <!-- Passkey requests log: why Nuvori wasn't offered. No final period, like the other reasons there. -->
+    <string name="fewer_taps_no_passkey_here">Nuvori has no passkey for this site</string>
+</resources>

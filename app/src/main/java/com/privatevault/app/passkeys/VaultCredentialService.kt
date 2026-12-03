@@ -172,6 +172,11 @@ class VaultCredentialService : CredentialProviderService() {
                     val caller = requireNotNull(request.callingAppInfo) { "Android didn't say which app asked" }
                     val rpId = JSONObject(option.requestJson).optString("rpId")
                     PasskeyCrypto.request(option.requestJson, "https://$rpId", false)
+                    // PK-1: Nuvori stays out of the sheet for a site it has no passkey for. Only a clear answer hides it;
+                    // no index, a damaged one, or passkey changes from other devices waiting to apply offer it as before.
+                    require(PasskeySiteIndex.offer(PasskeySiteIndexStore.answer(this, rpId, ::passkeyChangesWaiting))) {
+                        getString(com.privatevault.app.R.string.fewer_taps_no_passkey_here)
+                    }
                     val origin = verifiedPasskeyOrigin(this, caller, rpId)
                     PasskeyCrypto.request(option.requestJson, origin, false)
                     // No account names or credential IDs leave the encrypted vault before authentication.
@@ -189,6 +194,10 @@ class VaultCredentialService : CredentialProviderService() {
             if (!cancellationSignal.isCanceled) callback.onError(GetCredentialUnknownException("This passkey request is not supported."))
         }
     }
+    /** Whether another device sent a passkey change that waits for the next unlock (the site index may be behind). */
+    private fun passkeyChangesWaiting(): Boolean =
+        com.privatevault.app.sync.LanSyncService.store(this).queuesPasskeyChange()
+
     override fun onClearCredentialStateRequest(request: ProviderClearCredentialStateRequest, cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<Void?, ClearCredentialException>) { if (!cancellationSignal.isCanceled) callback.onResult(null) }
 }

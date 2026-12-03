@@ -1971,6 +1971,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             throw failure
         }
         lockedSyncStore.clear()
+        // A restore leaves this device in a group of its own: Devices & sync explains how to reconnect the others.
+        com.privatevault.app.setup.RestoreReconnectStore.restored(getApplication())
         // PK-1: the restored passkeys get a new site index under a new key before the vault locks.
         com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication(), newKey = true) { dao().passkeySummaries().map { it.rpId } }
         if (leave.requestSaved) {
@@ -1988,7 +1990,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         preferences.edit().putBoolean("light_mode", _lightMode.value).putBoolean("nfc_enabled", _nfcEnabled.value).commit()
         biometricGate.clearDailySession()
         cancelRestore()
-        notify("Backup restored. Unlock with your current master password, not the backup's. Then turn on fingerprint or face unlock again.", StatusKind.SUCCESS)
+        notify("Backup restored. Unlock with your current master password, not the backup's. Then turn on fingerprint or face unlock again. If you use other devices, reconnect them in Devices & sync.", StatusKind.SUCCESS)
         lock(LockReason.RESTORED)
     }
 

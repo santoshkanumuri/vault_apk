@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "My old phone is gone" on the welcome screen, reconnecting after a restore, and the hotspot hint when pairing can't connect (SYNC-2 part 3, SYNC-6a). -->
+<resources>
+    <string name="welcome_gone_title">My old phone is gone</string>
+    <string name="welcome_gone_text">Lost, stolen or reset. Bring your vault back</string>
+
+    <string name="phone_gone_title">My old phone is gone</string>
+    <string name="phone_gone_text">Your vault comes back from what you still have. Only changes that reached another device or a backup can come back.</string>
+    <string name="phone_gone_ask">What do you still have?</string>
+    <string name="phone_gone_device_title">Another phone or tablet</string>
+    <string name="phone_gone_device_text">With Nuvori and your vault on it</string>
+    <string name="phone_gone_pc_title">Only a Windows PC</string>
+    <string name="phone_gone_pc_text">With Nuvori and your vault on it</string>
+    <string name="phone_gone_nothing_title">No other device</string>
+    <string name="phone_gone_nothing_text">A Google Drive backup or a .pvault file</string>
+    <string name="phone_gone_steps">What to do</string>
+    <string name="phone_gone_device_step_1">On that phone or tablet, open Devices &amp; sync.</string>
+    <string name="phone_gone_device_step_2">If your old phone managed your devices, tap Mark [old phone] as lost and confirm, then tap Make this the managing device and Start new group. If it didn\'t, tap Remove on the old phone\'s card on the managing device.</string>
+    <string name="phone_gone_device_step_3">Tap Create QR there. Here, enter the same master password, then tap Scan QR within 2 minutes and confirm the matching code on both.</string>
+    <string name="phone_gone_device_note">Each device keeps its items, with no duplicates.</string>
+    <string name="phone_gone_pc_step_1">Here, create a vault with the master password you used before.</string>
+    <string name="phone_gone_pc_step_2">On the PC, open Devices &amp; sync and choose Mark as lost next to Lost [old phone]?</string>
+    <string name="phone_gone_pc_step_3">Here, tap Create QR. Within 2 minutes, on the PC choose Scan phone\'s QR, scan the code and enter this phone\'s master password. Confirm the matching code on both.</string>
+    <string name="phone_gone_pc_note">The PC keeps its items, and they sync to this phone.</string>
+    <string name="phone_gone_nothing_step_1">Create a master password for this phone. Your old one is simplest.</string>
+    <string name="phone_gone_nothing_step_2">Tap Find backups in Google Drive and sign in with the old phone\'s Google account, or restore a .pvault file.</string>
+    <string name="phone_gone_nothing_step_3">Enter the master password the backup was made with, tap Check backup, then Replace vault.</string>
+    <string name="phone_gone_nothing_note">Changes made after that backup can\'t come back.</string>
+    <string name="phone_gone_continue">Continue</string>
+
+    <string name="phone_gone_setup_pc">Use the master password you used before. Next, you\'ll pair your PC from Devices &amp; sync.</string>
+    <string name="phone_gone_pair_pc_title">Pair your PC</string>
+    <string name="phone_gone_pair_pc">On the PC, open Devices &amp; sync and choose Mark as lost next to Lost [old phone]? Then tap Create QR here. Within 2 minutes, on the PC choose Scan phone\'s QR, scan the code and enter this phone\'s master password. The PC keeps its items.</string>
+
+    <string name="restore_reconnect_title">Reconnect your other devices</string>
+    <string name="restore_reconnect_text">This vault came from a backup, so it isn\'t paired with any device yet. If another phone or tablet manages your devices, tap Create QR there and Scan QR here. Otherwise, tap Create QR here. On each other phone or tablet, first tap Mark [phone] as lost for the device that managed it, then Scan QR. On a Windows PC, choose Mark as lost next to Lost [phone]?, then Scan phone\'s QR. Each device keeps its items, with no duplicates.</string>
+    <string name="restore_reconnect_done">Got it</string>
+
+    <string name="pairing_hotspot_title">Try a phone\'s hotspot</string>
+    <string name="pairing_hotspot_text">Guest, hotel and office Wi-Fi often stop devices from reaching each other. Turn on the hotspot on one phone, connect the other device to it, then try again with a new QR.</string>
+    <string name="pairing_hotspot_open">Open hotspot settings</string>
+</resources>

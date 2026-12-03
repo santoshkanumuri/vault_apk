@@ -36,6 +36,25 @@ class LoginSecurityTest {
         assertFalse(loginAuthorizedForDestination(entry, "com.android.chrome", identity, "http://example.com"))
         assertFalse(loginAuthorizedForDestination(entry.copy(type = EntryType.AUTHENTICATOR), "com.android.chrome", identity, "https://example.com"))
     }
+    @Test fun browserFillsTheWwwTwinBareHostsAndUpgradedHttpWebsitesButNeverAnHttpPage() {
+        val identity = "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83"
+        fun fills(website: String, origin: String, linked: String = "") = loginAuthorizedForDestination(
+            VaultEntry(type = EntryType.PASSWORD, title = "Login", tertiaryValue = website, autofillOrigins = linked),
+            "com.android.chrome", identity, origin)
+        assertTrue(fills("https://example.com/login", "https://www.example.com"))
+        assertTrue(fills("https://www.example.com", "https://example.com"))
+        assertTrue(fills("github.com", "https://github.com"))
+        assertTrue(fills("http://example.com", "https://example.com"))
+        assertTrue(fills("", "https://www.example.org", linked = " https://example.org "))
+        assertTrue(fills("https://bücher.example", "https://xn--bcher-kva.example"))
+        // Other subdomains stay same site, and nothing reaches an http page or a fake browser.
+        assertFalse(fills("https://example.com", "https://login.example.com"))
+        assertFalse(fills("https://example.com", "https://www.www.example.com"))
+        assertFalse(fills("https://example.com", "http://example.com"))
+        assertFalse(fills("http://example.com", "http://example.com"))
+        assertFalse(loginAuthorizedForDestination(VaultEntry(type = EntryType.PASSWORD, title = "Login", tertiaryValue = "github.com"),
+            "com.fake.browser", identity, "https://github.com"))
+    }
     @Test fun linksExistingLoginWithoutReplacingItsPrimaryWebsite() {
         val identity = "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83"
         val entry = VaultEntry(type = EntryType.PASSWORD, title = "Bank", secondaryValue = "secret", tertiaryValue = "https://example.com/login")
@@ -73,13 +92,16 @@ class LoginSecurityTest {
         val entry = site("https://www.example.com")
         assertNull(sameSite(entry, "http://login.example.com"))
         assertNull(sameSite(entry, "https://login.example.com/path"))
-        assertNull(sameSite(site("http://www.example.com"), "https://login.example.com"))
+        // An http website counts as its https origin, but an http page never matches.
+        assertEquals("https://www.example.com", sameSite(site("http://www.example.com"), "https://login.example.com"))
+        assertNull(sameSite(site("http://www.example.com"), "http://login.example.com"))
         assertNull(sameSite(entry, "https://login.example.com", identity = "fake-certificate"))
         assertNull(sameSite(entry, "https://login.example.com", packageName = "com.fake.browser"))
         assertNull(sameSite(entry, "https://login.example.com", embedded = true))
         assertNull(sameSite(entry, null, packageName = "com.example.app", identity = "certificate"))
         // Already linked to this exact origin: that is the exact tier, not same site.
         assertNull(sameSite(entry, "https://www.example.com"))
+        assertNull(sameSite(entry, "https://example.com"))
         assertNull(sameSite(site("https://www.example.com", origins = "https://login.example.com"), "https://login.example.com"))
         assertNull(sameSite(entry.copy(secondaryValue = ""), "https://login.example.com"))
         assertNull(sameSite(entry.copy(type = EntryType.AUTHENTICATOR), "https://login.example.com"))

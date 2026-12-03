@@ -790,6 +790,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         if (preview.duplicateRows > 0) add("${preview.duplicateRows} repeated export rows consolidated")
                     }.joinToString(" · "))
                 }
+                importExtrasItems(preview.extras)
                 item {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PasswordImportFilter.entries.forEach { filter ->
@@ -833,6 +834,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                 PasswordImportStatus.AMBIGUOUS -> "Multiple matches"
                             }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
+                        ImportedLoginExtras(item)
                         if (item.status == PasswordImportStatus.PASSWORD_DIFFERS) {
                             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(
@@ -851,6 +853,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         }
                     }
                 }
+                importedCardItems(preview.extras.cards, viewModel::setImportedCardSelected)
                 item { Text(stringResource(R.string.the_export_file_contains_readable_passwo), style = MaterialTheme.typography.bodySmall) }
             } },
             confirmButton = { Button(
@@ -2211,6 +2214,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var authenticatorBatchId by remember { mutableIntStateOf(0) }
     var authenticatorScanner by remember { mutableStateOf(false) }
     var authenticatorError by remember { mutableStateOf<String?>(null) }
+    // Accounts of a file or QR that had none to import, listed with why under the error.
+    var authenticatorSkipped by remember { mutableStateOf<List<com.privatevault.app.security.SkippedCode>>(emptyList()) }
     var oneAuthUri by remember { mutableStateOf<Uri?>(null) }
     var oneAuthPassword by remember { mutableStateOf("") }
     val hubScroll = rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
@@ -2235,7 +2240,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         if (page == "Passkeys") viewModel.refreshPasskeys()
         if (page == "Watch codes") viewModel.refreshWatchConnection()
         if (page != "Import authenticator codes") {
-            authenticatorPages = emptyMap(); authenticatorError = null
+            authenticatorPages = emptyMap(); authenticatorError = null; authenticatorSkipped = emptyList()
             oneAuthUri = null; oneAuthPassword = ""
         }
     }
@@ -2243,10 +2248,15 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     val context = LocalContext.current
     val transferScope = rememberCoroutineScope()
     fun acceptAuthenticatorPage(transfer: com.privatevault.app.security.AuthenticatorTransferPage) {
+        authenticatorSkipped = emptyList()
         if (authenticatorPages.isNotEmpty() && (transfer.batchId != authenticatorBatchId || transfer.batchSize != authenticatorPages.values.first().batchSize)) {
             authenticatorError = "This import belongs to a different transfer. Clear the current batch first."
-        } else if (authenticatorPages.filterKeys { it != transfer.batchIndex }.values.sumOf { it.accounts.size } + transfer.accounts.size > 100) {
-            authenticatorError = "Import up to 100 codes at a time. Export a smaller set."
+        } else if (authenticatorPages.filterKeys { it != transfer.batchIndex }.values.sumOf { it.accounts.size } + transfer.accounts.size >
+            com.privatevault.app.security.MAX_IMPORTED_CODES) {
+            authenticatorError = context.getString(R.string.import_codes_too_many)
+        } else if (transfer.batchSize == 1 && transfer.accounts.isEmpty()) {
+            authenticatorError = context.getString(R.string.import_codes_none_usable)
+            authenticatorSkipped = transfer.skipped
         } else {
             authenticatorBatchId = transfer.batchId
             authenticatorPages = authenticatorPages + (transfer.batchIndex to transfer)
@@ -2290,7 +2300,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             if (com.privatevault.app.security.isEncryptedOneAuthExport(content)) oneAuthUri = uri
             else runCatching { com.privatevault.app.security.parseAuthenticatorTransferText(content) }
                 .onSuccess(::acceptAuthenticatorPage)
-                .onFailure { authenticatorError = "Use a OneAuth oneauth_04 JSON export or a text file with one otpauth://totp link per line." }
+                .onFailure { authenticatorError = context.getString(R.string.import_codes_file_hint) }
         }.onFailure { authenticatorError = "Couldn't read that authenticator export file." }
     }
     val authenticatorFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2484,14 +2494,18 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     Text(stringResource(R.string.you_can_also_scan_a_standard_totp_setup), style = MaterialTheme.typography.bodySmall)
                     StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.plaintext_totp_files_contain_readable_se))
                     authenticatorError?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+                    SkippedCodesList(authenticatorSkipped)
                 }
                 if (authenticatorPages.isNotEmpty()) {
                     val expected = authenticatorPages.values.first().batchSize
                     // A file or single QR is one complete batch: "1 of 1 QR page scanned" would be wrong for a file.
                     SettingsSection(if (expected == 1) "Accounts to import" else "${authenticatorPages.size} of $expected QR pages scanned") {
                         val accounts = authenticatorPages.toSortedMap().values.flatMap { it.accounts }
-                        val statuses = com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
-                        accounts.zip(statuses).forEach { (account, status) ->
+                        val statuses = remember(authenticatorPages, savedAuthenticatorEntries) {
+                            com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
+                        }
+                        // Up to 1,000 codes: list the first 200, then a count, so the page stays quick.
+                        accounts.zip(statuses).take(200).forEach { (account, status) ->
                             val label = when (status) {
                                 com.privatevault.app.security.AuthenticatorImportStatus.NEW -> "New"
                                 com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> "Already saved"
@@ -2499,10 +2513,11 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                             }
                             Text("${account.issuer.ifBlank { account.account }} · ${account.account} · $label")
                         }
+                        ImportCodesFooter(accounts.size - 200, authenticatorPages.values.flatMap { it.skipped })
                         if (authenticatorPages.size < expected)
                             StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.scan_the_remaining_qr_pages_to_continue))
                         Text(stringResource(R.string.review_these_accounts_before_saving_impo), style = MaterialTheme.typography.bodySmall)
-                        SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected, onClick = {
+                        SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected && accounts.isNotEmpty(), onClick = {
                             viewModel.importAuthenticatorAccounts(accounts)
                             authenticatorPages = emptyMap()
                         })

@@ -96,6 +96,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // Google Drive sync: Identity authorization for the drive.appdata scope (no client ID in the app).
     implementation("com.google.android.gms:play-services-auth:22.0.0")
+    // Update reminders for copies installed from Google Play: asks the Play Store app on the phone for a newer
+    // version and runs Play's own update screens. There is no Nuvori server; nothing else is sent.
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
     implementation("com.google.crypto.tink:tink-android:1.23.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.github.devnied.emvnfccard:library:3.2.0")

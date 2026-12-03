@@ -291,6 +291,8 @@ fun PrivateVaultApp(
         if (requestDailyBiometric) onEnableDailyBiometric()
     }
     val lightMode by viewModel.lightMode.collectAsStateWithLifecycle()
+    UpdateCheckEffects(viewModel)
+    val updateReminder = rememberUpdateReminder(viewModel, status, taskWaiting = firstRunChoice != FirstRunChoice.NEW || openSyncSettings)
     NuvoriTheme(dark = !lightMode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize().pointerInput(status) {
@@ -312,7 +314,9 @@ fun PrivateVaultApp(
                             )
                         }
                         VaultStatus.Unlocked -> PasskeyLoginsProvider(viewModel) {
-                            VaultHome(viewModel, onCopySecret, onBiometricAction,
+                            // A new version on Google Play: once per version, after unlock and before Home.
+                            if (updateReminder.code != 0L) UpdateReminderScreen(viewModel, updateReminder)
+                            else VaultHome(viewModel, onCopySecret, onBiometricAction,
                                 firstRunChoice, { firstRunChoice = FirstRunChoice.NEW },
                                 openSyncSettings, onSyncSettingsOpened)
                         }
@@ -2406,6 +2410,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
 
     val back: () -> Unit = {
         if (page == "Confirm interval") { page = "Security"; pendingInterval = null }
+        else if (page == CHECK_FOR_UPDATES_PAGE && initialPage != CHECK_FOR_UPDATES_PAGE) page = "About"
         else if (page == null || page == initialPage && initialPage != null) close()
         else page = null
     }
@@ -2420,6 +2425,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
               .graphicsLayer { val v = pageMotion.value; alpha = v; translationX = (1f - v) * NuvoriMotion.SlideDistance.toPx() * pageDirection }
               .verticalScroll(pageScroll).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (page == null) {
+                UpdateSettingsCard(viewModel)
                 SettingsHub(SettingsHubSummary(
                     backgroundTimeoutMs = security.backgroundTimeoutMs,
                     watchSyncEnabled = security.watchSyncEnabled,
@@ -2703,7 +2709,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     Text(stringResource(R.string.your_vault_is_encrypted_on_this_device_t))
                     TextButton(onClick = { showPrivacy = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.privacy_policy)) }
                 }
+                CheckForUpdatesRow { page = CHECK_FOR_UPDATES_PAGE }
             }
+            if (page == CHECK_FOR_UPDATES_PAGE) CheckForUpdatesPage(viewModel)
           }
         }
       }

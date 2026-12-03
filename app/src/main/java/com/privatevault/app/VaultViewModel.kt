@@ -1753,6 +1753,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** The lock screen's Forgot it?: the new password dialog opens after the fingerprint or face unlock that follows. */
     fun requestForgotPasswordAfterUnlock() { forgotPasswordRequestedAt = android.os.SystemClock.elapsedRealtime() }
 
+    /** True while the lock screen's Forgot it? still waits for its unlock, so the update reminder stays away. Reads only. */
+    fun forgotPasswordRequestWaiting(): Boolean =
+        forgotPasswordRequestStillWanted(forgotPasswordRequestedAt, android.os.SystemClock.elapsedRealtime())
+
     /** True once, in the unlocked vault, when [requestForgotPasswordAfterUnlock] came shortly before the unlock. */
     fun takeForgotPasswordRequest(): Boolean {
         val requestedAt = forgotPasswordRequestedAt

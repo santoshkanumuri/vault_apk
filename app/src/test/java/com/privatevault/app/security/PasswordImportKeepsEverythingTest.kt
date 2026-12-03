@@ -44,7 +44,7 @@ class PasswordImportKeepsEverythingTest {
             {"type": 5, "name": "Server", "sshKey": {}}
           ]
         }"""
-        val file = readBrowserPasswords(json.reader())
+        val file = readPasswordExport(json.reader())
         assertEquals(3, file.logins.size)
         val mail = file.logins[0]
         assertEquals("https://mail.example.com/login", mail.website)
@@ -104,7 +104,7 @@ class PasswordImportKeepsEverythingTest {
     @Test fun bitwardenJsonWithOnlyCardsIsReadAndNullFieldsAreFine() {
         val json = """{"encrypted": false, "folders": null, "items": [
             {"type": 3, "name": "Card", "fields": null, "collectionIds": null, "card": {"number": "4111111111111111", "expMonth": 1, "expYear": 2030}}]}"""
-        val file = readBrowserPasswords(json.reader())
+        val file = readPasswordExport(json.reader())
         assertEquals(0, file.logins.size)
         assertEquals("01/30", file.cards.single().expiry)
     }
@@ -114,7 +114,7 @@ class PasswordImportKeepsEverythingTest {
             "Work,1,login,Mail,personal,\"PIN: 1234\nDesk: 5\",0,\"https://mail.example.com,https://accounts.example.com,http://old.example.com\",me,pw,$key\n" +
             "Work,,note,Recovery,private note,,0,,,,\n" +
             ",,login,Hotp,,,0,https://bank.example.com,me,pw2,otpauth://hotp/Bank:me?secret=$key&counter=3\n"
-        val file = readBrowserPasswords(csv.reader())
+        val file = readPasswordExport(csv.reader())
         val mail = file.logins.first()
         assertEquals("https://mail.example.com", mail.website)
         assertEquals(listOf("https://accounts.example.com"), mail.linkedOrigins)
@@ -139,7 +139,7 @@ class PasswordImportKeepsEverythingTest {
             "creditCard,Visa,,,,,,,1,2,Personal\n" +
             "identity,Me,,,,,,,1,2,Personal\n" +
             "alias,Alias,,,,,,,1,2,Personal\n"
-        val file = readBrowserPasswords(csv.reader())
+        val file = readPasswordExport(csv.reader())
         val shop = file.logins[0]
         assertEquals("me@example.com", shop.username)
         assertEquals("https://shop.example.com", shop.website)
@@ -154,33 +154,33 @@ class PasswordImportKeepsEverythingTest {
     }
 
     @Test fun safariOnePasswordAndLastPassColumnsKeepCodesFavoritesTagsAndUnknownColumns() {
-        val safari = readBrowserPasswords(("Title,URL,Username,Password,Notes,OTPAuth\n" +
+        val safari = readPasswordExport(("Title,URL,Username,Password,Notes,OTPAuth\n" +
             "Example,https://safari.example,me,pw,,otpauth://totp/Example:me?secret=$key&issuer=Example\n").reader()).logins.single()
         assertEquals(key, safari.code?.secret)
 
-        val onePassword = readBrowserPasswords(("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n" +
+        val onePassword = readPasswordExport(("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n" +
             "Example,https://one.example,me,pw,,true,false,\"travel, bank\",memo\n").reader()).logins.single()
         assertTrue(onePassword.favorite)
         assertEquals("travel, bank", onePassword.tags)
         assertEquals("memo", onePassword.notes)
 
-        val lastPass = readBrowserPasswords(("url,username,password,totp,extra,name,grouping,fav\n" +
+        val lastPass = readPasswordExport(("url,username,password,totp,extra,name,grouping,fav\n" +
             "https://lp.example,me,pw,$key,memo,LP,Shopping\\Online,1\n").reader()).logins.single()
         assertEquals("Imported: Shopping\\Online", lastPass.tags)
         assertTrue(lastPass.favorite)
         assertEquals("LP", lastPass.code?.issuer)
 
-        val custom = readBrowserPasswords(("name,url,username,password,note,Security question,guid,timeCreated\n" +
+        val custom = readPasswordExport(("name,url,username,password,note,Security question,guid,timeCreated\n" +
             "Bank,https://bank.example,me,pw,memo,First pet,abc-123,1700000000\n").reader()).logins.single()
         assertEquals("memo\n\nSecurity question: First pet", custom.notes)
     }
 
     @Test fun passwordlessRowsStillFailWhenNothingElseIsInTheFile() {
         val error = assertThrows(PasswordImportFormatException::class.java) {
-            readBrowserPasswords("name,url,username,password,note,totp\nBank,https://example.com,user,,,".reader())
+            readPasswordExport("name,url,username,password,note,totp\nBank,https://example.com,user,,,".reader())
         }
         assertEquals("No non-empty passwords were found in the export.", error.message)
-        val codeOnly = readBrowserPasswords("name,url,username,password,note,totp\nBank,https://example.com,user,,,$key".reader())
+        val codeOnly = readPasswordExport("name,url,username,password,note,totp\nBank,https://example.com,user,,,$key".reader())
         assertEquals(0, codeOnly.logins.size)
         assertEquals("user", codeOnly.separateCodes.single().account)
         assertEquals(1, codeOnly.leftOut.loginsWithoutPassword)

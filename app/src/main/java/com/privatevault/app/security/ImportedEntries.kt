@@ -2,12 +2,20 @@ package com.privatevault.app.security
 
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import java.io.Reader
 import java.util.Locale
 
 /*
  * Vault entries made from a reviewed password export, and how an imported login is matched with saved ones.
  * The export itself is read in BrowserPasswords.kt and PasswordImportItems.kt, which know nothing of the database.
  */
+
+/**
+ * The logins of a password export as vault entries, for callers that need only those. [readPasswordExport] also
+ * has the codes, cards and what was left out.
+ */
+internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping? = null): List<VaultEntry> =
+    readPasswordExport(input, mapping).logins.map { it.toVaultEntry() }
 
 /** The login entry. Its linked code is set when the import saves it ([com.privatevault.app.data.importLoginsWithExtras]). */
 internal fun ImportedLogin.toVaultEntry(): VaultEntry = VaultEntry(

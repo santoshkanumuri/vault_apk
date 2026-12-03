@@ -7,7 +7,7 @@ import java.util.Locale
 /*
  * What a password export holds, read but not yet saved: logins with their 2FA codes, folders, favourites and extra
  * websites, and cards. Everything else the file held is counted in [ImportLeftOut] so the review can say what was
- * not imported. Plain Kotlin, no Android or database imports: [readBrowserPasswords] builds these, and the vault
+ * not imported. Plain Kotlin, no Android or database imports: [readPasswordExport] builds these, and the vault
  * entries are made from them only after the review.
  */
 

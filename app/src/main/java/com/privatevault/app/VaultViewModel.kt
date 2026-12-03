@@ -450,7 +450,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val file = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).buffered().use {
-                    com.privatevault.app.security.readBrowserPasswords(it, mapping)
+                    com.privatevault.app.security.readPasswordExport(it, mapping)
                 }
             }
         } catch (required: PasswordColumnMappingRequired) {

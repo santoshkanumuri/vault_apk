@@ -19,6 +19,13 @@ class ImportedEntriesTest {
         assertEquals(listOf(replacement), deduplicateImportedLogins(listOf(first, replacement)))
     }
 
+    @Test fun readBrowserPasswordsStillGivesTheLoginsAsEntries() {
+        val entries = readBrowserPasswords("name,url,username,password,note\nBank,https://bank.example,me,pw,memo\n".reader())
+        assertEquals("Bank", entries.single().title)
+        assertEquals("https://bank.example", entries.single().tertiaryValue)
+        assertEquals("pw", entries.single().secondaryValue)
+    }
+
     @Test fun importedItemsBecomeEntriesWithTheirLinkedWebsitesTagsAndCardFields() {
         val login = ImportedLogin("Mail", "me", "pw", "https://mail.example.com/login",
             linkedOrigins = listOf("https://accounts.example.com", "https://other.example"), notes = "n",

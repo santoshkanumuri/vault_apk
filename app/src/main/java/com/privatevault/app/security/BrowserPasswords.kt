@@ -34,7 +34,7 @@ internal class PasswordImportFormatException(message: String) : IllegalArgumentE
  * Reads a password CSV or an unencrypted Bitwarden JSON export: logins with their 2FA codes, folders, favourites and
  * extra websites, plus cards from Bitwarden JSON. The vault entries are made only after the review.
  */
-internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping? = null): PasswordImportFile {
+internal fun readPasswordExport(input: Reader, mapping: PasswordColumnMapping? = null): PasswordImportFile {
     try {
         val text = readLimitedPasswordExport(input)
         val contentStart = text.indexOfFirst { it != '\uFEFF' && !it.isWhitespace() }
@@ -51,7 +51,7 @@ internal fun readBrowserPasswords(input: Reader, mapping: PasswordColumnMapping?
     }
 }
 
-internal fun readBrowserPasswords(input: InputStream, mapping: PasswordColumnMapping? = null): PasswordImportFile {
+internal fun readPasswordExport(input: InputStream, mapping: PasswordColumnMapping? = null): PasswordImportFile {
     val source = PushbackInputStream(input, 3)
     val prefix = ByteArray(3)
     val count = source.read(prefix)
@@ -70,7 +70,7 @@ internal fun readBrowserPasswords(input: InputStream, mapping: PasswordColumnMap
     val decoder = charset.newDecoder()
         .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
         .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-    return readBrowserPasswords(InputStreamReader(source, decoder), mapping)
+    return readPasswordExport(InputStreamReader(source, decoder), mapping)
 }
 
 private fun readLimitedPasswordExport(input: Reader): String {

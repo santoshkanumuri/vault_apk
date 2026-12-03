@@ -287,6 +287,10 @@ interface VaultDao {
     @Query("SELECT * FROM password_history WHERE entryId = :entryId ORDER BY replacedAt DESC, id DESC")
     suspend fun passwordHistory(entryId: String): List<PasswordHistoryEntry>
 
+    /** Password health: when each login's password last changed on this phone. Times only, never a password. */
+    @Query("SELECT entryId, MAX(replacedAt) AS replacedAt FROM password_history GROUP BY entryId")
+    suspend fun passwordChangeTimes(): List<PasswordChangeTime>
+
     @Query("DELETE FROM password_history WHERE entryId = :entryId") suspend fun clearPasswordHistory(entryId: String)
 
     @Query("UPDATE password_history SET entryId = :to WHERE entryId = :from") suspend fun moveHistory(from: String, to: String)

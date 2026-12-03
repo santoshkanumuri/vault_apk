@@ -17,14 +17,34 @@ internal data class AuthenticatorTransferPage(
     val accounts: List<TotpSetup>,
     val batchId: Int = 0,
     val batchSize: Int = 1,
-    val batchIndex: Int = 0
+    val batchIndex: Int = 0,
+    /** Accounts on this page or in this file that can't become codes, each with why. */
+    val skipped: List<SkippedCode> = emptyList(),
 )
 
+/**
+ * A text file with one otpauth://totp link per line (an Aegis, Ente or 2FAS plain-text export). Each line is read
+ * on its own: the links Nuvori can use become accounts, and every other line is listed in [AuthenticatorTransferPage.skipped]
+ * with a reason. At most 1 MB, and [MAX_IMPORTED_CODES] codes; lines after that are skipped as over the limit.
+ */
 internal fun parseAuthenticatorTransferText(value: String): AuthenticatorTransferPage {
     require(value.length <= 1_048_576)
-    val lines = value.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
-    require(lines.size in 1..100)
-    return AuthenticatorTransferPage(lines.map(Totp::parse))
+    val accounts = mutableListOf<TotpSetup>()
+    val skipped = mutableListOf<SkippedCode>()
+    value.lineSequence().forEachIndexed { index, raw ->
+        val line = raw.trim().removePrefix("\uFEFF").trim()
+        if (line.isEmpty()) return@forEachIndexed
+        val reason = when {
+            accounts.size >= MAX_IMPORTED_CODES -> CodeSkipReason.OVER_LIMIT
+            else -> unsupportedCodeType(line)
+        }
+        if (reason != null) { skipped += SkippedCode(codeLineLabel(line), reason, index + 1); return@forEachIndexed }
+        runCatching { Totp.parse(line) }
+            .onSuccess { accounts += it }
+            .onFailure { skipped += SkippedCode(codeLineLabel(line), CodeSkipReason.UNREADABLE, index + 1) }
+    }
+    require(accounts.isNotEmpty() || skipped.isNotEmpty())
+    return AuthenticatorTransferPage(accounts, skipped = skipped)
 }
 
 internal fun isEncryptedOneAuthExport(value: String): Boolean = runCatching {
@@ -99,6 +119,7 @@ internal fun parseAuthenticatorTransferQr(value: String): AuthenticatorTransferP
             require(bytes.size <= 16_384)
             val input = CodedInputStream.newInstance(bytes)
             val accounts = mutableListOf<TotpSetup>()
+            val skipped = mutableListOf<SkippedCode>()
             var version = 0
             var batchSize = 1
             var batchIndex = 0
@@ -107,7 +128,13 @@ internal fun parseAuthenticatorTransferQr(value: String): AuthenticatorTransferP
                 val tag = input.readTag()
                 if (tag == 0) break
                 when (tag) {
-                    10 -> { require(accounts.size < 100); accounts += parseTransferAccount(input.readBytes().toByteArray()) }
+                    10 -> {
+                        require(accounts.size + skipped.size < 100)
+                        when (val account = parseTransferAccount(input.readBytes().toByteArray())) {
+                            is TransferAccount.Ready -> accounts += account.setup
+                            is TransferAccount.Skipped -> skipped += account.code
+                        }
+                    }
                     16 -> version = input.readInt32()
                     24 -> batchSize = input.readInt32()
                     32 -> batchIndex = input.readInt32()
@@ -115,15 +142,24 @@ internal fun parseAuthenticatorTransferQr(value: String): AuthenticatorTransferP
                     else -> require(input.skipField(tag))
                 }
             }
-            require(version == 1 && accounts.isNotEmpty() && batchSize in 1..100 && batchIndex in 0 until batchSize)
-            return AuthenticatorTransferPage(accounts, batchId, batchSize, batchIndex)
+            require(version == 1 && (accounts.isNotEmpty() || skipped.isNotEmpty()) && batchSize in 1..100 && batchIndex in 0 until batchSize)
+            return AuthenticatorTransferPage(accounts, batchId, batchSize, batchIndex, skipped)
         } finally { bytes.fill(0) }
     } catch (_: Exception) {
         throw IllegalArgumentException("Use a supported Google Authenticator transfer QR or TOTP setup QR.")
     }
 }
 
-private fun parseTransferAccount(bytes: ByteArray): TotpSetup {
+private sealed interface TransferAccount {
+    class Ready(val setup: TotpSetup) : TransferAccount
+    class Skipped(val code: SkippedCode) : TransferAccount
+}
+
+/**
+ * One account of a transfer page. A well-formed account Nuvori can't use (HOTP, or an algorithm or length it doesn't
+ * support) is skipped with a reason; a malformed one still rejects the page, since the QR itself is then broken.
+ */
+private fun parseTransferAccount(bytes: ByteArray): TransferAccount {
     var secret = ByteArray(0)
     return try {
     val input = CodedInputStream.newInstance(bytes)
@@ -145,14 +181,20 @@ private fun parseTransferAccount(bytes: ByteArray): TotpSetup {
             else -> require(input.skipField(tag))
         }
     }
-    require(type == 2 && secret.size in 10..640 && name.isNotBlank() && name.length <= 200 && issuer.length <= 200)
+    require(name.isNotBlank() && name.length <= 200 && issuer.length <= 200)
     require((name + issuer).none(Char::isISOControl))
     val account = if (issuer.isNotBlank() && name.startsWith("$issuer:")) name.substringAfter(':').trim() else name.trim()
     require(account.isNotBlank())
+    val label = cleanCodeName(if (issuer.isNotBlank()) "$issuer: $account" else account)
+    // OtpType: 1 is HOTP, 2 is TOTP. 0 (unspecified) and anything newer can't be read.
+    if (type == 1) return TransferAccount.Skipped(SkippedCode(label, CodeSkipReason.HOTP))
+    if (type != 2) return TransferAccount.Skipped(SkippedCode(label, CodeSkipReason.OTHER_TYPE))
+    val hash = when (algorithm) { 0, 1 -> "SHA1"; 2 -> "SHA256"; 3 -> "SHA512"; else -> null }
+    val length = when (digits) { 0, 1 -> 6; 2 -> 8; else -> null }
+    if (secret.size !in 10..640 || hash == null || length == null)
+        return TransferAccount.Skipped(SkippedCode(label, CodeSkipReason.UNREADABLE))
     val base32 = Base32.toBase32String(secret).trimEnd('=')
-    val hash = when (algorithm) { 0, 1 -> "SHA1"; 2 -> "SHA256"; 3 -> "SHA512"; else -> error("Unsupported algorithm") }
-    val length = when (digits) { 0, 1 -> 6; 2 -> 8; else -> error("Unsupported digits") }
     Totp.validate(base32, hash, length, 30)
-    TotpSetup(issuer, account, base32, hash, length, 30)
+    TransferAccount.Ready(TotpSetup(issuer, account, base32, hash, length, 30))
     } finally { secret.fill(0); bytes.fill(0) }
 }

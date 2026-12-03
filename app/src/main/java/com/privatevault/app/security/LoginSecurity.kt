@@ -31,13 +31,20 @@ internal fun loginAuthorized(entry: VaultEntry, packageName: String, identity: S
     entry.type == EntryType.PASSWORD && identity.isNotBlank() &&
         entry.autofillSignatures.lineSequence().any { it == "$packageName=$identity" }
 
+/**
+ * True when [entry] fills here without asking: an app linked by package and signing identity, or, in a verified
+ * browser, a page that is one of the login's sites or its "www." twin ([loginFillsExactly], the rule Windows shares).
+ */
 internal fun loginAuthorizedForDestination(entry: VaultEntry, packageName: String, identity: String, origin: String?): Boolean =
     if (origin == null) loginAuthorized(entry, packageName, identity)
     else entry.type == EntryType.PASSWORD && trustedBrowser(packageName, identity) &&
-        httpsOrigin(origin) == origin && (httpsOrigin(entry.tertiaryValue) == origin ||
-            entry.autofillOrigins.lineSequence().any { it == origin })
+        loginFillsExactly(entry.tertiaryValue, entry.autofillOrigins, origin)
 
-/** The https origins a login is saved for: its website (an https URL or a bare host) and its linked origins. Never http. */
+/**
+ * The https origins a login is saved for: its website (an https URL or a bare host) and its linked origins. Never http.
+ * Passkey marks read these, as Windows does. Filling and saving read [loginSiteOrigins], which also reads an http
+ * website as https.
+ */
 internal fun savedLoginOrigins(entry: VaultEntry): List<String> {
     val website = entry.tertiaryValue.trim()
     val primary = httpsOrigin(website)
@@ -62,8 +69,7 @@ internal fun sameSiteSavedOrigin(
     if (origin == null || embeddedWebView || entry.type != EntryType.PASSWORD || entry.secondaryValue.isEmpty() ||
         !trustedBrowser(packageName, identity) || httpsOrigin(origin) != origin ||
         loginAuthorizedForDestination(entry, packageName, identity, origin)) return null
-    val site = registrableDomain(origin) ?: return null
-    return savedLoginOrigins(entry).firstOrNull { it != origin && registrableDomain(it) == site }
+    return sameSiteLoginOrigin(entry.tertiaryValue, entry.autofillOrigins, origin)
 }
 
 /** Why the picker may fill a login. [pickerFillAllowed] re-checks it right before every fill. */

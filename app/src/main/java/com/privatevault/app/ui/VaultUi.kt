@@ -193,7 +193,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.notes.LinkConfirmDialog
-import com.privatevault.app.notes.RichNoteEditorState
 import com.privatevault.app.notes.RichNoteFallbackNotice
 import com.privatevault.app.notes.RichNoteSource
 import com.privatevault.app.notes.RichNoteToolbar
@@ -482,8 +481,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<VaultEntry?>(null) }
-    var addType by remember { mutableStateOf<EntryType?>(null) }
+    // In the view model, with what the editor holds, so a rebuilt screen reopens the editor as it was.
+    var editing by viewModel.editorDrafts.editing
+    var addType by viewModel.editorDrafts.adding
     var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGroups by remember { mutableStateOf(false) }
     var initialImportChoice by remember { mutableStateOf(firstRunChoice.takeIf { it != FirstRunChoice.NEW }) }
@@ -760,6 +760,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }) { Text(stringResource(R.string.discard)) } },
             dismissButton = { TextButton(onClick = { pendingNavigation = null }) { Text(stringResource(R.string.keep_editing)) } })
     }
+    EditorDraftPrompts(viewModel)
     androidx.compose.animation.AnimatedVisibility(showGroups,
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         GroupManager(
@@ -1864,17 +1865,23 @@ private fun AutofillFormAvailability(refreshCopy: () -> Unit) {
 internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<VaultGroup>, initialGroups: Set<String>, viewModel: VaultViewModel, onDismiss: () -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
     val photoDraft = rememberPhotoDraftEditor(viewModel)
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
-    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
-    var primary by remember { mutableStateOf(existing?.primaryValue.orEmpty()) }
-    var secondary by remember { mutableStateOf(existing?.secondaryValue.orEmpty()) }
-    var tertiary by remember { mutableStateOf(existing?.tertiaryValue.orEmpty()) }
-    var fourth by remember { mutableStateOf(existing?.fourthValue.orEmpty()) }
-    var cardKind by remember { mutableStateOf(existing?.cardKind ?: CardKind.CREDIT) }
-    var network by remember { mutableStateOf(existing?.network.orEmpty()) }
-    var loginApps by remember { mutableStateOf(existing?.linkedApps.orEmpty()) }
-    var loginSignatures by remember { mutableStateOf(existing?.autofillSignatures.orEmpty()) }
-    var loginOrigins by remember { mutableStateOf(existing?.autofillOrigins.orEmpty()) }
-    var linkedCode by remember { mutableStateOf(existing?.linkedAuthenticatorId.orEmpty()) }
+    // The fields live in the view model's draft, not in the screen (EditorDrafts).
+    val draft = viewModel.editorDrafts.draftFor(existing, type)
+    var title by draft.text("title") { existing?.title.orEmpty() }
+    var primary by draft.text("primary") { existing?.primaryValue.orEmpty() }
+    var secondary by draft.text("secondary") { existing?.secondaryValue.orEmpty() }
+    var tertiary by draft.text("tertiary") { existing?.tertiaryValue.orEmpty() }
+    var fourth by draft.text("fourth") { existing?.fourthValue.orEmpty() }
+    var cardKind by draft.cardKind { existing?.cardKind ?: CardKind.CREDIT }
+    var network by draft.text("network") { existing?.network.orEmpty() }
+    // Linked apps and their signing certificates are kept and restored as a pair.
+    draft.together("linkedApps", "autofillSignatures")
+    var loginApps by draft.text("linkedApps") { existing?.linkedApps.orEmpty() }
+    var loginSignatures by draft.text("autofillSignatures") { existing?.autofillSignatures.orEmpty() }
+    var loginOrigins by draft.text("autofillOrigins") { existing?.autofillOrigins.orEmpty() }
+    // A restored link to an authenticator deleted meanwhile is dropped, so the login still saves.
+    var linkedCode by draft.text("linkedCode", accept = { id -> id.isBlank() ||
+        vaultEntries.any { it.entry.id == id && it.entry.type == EntryType.AUTHENTICATOR } }) { existing?.linkedAuthenticatorId.orEmpty() }
     val nfcEnabled by viewModel.nfcEnabled.collectAsStateWithLifecycle()
     val scanning by viewModel.nfcScanning.collectAsStateWithLifecycle()
     val scanned by viewModel.nfcResult.collectAsStateWithLifecycle()
@@ -1890,22 +1897,21 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
             viewModel.consumeNfcResult()
         }
     }
-    var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
+    var notes by draft.text("notes") { existing?.notes.orEmpty() }
     // Notes are edited as rich text: formatting in fourthValue, plain text in notes (docs/RICH-NOTES-PLAN.md).
-    val noteState = remember(existing?.id, type) {
-        if (type == EntryType.NOTE) RichNoteEditorState.forNote(existing?.notes.orEmpty(), existing?.fourthValue.orEmpty()) else null
-    }
+    val noteState = draft.note(type == EntryType.NOTE, existing?.notes.orEmpty(), existing?.fourthValue.orEmpty())
+    KeepDraftEffects(draft, photoDraft, noteState)
     val noteEmpty by remember(noteState) { derivedStateOf { noteState?.isEmpty ?: true } }
     val notePalette = rememberRichNotePalette()
     var noteError by remember { mutableStateOf<String?>(null) }
-    var profile by remember { mutableStateOf(existing?.autofillProfile() ?: AutofillProfile()) }
-    var tags by remember { mutableStateOf(existing?.tags.orEmpty()) }
-    var selectedGroups by remember { mutableStateOf(initialGroups) }
+    var profile by draft.profile { existing?.autofillProfile() ?: AutofillProfile() }
+    var tags by draft.text("tags") { existing?.tags.orEmpty() }
+    var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
     val colors = remember(existing?.id) {
         val counts = viewModel.entries.value.filter { it.entry.type == EntryType.CARD }.groupingBy { it.entry.color }.eachCount()
         colorsByUsage(counts)
     }
-    var color by remember { mutableStateOf(existing?.color ?: colors.first().value) }
+    var color by draft.color { existing?.color ?: colors.first().value }
     val usedCardColors = remember(existing?.id) {
         CardColorMath.usedColors(viewModel.entries.value.filter { it.entry.type == EntryType.CARD && it.entry.id != existing?.id }.map { it.entry.color })
     }

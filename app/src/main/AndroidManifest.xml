@@ -83,8 +83,11 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
+        <!-- Rotating, folding, a keyboard or dark mode must not end an Autofill fill or a "Save login?" prompt:
+             the activity handles these changes itself (Compose redraws), instead of being rebuilt. -->
         <activity android:name=".VaultCodesActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true" android:taskAffinity="${applicationId}.codes"
             android:theme="@style/Theme.PrivateVault.Codes" />
         <!-- The note behind a sign-in reminder in Autofill: a toast, then finish. Fills nothing. -->
@@ -101,6 +104,7 @@
         <activity
             android:name=".MainActivity"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="true"
             android:screenOrientation="unspecified">
             <intent-filter>

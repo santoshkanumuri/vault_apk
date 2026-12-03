@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Check a backup (SYNC-3b), in the Google Drive backup card of Backup and import. -->
+<resources>
+    <string name="check_backup_action">Check a backup</string>
+    <string name="check_backup_last_checked">Last check: %1$s</string>
+    <string name="check_backup_never_checked">Last check: not yet</string>
+    <string name="check_backup_title">Check a backup</string>
+    <string name="check_backup_intro">Nuvori downloads this phone\'s newest Google Drive backup, opens it with the password you enter and counts what it holds. Nothing in your vault changes, and the downloaded copy is deleted right after.</string>
+    <string name="check_backup_password">Master password of the backup</string>
+    <string name="check_backup_password_hint">Usually your current master password. A backup made before a password change opens with the password from then.</string>
+    <string name="check_backup_start">Check</string>
+    <string name="check_backup_downloading">Downloading the backup…</string>
+    <string name="check_backup_opening">Opening the backup…</string>
+    <string name="check_backup_opened_title">Opens with your password</string>
+    <plurals name="check_backup_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="check_backup_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="check_backup_opened_detail">%1$s, %2$s, made %3$s. The downloaded copy is already deleted.</string>
+    <string name="check_backup_failed_title">The backup didn\'t open</string>
+    <string name="check_backup_not_checked_title">Couldn\'t check a backup</string>
+    <string name="check_backup_wrong_password_title">That password doesn\'t open this backup</string>
+    <string name="check_backup_wrong_password">Try the master password this phone had when the backup was made.</string>
+    <string name="check_backup_damaged">This backup is damaged or incomplete. Tap Back up now, then check again.</string>
+    <string name="check_backup_newer">A newer version of Nuvori made this backup. Update Nuvori, then check again.</string>
+    <string name="check_backup_none">This phone has no backup in Google Drive yet. Tap Back up now first.</string>
+    <string name="check_backup_sign_in">Google Drive needs you to sign in again. Tap Sign in again above, then check again.</string>
+    <string name="check_backup_drive_failed">Couldn\'t download the backup. Check your connection and try again.</string>
+    <string name="check_backup_try_again">Try again</string>
+    <string name="check_backup_after_password_title">Check your backup after the password change</string>
+    <string name="check_backup_after_password">New backups open with your new master password. A quick check shows that the newest one does.</string>
+    <string name="check_backup_due_title">Time to check a backup</string>
+    <string name="check_backup_due">It\'s been over 6 months. A check takes a minute and reminds you which password your backup uses.</string>
+</resources>

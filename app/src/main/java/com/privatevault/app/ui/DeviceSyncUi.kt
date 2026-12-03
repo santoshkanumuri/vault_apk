@@ -899,6 +899,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // 5. Add a device (after the devices people already have).
     if (devices.isNotEmpty()) addDeviceCard()
 
+    ReplacePhoneSection(viewModel)
+
     // 6. Managing role: a three-step handoff that every device can follow.
     val transfer = authorityTransfer
     if (devices.isNotEmpty() && (isManager || transfer != null)) SettingsSection(stringResource(R.string.managing_role),

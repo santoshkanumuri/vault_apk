@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices & sync: the "Replace this phone" checklist (SYNC-2 part 4). -->
+<resources>
+    <string name="replace_phone_title">Replace this phone</string>
+    <string name="replace_phone_intro">Moving to a new phone? Keep this one until the new phone has everything. Each step shows when it\'s done.</string>
+    <string name="replace_phone_new_title">Replacing %1$s</string>
+    <string name="replace_phone_new_intro">This phone is taking over from %1$s. Each step shows when it\'s done.</string>
+    <string name="replace_phone_the_old_phone">the old phone</string>
+    <string name="replace_phone_the_new_phone">the new phone</string>
+    <string name="replace_phone_show">Show the steps</string>
+    <string name="replace_phone_collapse">Hide the steps</string>
+    <string name="replace_phone_hide">Not replacing a phone? Hide this checklist</string>
+    <string name="replace_phone_give_away">Emptied items stay in Recently deleted on the old phone for 30 days, so uninstall Nuvori or reset it before you give it away.</string>
+
+    <string name="replace_state_done">Done</string>
+    <string name="replace_state_to_do">To do</string>
+    <string name="replace_state_other">On %1$s</string>
+    <string name="replace_on_other">Do this on %1$s. It shows as done there.</string>
+
+    <string name="replace_step_pair">Pair the new phone</string>
+    <string name="replace_pair_todo">On the new phone, choose Join an existing vault and enter this vault\'s master password. Then tap Create QR here and Scan QR there.</string>
+    <string name="replace_pair_newest">Newest phone or tablet: %1$s. If that isn\'t the new phone, pair the new one first.</string>
+    <string name="replace_pair_done">%1$s is paired.</string>
+    <string name="replace_pair_done_here">This phone is paired.</string>
+
+    <string name="replace_step_manage">Make it the managing device</string>
+    <string name="replace_manage_offer_unpaired">Once the new phone is paired, tap Offer to [new phone] under Managing role.</string>
+    <string name="replace_manage_offer">Under Managing role below, tap Offer to %1$s.</string>
+    <string name="replace_manage_offered_old">Waiting for %1$s to accept. On it, open Devices &amp; sync and tap Accept managing role.</string>
+    <string name="replace_manage_offered_new">Under Managing role below, tap Accept managing role.</string>
+    <string name="replace_manage_accepted_old">%1$s accepted. Let both phones sync, then tap Complete transfer under Managing role below.</string>
+    <string name="replace_manage_accepted_new">Waiting for %1$s to tap Complete transfer.</string>
+    <string name="replace_manage_done_other">%1$s manages your devices now.</string>
+    <string name="replace_manage_done_here">This phone manages your devices now.</string>
+
+    <string name="replace_step_drive_sync">Connect Google Drive sync</string>
+    <string name="replace_drive_sync_todo">If you use it, tap Connect Google Drive on this page with the same Google account as your other devices.</string>
+    <string name="replace_drive_sync_done">Connected on this phone.</string>
+    <string name="replace_step_backup">Turn on Google Drive backup</string>
+    <string name="replace_backup_todo">Open Backup and import and tap Turn on Google Drive backup.</string>
+    <string name="replace_backup_done">On for this phone.</string>
+    <string name="replace_step_watch">Pair your watch</string>
+    <string name="replace_watch_todo">If you use one, open Watch codes and tap Connect watch and sync codes.</string>
+    <string name="replace_watch_done">Watch codes are on for this phone.</string>
+
+    <string name="replace_step_leave_here">Leave and empty this phone</string>
+    <string name="replace_step_leave_other">Leave and empty %1$s</string>
+    <string name="replace_leave_here_last">Last, once the new phone manages your devices. Then tap Remove this device from the group below and choose Leave and empty this device.</string>
+    <string name="replace_leave_here">Tap Remove this device from the group below, choose Leave and empty this device, then Leave and empty. If it asks you to sync first, tap Sync now and try again.</string>
+    <string name="replace_leave_old">On %1$s, open Devices &amp; sync, tap Remove this device from the group and choose Leave and empty this device.</string>
+</resources>

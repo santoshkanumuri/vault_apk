@@ -346,7 +346,7 @@ private fun ColorSheet(title: String, selected: NoteColor?, text: Boolean, onPic
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Swatch(stringResource(R.string.default), null, selected == null, text, light) { onPick(null); onDismiss() }
+                Swatch(stringResource(R.string.default_color), null, selected == null, text, light) { onPick(null); onDismiss() }
                 NoteColor.entries.forEach { color ->
                     Swatch(NoteColors.label(color), color, selected == color, text, light) { onPick(color); onDismiss() }
                 }

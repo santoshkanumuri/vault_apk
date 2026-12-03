@@ -92,7 +92,7 @@ internal fun PasswordGeneratorDialog(onDismiss: () -> Unit, onUse: (String) -> U
                                 liveRegion = LiveRegionMode.Polite
                                 contentDescription = "Generated $noun: $value"
                             })
-                        IconButton(onClick = { round++ }, enabled = error == null) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.new, noun.toString())) }
+                        IconButton(onClick = { round++ }, enabled = error == null) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.new_generated, noun.toString())) }
                     }
                 }
                 Text(stringResource(R.string.about_bits_of_randomness, (PasswordGenerator.strengthLabel(bits)).toString(), bits.toString()), style = MaterialTheme.typography.bodySmall)

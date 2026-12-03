@@ -464,7 +464,7 @@
     <string name="insert_divider">Insert divider</string>
     <string name="clear_formatting">Clear formatting</string>
     <string name="current_style">Current style</string>
-    <string name="default">Default</string>
+    <string name="default_color">Default</string>
     <string name="rows">Rows</string>
     <string name="columns">Columns</string>
     <string name="colors">Colors</string>
@@ -639,7 +639,7 @@
     <string name="all_2">All %1$s</string>
     <string name="not_offered">Not offered %1$s</string>
     <string name="clear_request_history">Clear request history</string>
-    <string name="new">New %1$s</string>
+    <string name="new_generated">New %1$s</string>
     <string name="about_bits_of_randomness">%1$s · about %2$s bits of randomness</string>
     <string name="length">Length</string>
     <string name="uppercase">Uppercase</string>

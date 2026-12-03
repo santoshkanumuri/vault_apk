@@ -15,7 +15,8 @@ import com.privatevault.app.MainActivity
  */
 internal object CloudSignInAlert {
     private const val PREFERENCES = "cloud_sync"
-    private const val CHANNEL = "sync-attention"
+    /** "Sync needs you". Google Drive backup warnings use it too ([com.privatevault.app.backup.BackupHealthNotice]). */
+    const val CHANNEL = "sync-attention"
     private const val NOTIFICATION_ID = 412
     const val FAILURES_BEFORE_NOTICE = 3
     private const val DAY_MS = 24L * 60 * 60 * 1000
@@ -40,14 +41,18 @@ internal object CloudSignInAlert {
         runCatching { context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
     }
 
-    private fun post(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return
+    fun createChannel(manager: NotificationManager) {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Sync needs you", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Tells you when sync can't go on until you do something, such as signing in again."
             setShowBadge(true)
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         })
+    }
+
+    private fun post(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return
+        createChannel(manager)
         val open = PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java)
             .setAction(MainActivity.ACTION_OPEN_SYNC_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),

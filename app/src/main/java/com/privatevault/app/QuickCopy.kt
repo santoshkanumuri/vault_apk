@@ -4,14 +4,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
-import android.os.PersistableBundle
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.MainThread
@@ -129,23 +126,9 @@ internal class QuickCopyStore(private val clock: () -> Long) {
     }
 }
 
-/** Sensitive clip, cleared after 30 s unless something newer was copied in the meantime. */
-internal fun copySensitive(context: Context, label: String, value: String) {
-    val clipboard = context.applicationContext.getSystemService(ClipboardManager::class.java)
-    val token = UUID.randomUUID().toString()
-    val clip = ClipData.newPlainText(label, value)
-    clip.description.extras = PersistableBundle().apply {
-        putBoolean("android.content.extra.IS_SENSITIVE", true)
-        putString("vault_clip_token", token)
-    }
-    clipboard.setPrimaryClip(clip)
-    // Android may deny background clipboard access. Never erase a newer clipboard item.
-    Handler(Looper.getMainLooper()).postDelayed({
-        runCatching {
-            if (clipboard.primaryClipDescription?.extras?.getString("vault_clip_token") == token) clipboard.clearPrimaryClip()
-        }
-    }, 30_000)
-}
+/** Copies a vault value through [com.privatevault.app.security.ClipboardGuard]. Throws when Android refuses the copy. */
+internal fun copySensitive(context: Context, label: String, value: String) =
+    com.privatevault.app.security.ClipboardGuard.copy(context, label, value)
 
 /**
  * After a copy in the Quick copy picker, the other fields of the same item stay in a notification for

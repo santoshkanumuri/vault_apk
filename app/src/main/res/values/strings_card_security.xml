@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The CVV check on a phone without a Class 3 fingerprint or face (card review CARD-1). -->
+    <string name="cvv_check_screen_lock_subtitle">Use your screen lock to confirm it\'s you</string>
+    <string name="cvv_check_set_up_screen_lock">To show or copy a CVV, set up a screen lock in Android settings.</string>
+    <string name="cvv_check_set_up_fingerprint">To show or copy a CVV, set up fingerprint or face unlock in Android settings.</string>
+    <string name="cvv_check_screen_lock_incomplete">Screen lock check did not complete.</string>
+    <string name="cvv_check_screen_lock_unfinished">Screen lock check didn\'t finish.</string>
+    <string name="cvv_check_try_again">Couldn\'t start the check for the CVV. Try again.</string>
+</resources>

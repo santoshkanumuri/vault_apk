@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Finish setting up on Home, the one-page welcome, and Join's single password (AND-5). -->
+<resources>
+    <!-- The one-page welcome -->
+    <string name="welcome_title">Your essentials, private by design</string>
+    <string name="welcome_body">Keep logins, passkeys, cards, authenticator codes and notes in one encrypted vault. It works offline, with no Nuvori account. Your master password protects it, and you can unlock with fingerprint or face.</string>
+    <string name="welcome_choose">How do you want to start?</string>
+    <string name="welcome_new_title">New vault</string>
+    <string name="welcome_new_text">Start with an empty vault</string>
+    <string name="welcome_join_title">Join an existing vault</string>
+    <string name="welcome_join_text">Copy your vault from another phone or PC</string>
+    <string name="welcome_restore_title">Restore a backup</string>
+    <string name="welcome_restore_text">From Google Drive or a .pvault file</string>
+    <string name="welcome_import_title">Import passwords</string>
+    <string name="welcome_import_text">From a browser or password manager export</string>
+    <string name="welcome_continue">Continue</string>
+
+    <!-- Join an existing vault: the password once -->
+    <string name="join_setup_title">Join your vault</string>
+    <string name="join_setup_text">Enter the master password you use on your other phone or PC. Next, scan the QR code on that device. Pairing checks this password and uses it for this phone.</string>
+    <string name="join_setup_password">Master password from your other device</string>
+    <string name="join_setup_short">Nuvori master passwords have at least %1$d characters.</string>
+    <string name="join_setup_continue">Continue to pairing</string>
+    <string name="join_setup_creating">Getting ready…</string>
+
+    <!-- The Finish setting up card -->
+    <string name="finish_setup_title">Finish setting up</string>
+    <string name="finish_setup_progress">%1$d of %2$d done</string>
+    <string name="finish_setup_dismiss">Dismiss Finish setting up</string>
+    <string name="finish_setup_dismissed">You can set these up any time in Settings.</string>
+    <string name="finish_setup_state_done">Done</string>
+    <string name="finish_setup_state_todo">Not set up yet</string>
+
+    <string name="finish_setup_autofill_title">Fill passwords in apps</string>
+    <string name="finish_setup_autofill_text">Choose Nuvori as the Autofill service.</string>
+    <string name="finish_setup_autofill_action">Choose Nuvori</string>
+    <string name="finish_setup_autofill_manual">Open Android Settings, search for Autofill service, then choose Nuvori.</string>
+
+    <string name="finish_setup_passkeys_title">Use passkeys</string>
+    <string name="finish_setup_passkeys_text">Turn on Nuvori for passwords and passkeys.</string>
+    <string name="finish_setup_passkeys_action">Turn on</string>
+    <string name="finish_setup_passkeys_manual">Open Android Settings, search for Passwords and passkeys, then turn on Nuvori.</string>
+
+    <string name="finish_setup_fingerprint_title">Unlock with fingerprint or face</string>
+    <string name="finish_setup_fingerprint_text">Confirm your master password, then your fingerprint or face.</string>
+    <string name="finish_setup_fingerprint_action">Turn on</string>
+    <string name="finish_setup_fingerprint_enroll_text">Add a fingerprint or face to this phone first.</string>
+    <string name="finish_setup_fingerprint_enroll_action">Add fingerprint</string>
+    <string name="finish_setup_fingerprint_enroll_manual">Add a fingerprint or face in Android Settings, under Security.</string>
+
+    <string name="finish_setup_tile_title">Add the Quick copy tile</string>
+    <string name="finish_setup_tile_text">Copy a login or code from Quick Settings.</string>
+    <string name="finish_setup_tile_action">Add tile</string>
+    <string name="finish_setup_tile_steps_action">Show how</string>
+
+    <string name="finish_setup_backup_title">Keep a backup</string>
+    <string name="finish_setup_backup_text">Turn on Google Drive backup or pair a computer, so a lost phone doesn\'t mean a lost vault.</string>
+    <string name="finish_setup_backup_action">Turn on backup</string>
+
+    <!-- Fingerprint: the master password first -->
+    <string name="finish_setup_fingerprint_dialog_title">Turn on fingerprint or face unlock</string>
+    <string name="finish_setup_fingerprint_dialog_text">Enter your master password. Then confirm with your fingerprint or face.</string>
+    <string name="finish_setup_fingerprint_dialog_password">Master password</string>
+    <string name="finish_setup_fingerprint_dialog_wrong">That master password isn\'t right. Try again.</string>
+    <string name="finish_setup_fingerprint_dialog_failed">Couldn\'t check the master password. Try again.</string>
+    <string name="finish_setup_fingerprint_dialog_continue">Continue</string>
+    <string name="finish_setup_fingerprint_dialog_checking">Checking…</string>
+    <string name="finish_setup_cancel">Cancel</string>
+
+    <!-- Quick copy tile on Android 12 and older -->
+    <string name="finish_setup_tile_steps_title">Add Quick copy to Quick Settings</string>
+    <string name="finish_setup_tile_steps_text">1. Swipe down from the top of the screen twice.\n2. Tap Edit or the pencil.\n3. Drag Quick copy into your tiles.</string>
+    <string name="finish_setup_ok">OK</string>
+</resources>

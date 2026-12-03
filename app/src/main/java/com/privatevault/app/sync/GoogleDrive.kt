@@ -70,21 +70,39 @@ internal class GoogleDrive(private val access: DriveAccess) : CloudDrive {
         } finally { connection.disconnect() }
     }
 
-    override fun upload(name: String, size: Long, content: InputStream): CloudFile {
+    override fun upload(name: String, size: Long, content: InputStream): CloudFile =
+        parseFile(uploadAnswer(name, size, content, FILE_FIELDS)) ?: throw CloudException(CloudError.OTHER, "unexpected answer")
+
+    /**
+     * [upload] that also returns Drive's MD5 of the stored content (hex), or null when Drive sent
+     * none. Drive backups compare it with the MD5 of the bytes they wrote (SYNC-3a). When the upload
+     * answer lacks it, the file's metadata is read once more.
+     */
+    fun uploadChecked(name: String, size: Long, content: InputStream): Pair<CloudFile, String?> {
+        val answer = uploadAnswer(name, size, content, "$FILE_FIELDS,md5Checksum")
+        val file = parseFile(answer) ?: throw CloudException(CloudError.OTHER, "unexpected answer")
+        val md5 = md5Of(answer) ?: runCatching {
+            md5Of(send { bearer -> readJson(call("GET", "$FILES_URL/${percent(file.id)}?fields=md5Checksum", bearer)) })
+        }.getOrNull()
+        return file to md5
+    }
+
+    /** Creates a file in the app folder and returns Drive's answer with [fields]. */
+    private fun uploadAnswer(name: String, size: Long, content: InputStream, fields: String): JsonObject {
         if (size <= SINGLE_REQUEST_BYTES) {
             val bytes = content.readBytes()
             require(bytes.size.toLong() == size) { "Upload size changed" }
             val boundary = "nuvori-" + UUID.randomUUID().toString().replace("-", "")
             val body = multipartBody(boundary, name, bytes)
             return send { bearer ->
-                fileFrom(call("POST", "$UPLOAD_URL?uploadType=multipart&fields=${percent(FILE_FIELDS)}", bearer,
+                readJson(call("POST", "$UPLOAD_URL?uploadType=multipart&fields=${percent(fields)}", bearer,
                     mapOf("Content-Type" to "multipart/related; boundary=$boundary"), body))
             }
         }
         // Resumable upload: ask for an upload address, then send the bytes there in one stream.
         val metadata = metadata(name).toByteArray(Charsets.UTF_8)
         val session = send { bearer ->
-            call("POST", "$UPLOAD_URL?uploadType=resumable&fields=${percent(FILE_FIELDS)}", bearer,
+            call("POST", "$UPLOAD_URL?uploadType=resumable&fields=${percent(fields)}", bearer,
                 mapOf("Content-Type" to "application/json; charset=UTF-8",
                     "X-Upload-Content-Type" to "application/octet-stream", "X-Upload-Content-Length" to size.toString()),
                 metadata)
@@ -108,7 +126,7 @@ internal class GoogleDrive(private val access: DriveAccess) : CloudDrive {
                 }
             }
             check(connection, connection.responseCode)
-            return fileFrom(connection)
+            return readJson(connection)
         } catch (_: IOException) { throw CloudException(CloudError.OFFLINE) }
         catch (_: Unauthorized) { throw CloudException(CloudError.AUTH, "HTTP 401") }
         finally { connection.disconnect() }
@@ -247,6 +265,11 @@ internal class GoogleDrive(private val access: DriveAccess) : CloudDrive {
                 if (value.isString) value.asString.toLongOrNull() else value.asLong
             } ?: 0L
             CloudFile(json.get("id").asString, json.get("name").asString, size, json.get("modifiedTime").asString)
+        }.getOrNull()
+
+        /** Drive's `md5Checksum` of a file answer, or null when it has none. */
+        fun md5Of(json: JsonObject): String? = runCatching {
+            json.get("md5Checksum")?.takeIf { it.isJsonPrimitive }?.asString
         }.getOrNull()
 
         /** Maps a Google error answer to what the user can do about it. */

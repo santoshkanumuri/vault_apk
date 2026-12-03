@@ -1,5 +1,6 @@
 package com.privatevault.app.security
 
+import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
 import java.util.Locale
 import kotlin.math.pow
@@ -16,7 +17,7 @@ internal object ItemUsage {
     const val HALF_LIFE_MS = 30L * 24 * 60 * 60 * 1000
     /** The most a record holds; the least used ids go first. */
     const val MAX_ITEMS = 2000
-    /** A "Most used" badge needs at least this many uses, so one tap never earns it. */
+    /** A passkey's "Most used" badge needs at least this many uses, so one tap never earns it. Logins: [MostUsedRule]. */
     const val BADGE_MIN_COUNT = 2
 
     fun decayed(score: Double, elapsedMs: Long): Double =
@@ -43,7 +44,7 @@ internal class UsageSnapshot(private val uses: Map<String, ItemUse>, private val
 
     /**
      * The one id in [ids] that earns the "Most used" badge: used at least [ItemUsage.BADGE_MIN_COUNT] times and
-     * strictly ahead of every other. Null for fewer than two ids or a tie, since a badge on a lone item says nothing.
+     * strictly ahead of every other. Null for fewer than two ids or a tie. Passkeys only; logins use [mostUsedLogins].
      */
     fun mostUsed(ids: Collection<String>): String? {
         val distinct = ids.distinct()
@@ -74,6 +75,12 @@ internal fun loginSiteKey(entry: VaultEntry): String {
         ?: ("name:" + entry.title.trim().lowercase(Locale.ROOT))
 }
 
-/** The ids of the logins that earn "Most used": at most one per site ([loginSiteKey]), see [UsageSnapshot.mostUsed]. */
-internal fun mostUsedPerSite(entries: List<VaultEntry>, usage: UsageSnapshot): Set<String> =
-    entries.groupBy(::loginSiteKey).values.mapNotNull { group -> usage.mostUsed(group.map { it.id }) }.toSet()
+/**
+ * The ids of the logins in [entries] that earn "Most used" ([MostUsedRule]): at most one per site ([loginSiteKey]) and
+ * [MostUsedRule.MAX_BADGES] in all. Other item types are ignored. Reads the Public Suffix List for used logins only.
+ */
+internal fun mostUsedLogins(entries: List<VaultEntry>, usage: UsageSnapshot): Set<String> =
+    MostUsedRule.pick(entries.mapNotNull { entry ->
+        val use = usage.use(entry.id)?.takeIf { entry.type == EntryType.PASSWORD } ?: return@mapNotNull null
+        MostUsedRule.Candidate(entry.id, loginSiteKey(entry), usage.score(entry.id), use.count)
+    })

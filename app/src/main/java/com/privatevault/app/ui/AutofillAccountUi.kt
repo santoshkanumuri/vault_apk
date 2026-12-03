@@ -52,8 +52,8 @@ internal fun accountSiteLabel(entry: VaultEntry): String? =
 internal const val MOST_USED_SPOKEN = "most used"
 
 /**
- * "Most used": the one item for a site that this device used most. Small and quiet, so it never competes with the
- * account name. [decorative]: a row whose own description already says [MOST_USED_SPOKEN] hides the badge text
+ * "Most used": a login this device uses most ([com.privatevault.app.security.MostUsedRule], at most one per site), or
+ * the passkey it uses most for a site. Small and quiet, so it never competes with the account name. [decorative]: a row whose own description already says [MOST_USED_SPOKEN] hides the badge text
  * from accessibility services; elsewhere the text is read.
  */
 @Composable

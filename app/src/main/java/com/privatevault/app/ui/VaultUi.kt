@@ -617,6 +617,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
         }
     }
+    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     val tabContent: @Composable (VaultTab) -> Unit = { shownTab ->
         when (shownTab) {
             VaultTab.HOME -> homeContent(Modifier.fillMaxSize())
@@ -643,7 +644,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                     { folderToEdit = it; folderName = it?.name.orEmpty(); showFolderEditor = true },
                     { folderToDelete = it }, selectedId, selectEntry, onCopySecret, onBiometricAction, Modifier.fillMaxSize(),
                     listState = listStates.getValue(shownTab), cardScroll = cardScroll,
-                    onAdd = { navigate { addType = shownTab.type } })
+                    onAdd = { navigate { addType = shownTab.type } },
+                    onPasswordHealth = { navigate { selectedId = null; showPasswordHealth = true } })
             }
         }
     }
@@ -658,7 +660,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var lastSelected by remember { mutableStateOf<EntryWithDetails?>(null) }
     if (selected != null) lastSelected = selected
     var backProgress by remember { mutableFloatStateOf(0f) }
-    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp

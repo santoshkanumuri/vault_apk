@@ -10,8 +10,8 @@ import java.util.Locale
  */
 
 /**
- * One saved login as Password health sees it. [siteKey] is [loginSiteKey]: the registrable domain of its website,
- * or its name when it has no usable website. [newestReplacedAt] is the newest Previous passwords entry on this
+ * One saved login as Password health sees it. [siteKey] is [healthSiteKey]: the registrable domain of its website
+ * (http or https, "www." or not), or its name when it has no usable website. [newestReplacedAt] is the newest Previous passwords entry on this
  * phone, or null when there is none. Not a data class, so the password never shows up in a toString().
  */
 internal class HealthLogin(

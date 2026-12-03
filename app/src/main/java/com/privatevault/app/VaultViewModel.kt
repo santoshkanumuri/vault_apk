@@ -1175,6 +1175,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         cloudSyncJob?.cancel()
         driveBackupJob?.cancel()
         _driveBackups.value = null
+        cancelDriveBackupCheck()
         appearanceSyncJob?.cancel()
         com.privatevault.app.sync.RemoteEntryChanges.clear()
         // A remembered "just signed in" login must not outlive a lock.
@@ -2156,6 +2157,31 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 password.fill('\u0000')
             }
         }
+
+    private var driveBackupCheckJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Check a backup (SYNC-3b): downloads this phone's newest Drive backup and opens it with [password],
+     * like the first half of a restore, then discards it. Nothing in the vault changes. Clears [password].
+     */
+    internal fun checkDriveBackup(password: CharArray) {
+        touch()
+        val db = database
+        val key = sessionKey?.copyOf()
+        if (db == null || key == null || _status.value !is VaultStatus.Unlocked) { password.fill('\u0000'); key?.fill(0); return }
+        driveBackupCheckJob?.cancel()
+        driveBackupCheckJob = viewModelScope.launch {
+            com.privatevault.app.backup.DriveBackupCheck.run(getApplication(), VaultBackupManager(getApplication(), db.dao(), photoStore),
+                password, key)
+        }
+    }
+
+    /** Stops a running check (its files are still deleted) and closes its result. */
+    internal fun cancelDriveBackupCheck() {
+        driveBackupCheckJob?.cancel()
+        driveBackupCheckJob = null
+        com.privatevault.app.backup.DriveBackupCheck.reset()
+    }
 
     fun clearNotice(shown: UserNotice) { _notice.compareAndSet(shown, null) }
 

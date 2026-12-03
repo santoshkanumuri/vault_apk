@@ -74,7 +74,7 @@ private val helpAnswers = listOf(
             "1. Open Backup and import and choose how often under Back up every.\n" +
             "2. Tap Turn on Google Drive backup and sign in to Google.\n" +
             "3. Enter your master password and tap Turn on.\n" +
-            "Check Last backup on that card now and then. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
+            "Check Last backup on that card now and then. Tap Check a backup there after a password change and every few months: it opens your newest backup with the password you enter, without changing your vault. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
         "Backup and import", "Open Backup and import"),
     HelpAnswer("How do I pair a new phone or tablet?",
         "Set up an empty vault on the new device with the same master password. Connect both devices to the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. On the new device, tap Scan QR, then confirm the matching code on both. The new device receives a vault copy after confirmation.",

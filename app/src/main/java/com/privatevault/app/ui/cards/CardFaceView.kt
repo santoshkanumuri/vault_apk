@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,10 +79,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.privatevault.app.cards.CardNetwork
+import com.privatevault.app.cards.bandDigits
 import com.privatevault.app.cards.cardNetworkOf
 import com.privatevault.app.cards.groupDigits
 import com.privatevault.app.cards.maskedNumber
 import com.privatevault.app.cards.networkWord
+import com.privatevault.app.cards.spreadOnlyAlpha
+import com.privatevault.app.cards.stackOnlyAlpha
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.VaultEntry
 import kotlin.math.abs
@@ -142,7 +147,12 @@ private fun faceScale(width: Dp): FaceScale {
 
 /**
  * The front of a card. [codeSlot] is the Amex security-code box, which Amex prints on the front. With [onClick] the
- * whole face is one button whose spoken label is [description].
+ * whole face is one button whose spoken label is [description]; [onLongClick] adds a long-press action.
+ *
+ * [bandSpread] is for a card behind another in a stack: its spread fraction, 0 while stacked and 1 when spread out.
+ * While stacked only its band (the top slice) shows, and there the kind word gives way to the network's mark and the
+ * last four digits, so two cards from one bank are told apart. Read only while drawing, so the face never recomposes
+ * as the stack moves.
  */
 @Composable
 internal fun WalletCardFront(
@@ -153,6 +163,9 @@ internal fun WalletCardFront(
     selected: Boolean = false,
     description: String? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    bandSpread: (() -> Float)? = null,
     codeSlot: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.aspectRatio(WALLET_CARD_RATIO)) {
@@ -160,21 +173,48 @@ internal fun WalletCardFront(
         val unit = scale.unit
         val palette = facePalette(face.color, muted)
         val network = cardNetworkOf(face.network)
-        CardSurface(palette, network, unit, muted, selected, description, onClick) {
+        val logo = networkLogoResource(network, palette.ink)
+        CardSurface(palette, network, unit, muted, selected, description, onClick, onLongClick = onLongClick,
+            onLongClickLabel = onLongClickLabel) {
             Column(Modifier.fillMaxSize().padding(start = unit * 6.4f, end = unit * 6.4f, top = unit * 5.8f, bottom = unit * 5.4f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    val titleSize = scale.text(5.6f, 13f, 24f)
                     Text(face.title.ifBlank { stringResource(R.string.cw_face_untitled) }, Modifier.weight(1f),
-                        color = palette.ink, fontSize = scale.text(5.6f, 13f, 24f), fontWeight = FontWeight.SemiBold,
+                        color = palette.ink, fontSize = titleSize, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(unit * 3f))
-                    Row(Modifier.padding(top = unit * .6f).alpha(.78f), verticalAlignment = Alignment.CenterVertically) {
-                        val kindSize = scale.text(3.4f, 11f, 14f)
-                        if (face.favorite) {
-                            Icon(NuvoriIcons.StarFilled, contentDescription = null, tint = palette.ink,
-                                modifier = Modifier.size(unit * 3.6f).padding(end = unit * .4f))
+                    val kindSize = scale.text(3.4f, 11f, 14f)
+                    val kind = stringResource(if (face.kind == CardKind.DEBIT) R.string.cw_kind_debit else R.string.cw_kind_credit)
+                    val digits = bandDigits(face.number)
+                    if (bandSpread == null || (digits.isEmpty() && logo == null)) {
+                        Row(Modifier.padding(top = unit * .6f).alpha(.78f), verticalAlignment = Alignment.CenterVertically) {
+                            if (face.favorite) {
+                                Icon(NuvoriIcons.StarFilled, contentDescription = null, tint = palette.ink,
+                                    modifier = Modifier.size(unit * 3.6f).padding(end = unit * .4f))
+                            }
+                            Text(kind, color = palette.ink, fontSize = kindSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        Text(stringResource(if (face.kind == CardKind.DEBIT) R.string.cw_kind_debit else R.string.cw_kind_credit),
-                            color = palette.ink, fontSize = kindSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    } else {
+                        // Both are always laid out, so the title keeps its width while one fades into the other.
+                        Row(Modifier.padding(top = unit * .6f), verticalAlignment = Alignment.CenterVertically) {
+                            if (face.favorite) {
+                                Icon(NuvoriIcons.StarFilled, contentDescription = null, tint = palette.ink,
+                                    modifier = Modifier.size(unit * 3.6f).padding(end = unit * .4f).alpha(.78f))
+                            }
+                            Box(contentAlignment = Alignment.CenterEnd) {
+                                Text(kind, Modifier.graphicsLayer { alpha = .78f * spreadOnlyAlpha(bandSpread()) },
+                                    color = palette.ink, fontSize = kindSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Row(Modifier.graphicsLayer { alpha = stackOnlyAlpha(bandSpread()) },
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    val markHeight = with(LocalDensity.current) { titleSize.toDp() }
+                                    if (logo != null) NetworkMark(logo, palette.ink, markHeight, markHeight * 3.4f, muted = muted)
+                                    if (logo != null && digits.isNotEmpty()) Spacer(Modifier.width(unit * 1.6f))
+                                    if (digits.isNotEmpty()) Text(digits, color = palette.ink.copy(alpha = .85f), fontSize = kindSize,
+                                        fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1,
+                                        softWrap = false)
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -212,13 +252,33 @@ internal fun WalletCardFront(
                             fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.width(unit * 4.5f))
-                    Text(networkWord(face.network), Modifier.widthIn(min = unit * 10f), color = palette.ink,
+                    if (logo != null) NetworkMark(logo, palette.ink, faceMarkHeight(unit), unit * 17f, muted = muted)
+                    else Text(networkWord(face.network), Modifier.widthIn(min = unit * 10f), color = palette.ink,
                         fontSize = scale.text(4f, 11f, 17f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
                         maxLines = 1, softWrap = false)
                 }
             }
         }
     }
+}
+
+/** A network's mark on a full face: 8.5% of the card's width tall (at least 14 dp), like the Windows faces. */
+private fun faceMarkHeight(unit: Dp): Dp = maxOf(unit * 8.5f, 14.dp)
+
+/**
+ * How much of a face must show behind another card for its title to fit: the face's top padding, its title line at
+ * the current font size, and 8 dp under it. A stack's band is never less than this.
+ */
+@Composable
+internal fun faceTitleBand(width: Dp): Dp {
+    val scale = faceScale(width)
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current
+    val fontSize = scale.text(5.6f, 13f, 24f)
+    val line = remember(measurer, style, fontSize) {
+        measurer.measure("Ag", style.copy(fontSize = fontSize, fontWeight = FontWeight.SemiBold), maxLines = 1).size.height
+    }
+    return scale.unit * 5.8f + with(LocalDensity.current) { line.toDp() } + 8.dp
 }
 
 /** The back of a card for the security-code moment: the stripe, the signature panel and the code box. */
@@ -230,7 +290,8 @@ internal fun WalletCardBack(face: FaceInfo, modifier: Modifier = Modifier, muted
         val unit = scale.unit
         val height = maxHeight
         val palette = facePalette(face.color, muted)
-        CardSurface(palette, cardNetworkOf(face.network), unit, muted, false, null, null) {
+        val network = cardNetworkOf(face.network)
+        CardSurface(palette, network, unit, muted, false, null, null) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().offset(y = height * .10f).height(height * .19f)
                     .background(lerp(Color(0xFF0D0D0D), palette.base, .22f)))
@@ -252,22 +313,26 @@ internal fun WalletCardBack(face: FaceInfo, modifier: Modifier = Modifier, muted
                     Modifier.align(Alignment.BottomStart).padding(start = unit * 6.4f, bottom = unit * 5.4f).fillMaxWidth(.55f),
                     color = palette.ink.copy(alpha = .75f), fontSize = scale.text(2.8f, 11f, 12f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(networkWord(face.network), Modifier.align(Alignment.BottomEnd).padding(end = unit * 6.4f, bottom = unit * 5.4f),
-                    color = palette.ink, fontSize = scale.text(4f, 11f, 17f), fontWeight = FontWeight.Bold, maxLines = 1)
+                val corner = Modifier.align(Alignment.BottomEnd).padding(end = unit * 6.4f, bottom = unit * 5.4f)
+                val logo = networkLogoResource(network, palette.ink)
+                if (logo != null) NetworkMark(logo, palette.ink, faceMarkHeight(unit), unit * 17f, corner, muted)
+                else Text(networkWord(face.network), corner, color = palette.ink, fontSize = scale.text(4f, 11f, 17f),
+                    fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
 }
 
-/** A small face for compact rows and the renewed-card link: the name, the last four digits and the network. */
+/** A small face for the renewed-card link and the details: the name, the last four digits and the network's mark. */
 @Composable
 internal fun WalletMiniFace(face: FaceInfo, modifier: Modifier = Modifier, muted: Boolean = false, showText: Boolean = true,
     description: String? = null, onClick: (() -> Unit)? = null) {
     BoxWithConstraints(modifier.aspectRatio(WALLET_CARD_RATIO)) {
         val unit = maxWidth / 100f
         val palette = facePalette(face.color, muted)
+        val network = cardNetworkOf(face.network)
         // A tiny swatch keeps a fixed corner; larger mini faces round like the full face.
-        CardSurface(palette, cardNetworkOf(face.network), unit, muted, false, description, onClick,
+        CardSurface(palette, network, unit, muted, false, description, onClick,
             corner = if (showText) unit * 6f else 6.dp) {
             if (showText) Column(Modifier.fillMaxSize().padding(horizontal = unit * 8f, vertical = unit * 7f),
                 verticalArrangement = Arrangement.SpaceBetween) {
@@ -276,7 +341,9 @@ internal fun WalletMiniFace(face: FaceInfo, modifier: Modifier = Modifier, muted
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Text(face.number.filter(Char::isDigit).takeLast(4), Modifier.weight(1f), color = palette.ink,
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
-                    Text(networkWord(face.network), color = palette.ink.copy(alpha = .85f), fontSize = 12.sp,
+                    val logo = networkLogoResource(network, palette.ink)
+                    if (logo != null) NetworkMark(logo, palette.ink, unit * 15f, unit * 30f, muted = muted)
+                    else Text(networkWord(face.network), color = palette.ink.copy(alpha = .85f), fontSize = 12.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
@@ -295,6 +362,8 @@ private fun CardSurface(
     description: String?,
     onClick: (() -> Unit)?,
     corner: Dp = unit * 4.4f,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(corner)
@@ -307,7 +376,8 @@ private fun CardSurface(
         .clip(shape)
         .background(palette.base)
         .drawBehind { drawLight() }
-    if (onClick != null) surface = surface.tappable(pressedScale = .98f, onClick = onClick)
+    if (onClick != null) surface = surface.tappable(pressedScale = .98f, onLongClick = onLongClick,
+        onLongClickLabel = if (onLongClick != null) onLongClickLabel else null, onClick = onClick)
     // The face speaks as one label; its printed text below is hidden from accessibility services.
     if (description != null) surface = surface.semantics { contentDescription = description }
     Box(surface) {

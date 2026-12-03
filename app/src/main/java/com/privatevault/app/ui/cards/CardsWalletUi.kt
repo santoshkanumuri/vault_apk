@@ -1,11 +1,14 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package com.privatevault.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,15 +30,18 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,7 +53,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -57,9 +67,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -68,13 +80,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.privatevault.app.cards.CardGroup
 import com.privatevault.app.cards.Renewal
 import com.privatevault.app.cards.RenewalMatch
+import com.privatevault.app.cards.STACK_BAND_MIN_DP
 import com.privatevault.app.cards.WalletCard
 import com.privatevault.app.cards.WalletLine
+import com.privatevault.app.cards.WalletStackLayout
 import com.privatevault.app.cards.cardGroup
 import com.privatevault.app.cards.expiresThisMonth
 import com.privatevault.app.cards.networkWord
 import com.privatevault.app.cards.renewalOf
 import com.privatevault.app.cards.renewedFrom
+import com.privatevault.app.cards.stackBand
+import com.privatevault.app.cards.staggerDelayMillis
+import com.privatevault.app.cards.walletCellWidth
 import com.privatevault.app.cards.walletFilterMatches
 import com.privatevault.app.cards.walletGroups
 import com.privatevault.app.cards.walletLine
@@ -84,11 +101,15 @@ import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
 import java.time.LocalDate
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /*
  * The Cards destination as a calm wallet (Cards design, concept A): faces at true proportions in three quiet groups,
- * In use, Expiring soon and Expired, with each expired card pointing to the card that renewed it. Compact shows rows.
- * Nothing here reads or shows the security code except through the fingerprint gate.
+ * In use, Expiring soon and Expired, with each expired card pointing to the card that renewed it. Each group is a stack
+ * of real faces, like a wallet held in the hand, and one button spreads every stack out into the gallery and gathers
+ * them back. Nothing here reads or shows the security code except through the fingerprint gate.
  */
 
 /** The fields the wallet rules read. The security code is never one of them. */
@@ -164,8 +185,11 @@ private class WalletView(
     val kept: Set<String>,
     val today: LocalDate,
     val selectedId: String?,
-    val compact: Boolean,
     val columns: Int,
+    /** The list's width inside its side padding. */
+    val contentWidth: Dp,
+    /** Spread out (true) or stacked: the state the stacks are heading for. */
+    val spread: Boolean,
     val reduceMotion: Boolean,
     val select: (String) -> Unit,
     val copy: (String, String) -> Unit,
@@ -200,6 +224,10 @@ internal fun CardsWallet(
     val visible = remember(cards, filter) { cards.filter { walletFilterMatches(it, filter) } }
     val groups = remember(visible, today, kept) { walletGroups(visible, today, kept) }
     val line = remember(cards, today, kept, notReplacement) { walletLine(cards, today, kept, notReplacement) }
+    // The button shows only when there is something to stack.
+    val stackable = remember(groups, keptOpen) {
+        listOf(groups.inUse, groups.expiringSoon, groups.expired).any { it.size > 1 } || (keptOpen && groups.kept.size > 1)
+    }
 
     if (cards.isEmpty()) {
         EmptyWallet(onAdd, modifier)
@@ -208,12 +236,13 @@ internal fun CardsWallet(
     BoxWithConstraints(modifier) {
         // As many faces of at least 260 dp as fit beside each other, up to three.
         val columns = ((maxWidth - 32.dp + 16.dp) / 276.dp).toInt().coerceIn(1, 3)
-        val view = WalletView(byId, renewals, replaces, kept, today, selectedId, prefs.compact, columns, reduceMotion,
-            select, copy, authenticate)
+        val view = WalletView(byId, renewals, replaces, kept, today, selectedId, columns, maxWidth - 32.dp, prefs.spread,
+            reduceMotion, select, copy, authenticate)
+        // Changing between stacked and spread keeps the list where it is, so the button stays under the finger.
         LazyColumn(Modifier.fillMaxSize(), state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp)) {
             item(key = "tools") {
-                WalletTools(cards.size, filter, { filter = it }, prefs.compact, prefs::showCompact, line, byId, select)
+                WalletTools(cards.size, filter, { filter = it }, stackable, prefs.spread, prefs::showSpread, line, byId, select)
             }
             if (visible.isEmpty()) item(key = "no-matches") { NoMatches { filter = "" } }
             walletSection(view, "use", R.string.cw_group_in_use, null, groups.inUse)
@@ -222,86 +251,209 @@ internal fun CardsWallet(
                 item(key = "head-expired") {
                     GroupHead(R.string.cw_group_expired, groups.expired.size + groups.kept.size, R.string.cw_group_expired_note)
                 }
-                expiredItems(view, "expired", groups.expired)
+                if (groups.expired.isNotEmpty()) item(key = "stack-expired") { WalletStack(view, groups.expired, handoff = true) }
                 if (groups.kept.isNotEmpty()) {
                     item(key = "kept-toggle") { KeptToggle(groups.kept.size, keptOpen) { keptOpen = !keptOpen } }
-                    if (keptOpen) expiredItems(view, "kept", groups.kept)
+                    if (keptOpen) item(key = "stack-kept") { WalletStack(view, groups.kept, handoff = true) }
                 }
             }
         }
     }
 }
 
-private fun Modifier.placement(scope: androidx.compose.foundation.lazy.LazyItemScope, reduceMotion: Boolean): Modifier =
-    if (reduceMotion) this else with(scope) { this@placement.animateItemPlacement() }
-
-/** One group: its heading, then faces in rows or compact rows. */
+/** One group: its heading, then its cards as one stack that spreads into the gallery. */
 private fun LazyListScope.walletSection(view: WalletView, id: String, title: Int, note: Int?, cards: List<WalletCard>) {
     if (cards.isEmpty()) return
     item(key = "head-$id") { GroupHead(title, cards.size, note) }
-    if (view.compact) {
-        cards.forEachIndexed { index, card ->
-            item(key = card.id) {
-                Box(Modifier.placement(this, view.reduceMotion)) { CompactRow(view, card, index, cards.size) }
-            }
-        }
-    } else if (view.columns == 1) {
-        cards.forEach { card ->
-            item(key = card.id) {
-                Box(Modifier.fillMaxWidth().placement(this, view.reduceMotion).padding(bottom = 20.dp), contentAlignment = Alignment.TopCenter) {
-                    FaceCell(view, card, Modifier.widthIn(max = 420.dp).fillMaxWidth())
+    item(key = "stack-$id") { WalletStack(view, cards, handoff = false) }
+}
+
+/** Scaled from the top centre, so cards further back narrow without moving their band. */
+private val TopCenter = TransformOrigin(.5f, 0f)
+
+/**
+ * One group as a stack of real faces (WalletStackGeometry.kt). Stacked, each card behind another shows only its band
+ * and the front card is whole with its caption; spread, the cards sit in today's gallery with every caption and, for
+ * expired cards ([handoff]), the hand-off to the renewal. Each card glides on its own spring, the front card first
+ * when spreading and the back card first when gathering, and the layout reads the springs only while measuring and
+ * placing, so the faces never recompose as they move. A group of one card looks the same either way.
+ */
+@Composable
+private fun WalletStack(view: WalletView, group: List<WalletCard>, handoff: Boolean) {
+    val cards = group.filter { view.byId.containsKey(it.id) }
+    val count = cards.size
+    val target = if (view.spread || count < 2) 1f else 0f
+    // One spring per card, kept by id, so a card carries on from where it is when the group changes around it.
+    val springs = remember { HashMap<String, Animatable<Float, AnimationVector1D>>() }
+    val motions = cards.map { card -> springs.getOrPut(card.id) { Animatable(target) } }
+    val ids = cards.map { it.id }
+    LaunchedEffect(target, ids) {
+        springs.keys.retainAll(ids.toSet())
+        motions.forEachIndexed { index, motion ->
+            launch {
+                if (view.reduceMotion) {
+                    motion.snapTo(target)
+                    return@launch
+                }
+                // A card at rest waits its turn, so the cards deal out one after another; a moving one turns back at once.
+                if (motion.value == 1f - target) delay(staggerDelayMillis(index, count, spreading = target == 1f))
+                if (motion.value != target) {
+                    motion.animateTo(target, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow))
                 }
             }
         }
-    } else {
-        cards.chunked(view.columns).forEach { row ->
-            item(key = row.joinToString("+") { it.id }) {
-                Row(Modifier.fillMaxWidth().placement(this, view.reduceMotion).padding(bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    row.forEach { card -> FaceCell(view, card, Modifier.weight(1f)) }
-                    repeat(view.columns - row.size) { Spacer(Modifier.weight(1f)) }
+    }
+    // Hand-offs exist only while some card is on its way to, or at, the spread layout.
+    val anySpread by remember(motions) { derivedStateOf { motions.any { it.value > 0f } } }
+    val columns = if (handoff) 1 else view.columns
+    val cellWidth = walletCellWidth(view.contentWidth.value, columns, 16f, 420f).dp
+    val titleBand = faceTitleBand(cellWidth)
+    val bandHeight = stackBand(cellWidth.value / WALLET_CARD_RATIO, titleBand.value, STACK_BAND_MIN_DP).dp
+    val faceShape = RoundedCornerShape(cellWidth * .044f)
+    val page = MaterialTheme.colorScheme.background
+    Layout(content = {
+        // Three parts per card, always in this order: the face, the caption, and what only the spread layout shows.
+        cards.forEachIndexed { index, card ->
+            key(card.id) {
+                val motion = motions[index]
+                val fraction = remember(motion) { { motion.value } }
+                val behind = count > 1 && index < count - 1
+                StackFace(view, card, muted = handoff, fraction = fraction, behind = behind, inStack = count > 1,
+                    menuAnchor = if (behind && !view.spread) bandHeight else null, faceShape = faceShape, page = page)
+                Box(Modifier.fillMaxWidth()) { if (handoff) HandoffCaption(card) else FaceCaption(view, card) }
+                Box(Modifier.fillMaxWidth()) { if (handoff && anySpread) HandoffExtra(view, card) }
+            }
+        }
+    }) { measurables, constraints ->
+        val width = constraints.maxWidth
+        if (measurables.size != count * 3) return@Layout layout(width, 0) {}
+        val gap = 16.dp.toPx()
+        val cell = walletCellWidth(width.toFloat(), columns, gap, 420.dp.toPx()).roundToInt()
+        val parts = measurables.map { it.measure(Constraints.fixedWidth(cell)) }
+        val faces = FloatArray(count) { parts[3 * it].height.toFloat() }
+        val stack = WalletStackLayout(
+            width = width.toFloat(),
+            cell = cell.toFloat(),
+            columns = columns,
+            columnGap = gap,
+            rowGap = (if (handoff) 24.dp else 20.dp).toPx(),
+            band = stackBand(faces.firstOrNull() ?: 0f, titleBand.toPx(), STACK_BAND_MIN_DP.dp.toPx()),
+            faces = faces,
+            captions = FloatArray(count) { parts[3 * it + 1].height.toFloat() },
+            extras = FloatArray(count) { parts[3 * it + 2].height.toFloat() },
+            fractions = FloatArray(count) { motions[it].value },
+        )
+        layout(width, stack.height().roundToInt()) {
+            for (index in 0 until count) {
+                // Later cards draw on top; each card's caption and hand-off move, narrow and fade with its face.
+                val x = stack.x(index).roundToInt()
+                val z = index.toFloat()
+                val scale = stack.scale(index)
+                val captionAlpha = stack.captionAlpha(index)
+                val extraAlpha = stack.extraAlpha(index)
+                parts[3 * index].placeWithLayer(x, stack.y(index).roundToInt(), z) {
+                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter
+                }
+                parts[3 * index + 1].placeWithLayer(x, stack.captionTop(index).roundToInt(), z) {
+                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter; alpha = captionAlpha
+                }
+                parts[3 * index + 2].placeWithLayer(x, stack.extraTop(index).roundToInt(), z) {
+                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter; alpha = extraAlpha
                 }
             }
         }
     }
 }
 
-/** Expired cards: in Faces, each one hands off to the card that renewed it, or to a "Got the new card?" slot. */
-private fun LazyListScope.expiredItems(view: WalletView, id: String, cards: List<WalletCard>) {
-    if (cards.isEmpty()) return
-    if (view.compact) {
-        cards.forEachIndexed { index, card ->
-            item(key = card.id) { Box(Modifier.placement(this, view.reduceMotion)) { CompactRow(view, card, index, cards.size) } }
+/**
+ * A face in a stack: a tap opens the card, a long-press offers quick copy, and while it sits behind another card its
+ * band shows the network's mark and last four digits. [menuAnchor] keeps the copy menu by the band the finger is on.
+ */
+@Composable
+private fun StackFace(view: WalletView, card: WalletCard, muted: Boolean, fraction: () -> Float, behind: Boolean,
+    inStack: Boolean, menuAnchor: Dp?, faceShape: Shape, page: Color) {
+    // Always one box, even for a card that has just left: the stack's layout counts three parts per card.
+    Box {
+        val entry = view.byId[card.id]?.entry
+        if (entry != null) StackFaceContent(view, card, entry, muted, fraction, behind, inStack, menuAnchor, faceShape, page)
+    }
+}
+
+@Composable
+private fun BoxScope.StackFaceContent(view: WalletView, card: WalletCard, entry: VaultEntry, muted: Boolean,
+    fraction: () -> Float, behind: Boolean, inStack: Boolean, menuAnchor: Dp?, faceShape: Shape, page: Color) {
+    val renewal = view.renewals[card.id]
+    val label = if (muted) walletCardLabel(entry, view.today, renewal, null, kept = card.id in view.kept)
+        else walletCardLabel(entry, view.today, renewal, view.replaces[card.id])
+    var menu by remember { mutableStateOf(false) }
+    val canCopyNumber = entry.primaryValue.isNotBlank()
+    val canCopyCode = entry.fourthValue.isNotEmpty()
+    // Expired faces are see-through. In a stack each one sits on the page color, so the cards behind don't show
+    // through, with a soft edge while stacked, where the faces in use have their shadow.
+    val backing = if (muted && inStack) Modifier
+        .graphicsLayer {
+            shadowElevation = (1f - fraction()) * 2.dp.toPx()
+            shape = faceShape
+            clip = false
         }
-    } else cards.forEach { card ->
-        item(key = card.id) {
-            Box(Modifier.fillMaxWidth().placement(this, view.reduceMotion).padding(bottom = 24.dp), contentAlignment = Alignment.TopCenter) {
-                Handoff(view, card, Modifier.widthIn(max = 420.dp).fillMaxWidth())
-            }
+        .background(page, faceShape) else Modifier
+    WalletCardFront(entry.faceInfo(), backing.fillMaxWidth(), muted = muted, selected = card.id == view.selectedId,
+        description = label, onClick = { view.select(card.id) },
+        onLongClick = if (canCopyNumber || canCopyCode) {{ menu = true }} else null,
+        onLongClickLabel = stringResource(R.string.cw_copy_options),
+        bandSpread = if (behind) fraction else null)
+    Box(if (menuAnchor != null) Modifier.fillMaxWidth().height(menuAnchor) else Modifier.matchParentSize()) {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (canCopyNumber) DropdownMenuItem(text = { Text(stringResource(R.string.cw_copy_number)) },
+                onClick = { menu = false; view.copy(CARD_NUMBER_COPY_LABEL, entry.primaryValue) },
+                leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
+            if (canCopyCode) DropdownMenuItem(text = { Text(stringResource(R.string.cw_copy_code)) },
+                onClick = {
+                    menu = false
+                    // Copied only after the fingerprint check succeeds, the same call as the details screen. Never shown.
+                    view.authenticate { view.copy(SECURITY_CODE_COPY_LABEL, entry.fourthValue) }
+                },
+                leadingIcon = { Icon(CardWalletFingerprint, null, Modifier.size(18.dp)) })
         }
     }
 }
 
 @Composable
-private fun WalletTools(count: Int, filter: String, onFilter: (String) -> Unit, compact: Boolean, onCompact: (Boolean) -> Unit,
-    line: WalletLine?, byId: Map<String, EntryWithDetails>, select: (String) -> Unit) {
+private fun WalletTools(count: Int, filter: String, onFilter: (String) -> Unit, stackable: Boolean, spread: Boolean,
+    onSpread: (Boolean) -> Unit, line: WalletLine?, byId: Map<String, EntryWithDetails>, select: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (count > 1) NuvoriSearchField(filter, onFilter, stringResource(R.string.cw_filter_placeholder))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(walletPlural(R.plurals.cw_card_count, count, count), Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ViewChip(stringResource(R.string.cw_view_faces), !compact) { onCompact(false) }
-            Spacer(Modifier.width(6.dp))
-            ViewChip(stringResource(R.string.cw_view_compact), compact) { onCompact(true) }
+            if (stackable) SpreadToggle(spread) { onSpread(!spread) }
         }
         if (line != null) WalletCalmLine(line, byId, select)
     }
 }
 
+/** Lucide "chevrons-up-down" and "chevrons-down-up", the same marks as the Windows app's button. */
+private val SpreadIcon by lazy { lucide("chevrons-up-down") {
+    path("m7 15 5 5 5-5")
+    path("m7 9 5-5 5 5")
+} }
+private val GatherIcon by lazy { lucide("chevrons-down-up") {
+    path("m7 20 5-5 5 5")
+    path("m7 4 5 5 5-5")
+} }
+
+/**
+ * One button that spreads every stack out or gathers them back. Screen readers hear the state with it ("Cards
+ * stacked"), and hear the new state once when it changes.
+ */
 @Composable
-private fun ViewChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected, onClick, { Text(label) }, shape = NuvoriShapes.Chip,
-        leadingIcon = if (selected) {{ Icon(NuvoriIcons.Check, null, Modifier.size(16.dp)) }} else null)
+private fun SpreadToggle(spread: Boolean, toggle: () -> Unit) {
+    val state = stringResource(if (spread) R.string.cw_state_spread else R.string.cw_state_stacked)
+    TextButton(onClick = toggle, modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = state }) {
+        Icon(if (spread) GatherIcon else SpreadIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(if (spread) R.string.cw_stack else R.string.cw_spread))
+    }
 }
 
 /** The one calm line: the most pressing card, or that every card is current. Announced when it changes. */
@@ -349,28 +501,28 @@ private fun GroupHead(title: Int, count: Int, note: Int?) {
     }
 }
 
-/** A face with its one-line caption: when it expires, or that it renewed an older card. */
+/** The one-line caption under a face: when it expires, or that it renewed an older card. */
 @Composable
-private fun FaceCell(view: WalletView, card: WalletCard, modifier: Modifier) {
-    val item = view.byId[card.id] ?: return
+private fun FaceCaption(view: WalletView, card: WalletCard) {
     val renewal = view.renewals[card.id]
     val replaces = view.replaces[card.id]
-    val label = walletCardLabel(item.entry, view.today, renewal, replaces)
-    Column(modifier) {
-        WalletCardFront(item.entry.faceInfo(), Modifier.fillMaxWidth(), selected = card.id == view.selectedId,
-            description = label, onClick = { view.select(card.id) })
-        val group = cardGroup(card.expiry, view.today)
-        when {
-            group == CardGroup.EXPIRING_SOON && renewal != null -> Caption(StatusKind.SUCCESS,
-                stringResource(R.string.cw_caption_replacement_saved, displayExpiry(card.expiry)))
-            group == CardGroup.EXPIRING_SOON && expiresThisMonth(card.expiry, view.today) -> Caption(StatusKind.WARNING,
-                stringResource(R.string.cw_caption_this_month))
-            group == CardGroup.EXPIRING_SOON -> Caption(StatusKind.WARNING,
-                stringResource(R.string.cw_caption_expires, displayExpiry(card.expiry)))
-            replaces != null -> Caption(null, stringResource(R.string.cw_caption_replaces, displayExpiry(replaces.expiry)),
-                badge = stringResource(R.string.cw_renewed))
-        }
+    val group = cardGroup(card.expiry, view.today)
+    when {
+        group == CardGroup.EXPIRING_SOON && renewal != null -> Caption(StatusKind.SUCCESS,
+            stringResource(R.string.cw_caption_replacement_saved, displayExpiry(card.expiry)))
+        group == CardGroup.EXPIRING_SOON && expiresThisMonth(card.expiry, view.today) -> Caption(StatusKind.WARNING,
+            stringResource(R.string.cw_caption_this_month))
+        group == CardGroup.EXPIRING_SOON -> Caption(StatusKind.WARNING,
+            stringResource(R.string.cw_caption_expires, displayExpiry(card.expiry)))
+        replaces != null -> Caption(null, stringResource(R.string.cw_caption_replaces, displayExpiry(replaces.expiry)),
+            badge = stringResource(R.string.cw_renewed))
     }
+}
+
+/** An expired card's caption. The front card of a stack keeps it while stacked. */
+@Composable
+private fun HandoffCaption(card: WalletCard) {
+    Caption(StatusKind.ERROR, stringResource(R.string.cw_caption_expired, displayExpiry(card.expiry)))
 }
 
 /** Under a face. The face's own label already says this, so the caption is not read twice. */
@@ -391,17 +543,12 @@ private fun Caption(kind: StatusKind?, text: String, badge: String? = null) {
     }
 }
 
-/** An expired card, dimmed, a short line, and then the card that renewed it or a slot for the new card. */
+/** Under an expired card, when spread: a short line, then the card that renewed it or a slot for the new card. */
 @Composable
-private fun Handoff(view: WalletView, card: WalletCard, modifier: Modifier) {
-    val item = view.byId[card.id] ?: return
+private fun HandoffExtra(view: WalletView, card: WalletCard) {
     val renewal = view.renewals[card.id]
     val renewed = renewal?.let { view.byId[it.card.id] }
-    val label = walletCardLabel(item.entry, view.today, renewal, null, kept = card.id in view.kept)
-    Column(modifier) {
-        WalletCardFront(item.entry.faceInfo(), Modifier.fillMaxWidth(), muted = true, selected = card.id == view.selectedId,
-            description = label, onClick = { view.select(card.id) })
-        Caption(StatusKind.ERROR, stringResource(R.string.cw_caption_expired, displayExpiry(card.expiry)))
+    Column(Modifier.fillMaxWidth()) {
         HandoffLink(renewed != null)
         if (renewal != null && renewed != null) {
             val newLabel = walletCardLabel(renewed.entry, view.today, null, card)
@@ -453,64 +600,6 @@ private fun KeptToggle(count: Int, open: Boolean, toggle: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(walletPlural(R.plurals.cw_kept_count, count, count), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A compact row: a small face, the name, the type and last digits, the status, and copy buttons. */
-@Composable
-private fun CompactRow(view: WalletView, card: WalletCard, index: Int, count: Int) {
-    val item = view.byId[card.id] ?: return
-    val entry = item.entry
-    val scheme = MaterialTheme.colorScheme
-    val group = cardGroup(card.expiry, view.today)
-    val renewal = view.renewals[card.id]
-    val label = walletCardLabel(entry, view.today, renewal, view.replaces[card.id], kept = card.id in view.kept)
-    val selected = card.id == view.selectedId
-    val title = titleOf(card)
-    Row(Modifier.fillMaxWidth().groupedSegment(index, count, if (selected) scheme.secondaryContainer else scheme.raised, scheme.hairline)
-        .clip(segmentShape(index, count)), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 64.dp).tappable(pressedScale = .985f) { view.select(card.id) }
-            .semantics { contentDescription = label }.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
-                WalletMiniFace(entry.faceInfo(), Modifier.width(52.dp), muted = group == CardGroup.EXPIRED, showText = false)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (entry.favorite) FavoriteMark(Modifier.padding(start = 4.dp))
-                    }
-                    val last = entry.primaryValue.filter(Char::isDigit).takeLast(4)
-                    Text(listOfNotNull(walletTypeWords(entry).ifBlank { null },
-                        last.ifEmpty { null }?.let { stringResource(R.string.cw_ending, it) },
-                        entry.tertiaryValue.trim().ifEmpty { null }?.let(::displayExpiry)).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    when {
-                        group == CardGroup.EXPIRED -> StatusChip(StatusKind.ERROR, stringResource(R.string.cw_chip_expired),
-                            Modifier.padding(top = 4.dp))
-                        group == CardGroup.EXPIRING_SOON && renewal != null -> StatusChip(StatusKind.SUCCESS,
-                            stringResource(R.string.cw_chip_replaced), Modifier.padding(top = 4.dp))
-                        group == CardGroup.EXPIRING_SOON -> StatusChip(StatusKind.WARNING,
-                            stringResource(if (expiresThisMonth(card.expiry, view.today)) R.string.cw_chip_this_month else R.string.cw_chip_soon),
-                            Modifier.padding(top = 4.dp))
-                    }
-                }
-            }
-        }
-        if (entry.primaryValue.isNotBlank()) IconButton(onClick = { view.copy(CARD_NUMBER_COPY_LABEL, entry.primaryValue) },
-            modifier = Modifier.size(48.dp)) {
-            Icon(NuvoriIcons.Copy, stringResource(R.string.cw_copy_number_for, title), Modifier.size(20.dp),
-                tint = scheme.onSurfaceVariant)
-        }
-        if (entry.fourthValue.isNotEmpty()) IconButton(onClick = {
-            // Copied only after the fingerprint check succeeds, the same call as the card's other copy actions. Never shown here.
-            view.authenticate { view.copy(SECURITY_CODE_COPY_LABEL, entry.fourthValue) }
-        }, modifier = Modifier.size(48.dp)) {
-            Icon(CardWalletFingerprint, stringResource(R.string.cw_copy_code_for, title), Modifier.size(20.dp),
-                tint = scheme.onSurfaceVariant)
-        }
     }
 }
 

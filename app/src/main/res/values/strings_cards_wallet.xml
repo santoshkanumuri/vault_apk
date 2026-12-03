@@ -29,8 +29,12 @@
         <item quantity="other">%1$d cards</item>
     </plurals>
     <string name="cw_filter_placeholder">Filter by name, network or last 4 digits</string>
-    <string name="cw_view_faces">Faces</string>
-    <string name="cw_view_compact">Compact</string>
+    <string name="cw_spread">Spread</string>
+    <string name="cw_stack">Stack</string>
+    <string name="cw_state_stacked">Cards stacked</string>
+    <string name="cw_state_spread">Cards spread out</string>
+    <string name="cw_copy_options">Copy options</string>
+    <string name="cw_copy_code">Copy security code</string>
     <string name="cw_line_lost">%1$s has expired and has no replacement yet.</string>
     <string name="cw_line_update_it">Update it</string>
     <string name="cw_line_soon_this_month">%1$s expires at the end of this month.</string>
@@ -65,9 +69,6 @@
     <string name="cw_chip_expired">Expired</string>
     <string name="cw_chip_this_month">This month</string>
     <string name="cw_chip_soon">Soon</string>
-    <string name="cw_chip_replaced">Replaced</string>
-    <string name="cw_copy_number_for">Copy card number for %1$s</string>
-    <string name="cw_copy_code_for">Copy security code for %1$s, asks for your fingerprint or face</string>
     <string name="cw_no_matches">No matches</string>
     <string name="cw_no_matches_note">Try a name, a network or the last four digits.</string>
     <string name="cw_clear_filter">Clear filter</string>

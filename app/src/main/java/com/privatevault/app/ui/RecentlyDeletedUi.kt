@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -36,7 +37,7 @@ import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.PasswordHistoryEntry
 import com.privatevault.app.data.TrashedEntry
 
-private fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
+internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
     // Android prints "0 minutes ago" for the first minute.
     if (now - at < DateUtils.MINUTE_IN_MILLIS) "just now"
     else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
@@ -109,18 +110,20 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
 }
 
 /**
- * Settings > Recently deleted: entries deleted on this phone or on a paired device, kept here for
- * 30 days. A restore makes a new entry that syncs to the other devices.
+ * Settings > Recently deleted: entries and passkeys deleted on this phone or on a paired device, kept
+ * here for 30 days. A restore makes a new entry that syncs to the other devices; a passkey comes back
+ * as the same passkey ([RecentlyDeletedPasskeys]).
  */
 @Composable
 internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
     val items by viewModel.trash.collectAsStateWithLifecycle()
+    val passkeys by viewModel.passkeyTrash.collectAsStateWithLifecycle()
     var forget by remember { mutableStateOf<TrashedEntry?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.loadTrash() }
     SettingsSection(stringResource(R.string.recently_deleted),
-        description = stringResource(R.string.entries_deleted_on_this_phone_or_on_a_pa, TrashedEntry.DAYS.toString())) {
-        if (items.isEmpty()) Text(stringResource(R.string.nothing_deleted_recently), style = MaterialTheme.typography.bodyMedium,
+        description = stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS)) {
+        if (items.isEmpty() && passkeys.isEmpty()) Text(stringResource(R.string.nothing_deleted_recently), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         items.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
@@ -142,7 +145,9 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
                 }
             }
         }
-        if (items.isNotEmpty()) SettingsDangerButton(stringResource(R.string.empty_recently_deleted_2), onClick = { confirmEmpty = true }, icon = NuvoriIcons.Delete)
+        RecentlyDeletedPasskeys(viewModel, passkeys, dividerFirst = items.isNotEmpty())
+        if (items.isNotEmpty() || passkeys.isNotEmpty())
+            SettingsDangerButton(stringResource(R.string.empty_recently_deleted_2), onClick = { confirmEmpty = true }, icon = NuvoriIcons.Delete)
     }
     forget?.let { item ->
         AlertDialog(onDismissRequest = { forget = null },
@@ -153,7 +158,8 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
     }
     if (confirmEmpty) AlertDialog(onDismissRequest = { confirmEmpty = false },
         title = { Text(stringResource(R.string.empty_recently_deleted)) },
-        text = { Text(stringResource(R.string.this_phone_forgets_all_deleted_entries_y, items.size.toString())) },
+        text = { Text(LocalContext.current.resources.getQuantityString(R.plurals.passkey_trash_empty_message,
+            items.size + passkeys.size, items.size + passkeys.size)) },
         confirmButton = { TextButton(onClick = { confirmEmpty = false; viewModel.emptyTrash() }) { Text(stringResource(R.string.empty), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(R.string.cancel)) } })
 }

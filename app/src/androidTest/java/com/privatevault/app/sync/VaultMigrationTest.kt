@@ -52,7 +52,7 @@ class VaultMigrationTest {
                 VaultDatabase.MIGRATION_17_18, VaultDatabase.MIGRATION_18_19, VaultDatabase.MIGRATION_19_20,
                 VaultDatabase.MIGRATION_20_21, VaultDatabase.MIGRATION_21_22, VaultDatabase.MIGRATION_22_23,
                 VaultDatabase.MIGRATION_23_24, VaultDatabase.MIGRATION_24_25, VaultDatabase.MIGRATION_25_26,
-                VaultDatabase.MIGRATION_26_27)
+                VaultDatabase.MIGRATION_26_27, VaultDatabase.MIGRATION_27_28)
             .allowMainThreadQueries()
             .build()
         migrated = database
@@ -65,6 +65,17 @@ class VaultMigrationTest {
         assertEquals(60_000L, database.dao().settings()?.inactivityTimeoutMs)
         assertEquals(86_400_000L, database.dao().settings()?.masterPasswordIntervalMs)
         assertEquals(null, database.syncDao().membership("vault-a", "device-a"))
+
+        // Version 28: Recently deleted for passkeys starts empty; a kept copy saves, lists without its keys, and empties.
+        val passkeyTrash = database.passkeyTrash()
+        assertTrue(passkeyTrash.summaries().isEmpty())
+        passkeyTrash.keep(com.privatevault.app.data.TrashedPasskey("pk", "example.com", "handle", "user", "User",
+            "private", "public", 1, 2, true))
+        assertEquals(listOf(com.privatevault.app.data.TrashedPasskeySummary("pk", "example.com", "user", 2, true)),
+            passkeyTrash.summaries())
+        assertEquals("private", passkeyTrash.kept("pk")?.privateKey)
+        database.dao().emptyTrash()
+        assertEquals(null, passkeyTrash.kept("pk"))
 
         // Version 26: no keys of later epochs and no key packages yet; one of each saves and reads back.
         assertTrue(database.syncDao().epochKeys().isEmpty())

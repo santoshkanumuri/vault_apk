@@ -2749,7 +2749,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     }
     deletePasskey?.let { key ->
         AlertDialog(onDismissRequest = { deletePasskey = null }, title = { Text(stringResource(R.string.delete_passkey_2)) },
-            text = { Text(stringResource(R.string.remove_the_passkey_for_at_make_sure_you, key.username.toString(), key.rpId.toString())) },
+            text = { Text(stringResource(R.string.passkey_trash_delete_message, key.username, key.rpId,
+                com.privatevault.app.sync.PasskeyTrashRules.DAYS)) },
             confirmButton = { DeleteButton(onClick = { viewModel.deletePasskey(key.id); deletePasskey = null }) },
             dismissButton = { TextButton(onClick = { deletePasskey = null }) { Text(stringResource(R.string.cancel)) } })
     }

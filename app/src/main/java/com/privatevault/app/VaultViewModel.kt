@@ -1206,6 +1206,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         lastWatchAccounts = null
         _passkeys.value = emptyList()
         _passkeyPage.value = PasskeyPageData()
+        _trash.value = emptyList()
+        _passkeyTrash.value = emptyList()
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
@@ -1420,7 +1422,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         // L2: the removal goes to the other devices now, not at the next unlock.
         com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), requireNotNull(database))
         refreshPasskeys()
-        notify("Passkey deleted", StatusKind.SUCCESS)
+        notify(getApplication<Application>().getString(R.string.passkey_trash_deleted_notice), StatusKind.SUCCESS)
     }
 
     fun markOpened(id: String) = securedLaunch {
@@ -2216,6 +2218,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _trash = MutableStateFlow<List<com.privatevault.app.data.TrashedEntry>>(emptyList())
     val trash = _trash.asStateFlow()
+    /** Deleted passkeys kept on this device (no keys in the list). */
+    private val _passkeyTrash = MutableStateFlow<List<com.privatevault.app.data.TrashedPasskeySummary>>(emptyList())
+    val passkeyTrash = _passkeyTrash.asStateFlow()
 
     /** A login's earlier passwords, newest first. Empty while the vault is locked. */
     suspend fun passwordHistory(entryId: String): List<com.privatevault.app.data.PasswordHistoryEntry> =
@@ -2231,7 +2236,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("Previous passwords cleared", StatusKind.SUCCESS)
     }
 
-    fun loadTrash() = securedLaunch("Couldn't open Recently deleted.") { _trash.value = dao().trash() }
+    fun loadTrash() = securedLaunch("Couldn't open Recently deleted.") {
+        _trash.value = dao().trash()
+        _passkeyTrash.value = requireNotNull(database).passkeyTrash().summaries()
+    }
+
+    /**
+     * Saves a deleted passkey again with its own credential ID, as this device's next signed change of it, so every
+     * paired device puts it back too ([com.privatevault.app.sync.LocalPasskeyChangeWriter.restore]).
+     */
+    fun restoreTrashedPasskey(item: com.privatevault.app.data.TrashedPasskeySummary) = securedLaunch("Couldn't restore that passkey.") {
+        val db = requireNotNull(database) { "Vault is locked" }
+        val key = requireNotNull(sessionKey).copyOf()
+        val result = try {
+            com.privatevault.app.sync.LocalPasskeyChangeWriter(db, deviceIdentityStore).restore(item.passkeyId, key)
+        } finally { key.fill(0) }
+        if (result == com.privatevault.app.sync.PasskeyTrashRules.Restore.SAVE)
+            com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+        _passkeyTrash.value = db.passkeyTrash().summaries()
+        refreshPasskeys()
+        val app = getApplication<Application>()
+        when (result) {
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.SAVE ->
+                notify(app.getString(R.string.passkey_trash_restored_notice), StatusKind.SUCCESS)
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.ALREADY_SAVED ->
+                notify(app.getString(R.string.passkey_trash_already_saved_notice), StatusKind.INFO)
+            com.privatevault.app.sync.PasskeyTrashRules.Restore.DIFFERENT_PASSKEY ->
+                notify(app.getString(R.string.passkey_trash_different_passkey_notice), StatusKind.WARNING)
+        }
+    }
+
+    fun forgetTrashedPasskey(item: com.privatevault.app.data.TrashedPasskeySummary) = securedLaunch("Couldn't delete that passkey.") {
+        val db = requireNotNull(database) { "Vault is locked" }
+        db.passkeyTrash().forget(item.passkeyId)
+        _passkeyTrash.value = db.passkeyTrash().summaries()
+    }
 
     /**
      * Restores a deleted entry as a new entry (new ID), through the normal signed change, so it
@@ -2270,6 +2309,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun emptyTrash() = securedLaunch("Couldn't empty Recently deleted.") {
         dao().emptyTrash()
         _trash.value = emptyList()
+        _passkeyTrash.value = emptyList()
         notify("Recently deleted is empty", StatusKind.SUCCESS)
     }
 

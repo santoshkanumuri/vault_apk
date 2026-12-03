@@ -22,6 +22,8 @@ class PasskeyLedgerTest {
         assertEquals("Copied when this device joined sync",
             PasskeyLedger.describe(event(PasskeyEventKind.SYNCED_IN, 1, detail = PasskeyLedger.JOINED_SYNC)))
         assertEquals("Restored from a backup", PasskeyLedger.describe(event(PasskeyEventKind.RESTORED, 1)))
+        assertEquals("Restored from Recently deleted",
+            PasskeyLedger.describe(event(PasskeyEventKind.RESTORED, 1, detail = PasskeyLedger.FROM_RECENTLY_DELETED)))
         assertEquals("Signed in to github.com with Chrome",
             PasskeyLedger.describe(event(PasskeyEventKind.USED, 1, app = "Chrome", detail = "https://github.com")))
         assertEquals("Signed in to GitHub", PasskeyLedger.describe(event(PasskeyEventKind.USED, 1, app = "GitHub")))

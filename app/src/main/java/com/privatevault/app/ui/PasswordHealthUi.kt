@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,16 +102,6 @@ internal fun PasswordHealthSettingsSection(open: () -> Unit) {
     SettingsSection(stringResource(R.string.password_health_title),
         description = stringResource(R.string.password_health_settings_text)) {
         SettingsSecondaryButton(stringResource(R.string.password_health_open), icon = NuvoriIcons.Shield, onClick = open)
-    }
-}
-
-/** The Passwords list's quiet way in: a small text button at the end of its count row. */
-@Composable
-internal fun PasswordHealthListLink(open: () -> Unit) {
-    TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Icon(NuvoriIcons.Shield, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.password_health_title), style = MaterialTheme.typography.labelLarge)
     }
 }
 

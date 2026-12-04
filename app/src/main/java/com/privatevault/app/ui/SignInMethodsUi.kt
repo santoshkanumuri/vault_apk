@@ -3,7 +3,6 @@ package com.privatevault.app
 import androidx.compose.ui.res.stringResource
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.FilledTonalButton
-import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import android.graphics.Bitmap
 import android.graphics.Paint
@@ -198,20 +197,20 @@ private fun SignInMethodRow(method: SignInMethod, now: Long, onForget: (() -> Un
 
 /**
  * Sign-ins: which "Continue with <provider>" button, and which account, the user used on each site. Nuvori for
- * Windows remembers them through the browser extension; sync brings them here. Grouped by site, with provider chips,
- * an account filter and a site search that matches any page of a site. Forgetting one deletes it on every device.
+ * Windows remembers them through the browser extension; sync brings them here. Grouped by site, under one row of
+ * filters ("All providers ▾", "All accounts ▾"); Search everything finds a site. Forgetting one deletes it on every
+ * device.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SignInMethodsPage(viewModel: VaultViewModel) {
     val items by viewModel.signInMethods.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
     var provider by rememberSaveable { mutableStateOf("") }
     var account by rememberSaveable { mutableStateOf("") }
     var forget by remember { mutableStateOf<SignInMethod?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); now = System.currentTimeMillis() } }
-    val groups = remember(items, provider, account, query) { SignInMethodsLogic.groupBySite(items, provider, account, query) }
+    val groups = remember(items, provider, account) { SignInMethodsLogic.groupBySite(items, provider, account) }
     val providers = remember(items) { SignInMethodsLogic.providersOf(items) }
     val accounts = remember(items) { SignInMethodsLogic.accountsOf(items) }
 
@@ -228,36 +227,34 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
             }
         }
     } else {
-        NuvoriSearchField(query, { query = it }, stringResource(R.string.search_by_site))
-        if (providers.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(provider.isEmpty(), { provider = "" }, { Text(stringResource(R.string.all)) }, shape = NuvoriShapes.Chip)
-            providers.forEach { id ->
-                val count = items.count { it.provider == id }
-                FilterChip(provider == id, { provider = if (provider == id) "" else id }, { Text("${SignInMarks.name(id)} $count") },
-                    leadingIcon = { ProviderMark(id, size = 18.dp) }, shape = NuvoriShapes.Chip,
-                    modifier = Modifier.semantics { contentDescription = "${SignInMarks.name(id)}, $count" })
-            }
-        }
-        if (accounts.isNotEmpty()) {
-            var open by remember { mutableStateOf(false) }
-            val label = when (account) {
-                "" -> "All accounts"
-                SignInMethodsLogic.NO_ACCOUNT -> "Account not known"
-                else -> account
-            }
-            Box {
-                OutlinedButton(onClick = { open = true }, shape = NuvoriShapes.Control,
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Account filter: $label" }) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Icon(NuvoriIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(18.dp))
+        // One row of filters, each a chip with a menu: 40 dp to look at, 48 dp to touch.
+        if (providers.size > 1 || accounts.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (providers.size > 1) {
+                val allProviders = stringResource(R.string.filter_all_providers)
+                FilterMenuChip(stringResource(R.string.filter_provider), if (provider.isEmpty()) allProviders else SignInMarks.name(provider),
+                    provider.isNotEmpty()) { close ->
+                    FilterMenuChoice(allProviders, provider.isEmpty(), { close(); provider = "" }, trailing = items.size.toString())
+                    providers.forEach { id ->
+                        val count = items.count { it.provider == id }
+                        FilterMenuChoice(SignInMarks.name(id), provider == id, { close(); provider = id },
+                            description = "${SignInMarks.name(id)}, $count", leading = { ProviderMark(id, size = 18.dp) },
+                            trailing = count.toString())
+                    }
                 }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.all_accounts)) }, onClick = { account = ""; open = false })
-                    accounts.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { account = value; open = false }) }
-                    if (items.any { it.account.isEmpty() }) DropdownMenuItem(text = { Text(stringResource(R.string.account_not_known)) },
-                        onClick = { account = SignInMethodsLogic.NO_ACCOUNT; open = false })
+            }
+            if (accounts.isNotEmpty()) {
+                val allAccounts = stringResource(R.string.all_accounts)
+                val notKnown = stringResource(R.string.account_not_known)
+                FilterMenuChip(stringResource(R.string.filter_account), when (account) {
+                    "" -> allAccounts
+                    SignInMethodsLogic.NO_ACCOUNT -> notKnown
+                    else -> account
+                }, account.isNotEmpty()) { close ->
+                    FilterMenuChoice(allAccounts, account.isEmpty(), { close(); account = "" })
+                    accounts.forEach { value -> FilterMenuChoice(value, account == value, { close(); account = value }) }
+                    if (items.any { it.account.isEmpty() }) FilterMenuChoice(notKnown, account == SignInMethodsLogic.NO_ACCOUNT,
+                        { close(); account = SignInMethodsLogic.NO_ACCOUNT })
                 }
             }
         }
@@ -267,9 +264,9 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TintedIcon(NuvoriIcons.Search, tint(0), size = 48.dp)
                     Text(stringResource(R.string.no_matches), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.try_another_site_or_clear_the_filters), style = MaterialTheme.typography.bodyMedium,
+                    Text(stringResource(R.string.filter_no_match_body), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    FilledTonalButton(onClick = { query = ""; provider = ""; account = "" }, shape = NuvoriShapes.Control) { Text(stringResource(R.string.clear_filters)) }
+                    FilledTonalButton(onClick = { provider = ""; account = "" }, shape = NuvoriShapes.Control) { Text(stringResource(R.string.clear_filters)) }
                 }
             }
         } else {

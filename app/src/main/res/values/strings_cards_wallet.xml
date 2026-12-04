@@ -28,7 +28,6 @@
         <item quantity="one">%1$d card</item>
         <item quantity="other">%1$d cards</item>
     </plurals>
-    <string name="cw_filter_placeholder">Filter by name, network or last 4 digits</string>
     <string name="cw_spread">Spread</string>
     <string name="cw_stack">Stack</string>
     <string name="cw_state_stacked">Cards stacked</string>
@@ -69,9 +68,6 @@
     <string name="cw_chip_expired">Expired</string>
     <string name="cw_chip_this_month">This month</string>
     <string name="cw_chip_soon">Soon</string>
-    <string name="cw_no_matches">No matches</string>
-    <string name="cw_no_matches_note">Try a name, a network or the last four digits.</string>
-    <string name="cw_clear_filter">Clear filter</string>
     <string name="cw_add_first_card">Add your first card</string>
     <string name="cw_empty_title">No cards yet</string>
     <string name="cw_empty_body">Nuvori keeps each card\'s number, expiry and security code in your encrypted vault. The number stays masked, and your phone confirms it\'s you before the security code shows.</string>

@@ -178,8 +178,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -215,6 +213,7 @@ import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
 import com.privatevault.app.security.PasswordCrypto
+import com.privatevault.app.security.LoginSource
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Calendar
@@ -484,7 +483,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
-    var search by rememberSaveable { mutableStateOf("") }
+    // Passwords: websites, Android apps or both. Here, so the count beside the title follows it.
+    var loginSource by rememberSaveable { mutableStateOf(LoginSource.ALL) }
     // Search everything (search design A): open or not, what's typed, the chosen type chip, the screen it was opened
     // from (its group comes first) and whether the field sits at the top (Ctrl+K on a wide layout).
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -511,7 +511,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var folderToEdit by remember { mutableStateOf<VaultGroup?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultGroup?>(null) }
     val listSorts = rememberListSorts()
-    val searchQuery = search.trim()
     val tab = VaultTab.entries[tabIndex]
     val categoryFolders = if (tab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == tab.type }
     val selectedFolder = categoryFolders.firstOrNull { it.id == selectedFolderId }
@@ -574,7 +573,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         if (target == tab && selectedId == null) {
             // Tapping the current destination again goes back to its top.
             when {
-                search.isNotEmpty() -> search = ""
                 selectedFolderId != null -> selectedFolderId = null
                 else -> scope.launch {
                     listStates.getValue(tab).animateScrollToItem(0)
@@ -582,7 +580,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         } else {
-            tabIndex = index; selectedId = null; selectedFolderId = null; search = ""
+            tabIndex = index; selectedId = null; selectedFolderId = null
         }
     } }
     val lockVault: () -> Unit = {
@@ -595,10 +593,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             openSettings("Android devices")
         } else { SyncRequests.request(); viewModel.syncDevicesNow() }
     }
-    BackHandler(enabled = !showSettings && !showGroups && !editorOpen &&
-        (selectedId != null || search.isNotEmpty() || tab != VaultTab.HOME)) {
+    BackHandler(enabled = !showSettings && !showGroups && !editorOpen && (selectedId != null || tab != VaultTab.HOME)) {
         if (selectedId != null) selectedId = null
-        else if (search.isNotEmpty()) search = ""
         else selectTab(VaultTab.HOME.ordinal)
     }
     val editorContent: @Composable () -> Unit = {
@@ -627,25 +623,15 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     } }
     val signInMethods by viewModel.signInMethods.collectAsStateWithLifecycle()
     val homeContent: @Composable (Modifier) -> Unit = { modifier ->
-        AnimatedContent(searchQuery.isBlank(), modifier, label = "home search",
-            transitionSpec = { NuvoriMotion.fadeThrough(this, reduceMotion) }) { browsing ->
-            if (browsing) HomeScreen(entries, selectEntry, openCategory, Modifier.fillMaxSize(),
-                passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
-                groupCount = groups.count { it.folderType == null }, openGroups = { showGroups = true },
-                signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
-                sync = homeSync, membershipNotice = membershipNotice,
-                dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
-                openDevices = { openSettings("Android devices") },
-                onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-                switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size, openSettings) })
-            else {
-                val searchIndex = remember(entries) { VaultSearchIndex(entries) }
-                val results = remember(searchIndex, searchQuery) { searchVault(searchIndex, searchQuery) }
-                GlobalSearchResults(results, groups.filter { it.folderType != null && folderMatches(it, searchQuery) }, searchQuery,
-                    { folder -> navigate { tabIndex = VaultTab.entries.first { it.type == folder.folderType }.ordinal; selectedFolderId = folder.id; search = "" } },
-                    selectEntry, Modifier.fillMaxSize())
-            }
-        }
+        HomeScreen(entries, selectEntry, openCategory, modifier,
+            passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
+            groupCount = groups.count { it.folderType == null }, openGroups = { showGroups = true },
+            signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
+            sync = homeSync, membershipNotice = membershipNotice,
+            dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
+            openDevices = { openSettings("Android devices") },
+            onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
+            switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size, openSettings) })
     }
     var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     // Each open starts empty, with "Recently opened" and "Go to"; a second Ctrl+K only moves the field.
@@ -664,13 +650,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         when (target) {
             is SearchTarget.Item -> navigate {
                 val itemTab = VaultTab.entries.first { it.type == target.type }.ordinal
-                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null; search = "" }
+                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null }
                 selectedId = target.id
                 viewModel.markOpened(target.id)
             }
             is SearchTarget.Folder -> navigate {
                 tabIndex = VaultTab.entries.first { it.type == target.type }.ordinal
-                selectedId = null; selectedFolderId = target.id; search = ""
+                selectedId = null; selectedFolderId = target.id
             }
             is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
                 SearchReveal.target = target
@@ -737,17 +723,20 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 // Each tab computes its own list (TypeListUi.kt) so an outgoing tab never shows the incoming tab's items.
                 val tabFolders = if (shownTab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == shownTab.type }
                 val tabFolder = if (shownTab == tab) selectedFolder else null
-                TypeCollection(shownTab, entries, tabFolders, tabFolder,
-                    if (shownTab == VaultTab.CARDS || shownTab != tab) "" else searchQuery, listSorts,
+                TypeCollection(shownTab, entries, tabFolders, tabFolder, listSorts,
                     { id -> navigate { selectedFolderId = id; selectedId = null } },
                     { folderToEdit = it; folderName = it?.name.orEmpty(); showFolderEditor = true },
                     { folderToDelete = it }, selectedId, selectEntry, onCopySecret, onBiometricAction, Modifier.fillMaxSize(),
                     listState = listStates.getValue(shownTab), cardScroll = cardScroll,
                     onAdd = { navigate { addType = shownTab.type } },
-                    onPasswordHealth = { navigate { selectedId = null; showPasswordHealth = true } })
+                    source = loginSource, onSource = { loginSource = it })
             }
         }
     }
+    // The count beside a list's title ("Passwords 16", "12 of 16" in a folder); none on an empty list.
+    val titleCount = tab.type?.let { type ->
+        remember(entries, type, selectedFolder?.id, loginSource) { typeListCount(entries, type, selectedFolder?.id, loginSource) }
+    }?.takeIf { it.second > 0 }
     val collectionContent: @Composable (Modifier) -> Unit = { modifier ->
         AnimatedContent(tab, modifier, label = "destination",
             transitionSpec = { NuvoriMotion.fadeThrough(this, reduceMotion) }) { shownTab ->
@@ -785,12 +774,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.weight(1f).fillMaxHeight().searchTraversalGroup()) {
                     CompositionLocalProvider(LocalSearchButtonRoom provides (if (wide) 0.dp else SEARCH_BUTTON_ROOM)) {
                         Column(Modifier.fillMaxSize().then(if (searchOpen && wide) Modifier.clearAndSetSemantics { } else Modifier)) {
-                            if (tab == VaultTab.HOME) HomeHeader(entries.size, search, { search = it }, lockVault, Modifier.titleRowOrder())
+                            if (tab == VaultTab.HOME) HomeHeader(entries.size, lockVault, Modifier.titleRowOrder())
                             else VaultToolbar(
-                                screenTitle, search, { search = it },
-                                showSearch = tab != VaultTab.MORE && tab != VaultTab.CARDS,
+                                screenTitle, tab.type, titleCount,
                                 addDescription = "Add ${tab.type?.label() ?: "entry"}",
                                 onAdd = if (tab.type == null) null else {{ navigate { addType = tab.type!! } }},
+                                onPasswordHealth = if (tab == VaultTab.PASSWORDS) {{ navigate { selectedId = null; showPasswordHealth = true } }} else null,
                                 onLock = lockVault,
                                 modifier = Modifier.titleRowOrder()
                             )
@@ -1066,26 +1055,48 @@ private fun rememberTabListStates(): Map<VaultTab, androidx.compose.foundation.l
         key(tab) { rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() } }
     }
 
+/**
+ * A screen's title row: its name with the count beside it ([count]: shown and in all, as "16" or "12 of 16"), then
+ * Password health (a shield, on Passwords), Add and Lock. Search everything finds items, so there is no field here.
+ */
 @Composable
-private fun VaultToolbar(title: String, search: String, onSearch: (String) -> Unit, showSearch: Boolean,
-    addDescription: String, onAdd: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?, addDescription: String,
+    onAdd: (() -> Unit)?, onPasswordHealth: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (onAdd != null) FilledTonalButton(onClick = onAdd, shape = NuvoriShapes.Control,
-                contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
-                modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = addDescription }) {
-                Icon(NuvoriIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.add))
-            }
-            IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {
-                Icon(NuvoriIcons.Lock, contentDescription = stringResource(R.string.lock_vault), modifier = Modifier.size(22.dp))
+            if (count != null && type != null) {
+                val (shown, total) = count
+                val spoken = listCountSpoken(type, shown, total)
+                Text(if (shown == total) total.toString() else stringResource(R.string.filter_count_of, shown, total),
+                    Modifier.padding(start = 8.dp, end = 4.dp).semantics { contentDescription = spoken },
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        if (showSearch) NuvoriSearchField(search, onSearch, stringResource(R.string.search, (title.lowercase(Locale.ROOT)).toString()), Modifier.padding(end = 8.dp))
+        if (onPasswordHealth != null) IconButton(onClick = onPasswordHealth, modifier = Modifier.size(48.dp)) {
+            Icon(NuvoriIcons.Shield, contentDescription = stringResource(R.string.password_health_title), modifier = Modifier.size(22.dp))
+        }
+        if (onAdd != null) FilledTonalButton(onClick = onAdd, shape = NuvoriShapes.Control,
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+            modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = addDescription }) {
+            Icon(NuvoriIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.add))
+        }
+        IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {
+            Icon(NuvoriIcons.Lock, contentDescription = stringResource(R.string.lock_vault), modifier = Modifier.size(22.dp))
+        }
     }
+}
+
+/** What screen readers hear for the count beside a title: "16 passwords", or "12 of 16 passwords" with a filter on. */
+@Composable
+private fun listCountSpoken(type: EntryType, shown: Int, total: Int): String {
+    if (type == EntryType.CARD) return quantityText(R.plurals.cw_card_count, total, total)
+    val (all, part) = countPlurals(type)
+    return if (shown == total) quantityText(all, total, total) else quantityText(part, total, shown, total)
 }
 
 @Composable
@@ -1433,47 +1444,6 @@ internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, t
                 Spacer(Modifier.width(6.dp))
                 Text(actionLabel)
             }
-        }
-    }
-}
-
-@Composable
-private fun GlobalSearchResults(entries: List<EntryWithDetails>, folders: List<VaultGroup>, query: String,
-    openFolder: (VaultGroup) -> Unit, openEntry: (String) -> Unit, modifier: Modifier) {
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    if (folders.isEmpty() && entries.isEmpty()) {
-        EmptyState(NuvoriIcons.Search, stringResource(R.string.no_results_for, query.toString()), stringResource(R.string.try_a_different_name_or_keyword), modifier.fillMaxSize())
-        return
-    }
-    LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = searchButtonPadding(12.dp))) {
-        val count = folders.size + entries.size
-        item { Text("$count ${if (count == 1) "result" else "results"}",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp)) }
-        if (folders.isNotEmpty()) item { SectionHeader(stringResource(R.string.folders)) }
-        itemsIndexed(folders, key = { _, folder -> "folder-${folder.id}" }) { index, folder ->
-            val folderType = folder.folderType!!.label()
-            val scheme = MaterialTheme.colorScheme
-            Row(Modifier.fillMaxWidth().groupedSegment(index, folders.size, scheme.raised, scheme.hairline)
-                .clip(segmentShape(index, folders.size))
-                .tappable(pressedScale = .985f) { focus.clearFocus(); keyboard?.hide(); openFolder(folder) }
-                .semantics { contentDescription = "Open $folderType folder: ${folder.name}" }
-                .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                TintedIcon(NuvoriIcons.Folder, tint(folder.folderType.tintIndex), size = 32.dp)
-                Text(folder.name, Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(folderType.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant, maxLines = 1)
-            }
-        }
-        if (folders.isNotEmpty() && entries.isNotEmpty()) item { Spacer(Modifier.height(16.dp)) }
-        if (entries.isNotEmpty()) item { SectionHeader(stringResource(R.string.items)) }
-        itemsIndexed(entries, key = { _, item -> item.entry.id }) { index, entry ->
-            EntryListRow(entry, index, entries.size, {
-                focus.clearFocus(); keyboard?.hide(); openEntry(entry.entry.id)
-            }, includeType = true)
         }
     }
 }

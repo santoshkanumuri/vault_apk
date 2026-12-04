@@ -80,6 +80,8 @@
     <string name="filter_all_folders">All folders</string>
     <string name="filter_all_logins">All logins</string>
     <string name="filter_all_providers">All providers</string>
+    <!-- Under "No matches" when the chosen filters leave nothing to show. -->
+    <string name="filter_no_match_body">Try other filters, or clear them.</string>
     <!-- Beside a list's title when a filter hides some items: %1$d shown of %2$d. -->
     <string name="filter_count_of">%1$d of %2$d</string>
 </resources>

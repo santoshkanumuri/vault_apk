@@ -157,7 +157,7 @@ private val helpAnswers = listOf(
         "Open Autofill and codes and tap Add Quick copy tile. On older Android versions, open Quick Settings, tap Edit, and drag Quick copy into the tiles. The tile works with any Autofill provider. It has buttons for Passwords, Codes, Cards and Questions. Tap a field to copy it. The other fields of that item stay in your notifications for 2 minutes, so you can paste them one by one without opening the tile again. The notification closes after the last field is copied.",
         "Autofill and codes", "Open tile settings"),
     HelpAnswer("How do I search my vault?",
-        "Use Search vault on Home to find items and folders, including cards. Search in Notes or Passwords to narrow results. Tap the X to clear the search. The Quick copy tile has its own search after you unlock it.",
+        "Tap the round search button at the bottom right. It finds passwords, cards, codes, notes, folders, passkeys, sign-ins, settings and help. Tap a type above the results to narrow them. On a tablet, Search is the first item in the side rail, and with a keyboard, Ctrl+K or / opens it. Each list's row of filters under its title sorts it and picks a folder. The Quick copy tile has its own search after you unlock it.",
         "Vault", "Open vault", "Vault and items"),
     HelpAnswer("Can I add photos while creating an item?",
         "Yes. In the new item form, tap Add photo or Camera. You can preview and remove photos before saving. Tap the checkmark to attach them to the item. Leaving the form discards its photos. If a photo fails to attach, open the saved item and add it there.",

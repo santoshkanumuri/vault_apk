@@ -10,6 +10,9 @@ import com.privatevault.app.search.OrderKeys
 import com.privatevault.app.search.SearchField
 import com.privatevault.app.search.SearchWeights
 import com.privatevault.app.search.WordSearch
+import com.privatevault.app.security.LoginSource
+import com.privatevault.app.security.isAndroidAppLogin
+import com.privatevault.app.security.matchesLoginSource
 
 // What the vault's lists and search show, and in which order. No Compose here, so unit tests run it.
 
@@ -101,6 +104,23 @@ internal fun typeList(index: VaultSearchIndex, folderId: String?, query: String,
     val matches = index.matches(inFolder, query)
     val score = matches.associate { it.first.entry.id to it.second }
     return ListOrder.sorted(matches.map { it.first }, sort, keys = keys).sortedByDescending { score[it.entry.id] ?: 0 }
+}
+
+/** Passwords offer Websites / Android apps only when some login is for an Android app. */
+internal fun hasAppLogins(type: EntryType?, items: List<EntryWithDetails>): Boolean =
+    type == EntryType.PASSWORD && items.any { isAndroidAppLogin(it.entry) }
+
+/**
+ * The count beside a list's title: how many items of [type] the list shows with [folderId] and [source], and how many
+ * there are. [source] counts only where the list offers it ([hasAppLogins]), as [typeList]'s caller filters.
+ */
+internal fun typeListCount(all: List<EntryWithDetails>, type: EntryType, folderId: String?, source: LoginSource): Pair<Int, Int> {
+    val ofType = all.filter { it.entry.type == type }
+    val bySource = if (hasAppLogins(type, ofType)) source else LoginSource.ALL
+    val shown = ofType.count { item ->
+        (folderId == null || item.groups.any { it.id == folderId }) && matchesLoginSource(item.entry, bySource)
+    }
+    return shown to ofType.size
 }
 
 /** How many items of [items] each folder holds, by folder id. */

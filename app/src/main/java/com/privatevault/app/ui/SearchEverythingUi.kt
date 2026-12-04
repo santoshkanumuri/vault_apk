@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -223,6 +224,28 @@ internal fun FilterMenuChoice(text: String, chosen: Boolean, onClick: () -> Unit
 internal fun FilterMenuAction(text: String, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(text) }, onClick = onClick,
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) })
+}
+
+/**
+ * A button in the filter row that switches how the list looks (Cards' Spread / Stack), drawn like a chip: 40 dp to
+ * look at, 48 dp to touch. Screen readers hear [text] and [state].
+ */
+@Composable
+internal fun FilterToggleChip(text: String, icon: ImageVector, state: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = NuvoriShapes.Chip
+    val interaction = remember { MutableInteractionSource() }
+    Box(modifier.heightIn(min = 48.dp)
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+        .semantics { stateDescription = state }, contentAlignment = Alignment.Center) {
+        Row(Modifier.height(40.dp).clip(shape).border(1.dp, scheme.outline, shape)
+            .indication(interaction, LocalIndication.current)
+            .padding(start = 10.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Text(text, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

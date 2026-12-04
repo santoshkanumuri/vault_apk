@@ -146,7 +146,7 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
     )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), state = state,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = searchButtonPadding(24.dp))) {
             item { MoreCaption(stringResource(R.string.your_vault)) }
             itemsIndexed(vault, key = { _, row -> row.title }) { index, row -> MoreItem(row, index, vault.size) }
             item { Spacer(Modifier.height(20.dp)) }

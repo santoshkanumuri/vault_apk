@@ -199,15 +199,23 @@ private val helpAnswers = listOf(
         "Cards and NFC", "Open Cards and NFC")
 )
 
+/** The help answers for Search everything: each one's place in the list, its question and its answer, as shown. */
+internal fun helpSearchAnswers(resources: android.content.res.Resources): List<Triple<Int, String, String>> =
+    helpAnswers.mapIndexed { index, item ->
+        Triple(index, if (item.questionId != 0) resources.getString(item.questionId) else item.question,
+            if (item.answerId != 0) resources.getString(item.answerId) else item.answer)
+    }
+
 @Composable
 internal fun HelpPage(openPage: (String) -> Unit) {
-    var expanded by rememberSaveable { mutableIntStateOf(-1) }
+    // An answer chosen in Search everything starts open, and is brought into view below.
+    var expanded by rememberSaveable { mutableIntStateOf((SearchReveal.target as? SearchTarget.Help)?.index ?: -1) }
     Text(stringResource(R.string.choose_a_question_for_steps_and_a_shortc),
         style = MaterialTheme.typography.bodyMedium)
     helpAnswers.forEachIndexed { index, item ->
         item.section?.let { Text(it, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 12.dp).semantics { heading() }) }
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth().then(searchReveal(SearchTarget.Help(index)))) {
             Column {
                 Row(Modifier.fillMaxWidth().semantics {
                     stateDescription = if (expanded == index) "Expanded" else "Collapsed"

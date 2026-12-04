@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Search everything (search design A): the round search button, the search screen and the compact filter rows. -->
+<resources>
+    <!-- The button, the field's placeholder and the screen's name for screen readers. -->
+    <string name="search_everything">Search everything</string>
+    <!-- The first item of the side rail on tablets. -->
+    <string name="search_rail_label">Search</string>
+    <string name="search_close">Close search</string>
+    <string name="search_recently_opened">Recently opened</string>
+    <string name="search_go_to">Go to</string>
+    <string name="search_hint">Finds passwords, cards, codes, notes, passkeys, sign-ins, settings and help by name, username, website or a card\'s last 4 digits.</string>
+    <!-- %1$s is what was typed. -->
+    <string name="search_no_matches">No matches for “%1$s”.</string>
+    <string name="search_no_matches_hint">Try fewer letters.</string>
+    <!-- Announced once typing pauses. -->
+    <plurals name="search_results_spoken">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <string name="search_no_results_spoken">No results</string>
+    <!-- The first type chip above the field. %1$d is how many results there are in all. -->
+    <string name="search_type_all">All %1$d</string>
+    <!-- A type chip: %1$s is the type ("Passwords"), %2$d how many results it has. -->
+    <string name="search_type_count">%1$s %2$d</string>
+    <!-- Under a group that shows only its first results. %1$d is how many it has. -->
+    <string name="search_show_all">Show all %1$d</string>
+    <!-- Spoken for that button: %1$d is the count, %2$s the group ("Notes"). -->
+    <string name="search_show_all_spoken">Show all %1$d results in %2$s</string>
+
+    <!-- Result groups, in the order they show. -->
+    <string name="search_kind_passwords">Passwords</string>
+    <string name="search_kind_cards">Cards</string>
+    <string name="search_kind_codes">Codes</string>
+    <string name="search_kind_notes">Notes</string>
+    <string name="search_kind_questions">Security questions</string>
+    <string name="search_kind_autofill">Autofill details</string>
+    <string name="search_kind_folders">Folders</string>
+    <string name="search_kind_passkeys">Passkeys</string>
+    <string name="search_kind_sign_ins">Sign-ins</string>
+    <string name="search_kind_settings">Settings</string>
+    <string name="search_kind_help">Help</string>
+
+    <!-- What a result row says under its name. -->
+    <string name="search_passkey">Passkey</string>
+    <!-- %1$s is the account name. -->
+    <string name="search_passkey_for">Passkey for %1$s</string>
+    <!-- %1$s is the list the folder belongs to, such as "Passwords". -->
+    <string name="search_folder_in">Folder in %1$s</string>
+    <!-- %1$s is the provider and account, such as "Google · asha@example.com". -->
+    <string name="search_sign_in_with">Signs in with %1$s</string>
+    <string name="search_help_answer">Help answer</string>
+    <!-- Descriptions of the pages that the Settings list doesn't describe. -->
+    <string name="search_page_sign_ins">Which “Continue with” account you used on a site</string>
+    <string name="search_page_devices">Pair a phone or PC and check sync</string>
+    <!-- Extra words each Settings page is found by, besides its name and description. -->
+    <string name="search_words_security">lock unlock fingerprint face biometric master password auto-lock timeout</string>
+    <string name="search_words_autofill">fill autofill accessibility keyboard quick copy tile</string>
+    <string name="search_words_passkeys">passkey provider credential</string>
+    <string name="search_words_sign_ins">sign in google apple microsoft github provider account</string>
+    <string name="search_words_devices">sync pair phone tablet computer pc qr devices</string>
+    <string name="search_words_watch">wear watch codes</string>
+    <string name="search_words_backup">backup restore export import csv drive</string>
+    <string name="search_words_import_codes">authenticator two-step otp qr transfer</string>
+    <string name="search_words_deleted">trash restore deleted</string>
+    <string name="search_words_appearance">theme dark light mode color icons</string>
+    <string name="search_words_cards">nfc contactless scan card</string>
+    <string name="search_words_help">help questions answers faq</string>
+    <string name="search_words_about">privacy policy version licenses</string>
+    <string name="search_words_health">weak reused old passwords security check</string>
+
+    <!-- The compact filter row above each list. Each chip opens a menu. -->
+    <string name="filters">Filters</string>
+    <!-- A chip's spoken name: %1$s is what it sets ("Sort"), %2$s its current choice ("Recent first"). -->
+    <string name="filter_chip_spoken">%1$s: %2$s</string>
+    <string name="filter_sort">Sort</string>
+    <string name="filter_folder">Folder</string>
+    <string name="filter_show">Show</string>
+    <string name="filter_provider">Provider</string>
+    <string name="filter_account">Account</string>
+    <string name="filter_all_folders">All folders</string>
+    <string name="filter_all_logins">All logins</string>
+    <string name="filter_all_providers">All providers</string>
+    <!-- Beside a list's title when a filter hides some items: %1$d shown of %2$d. -->
+    <string name="filter_count_of">%1$d of %2$d</string>
+</resources>

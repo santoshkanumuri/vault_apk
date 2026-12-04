@@ -87,7 +87,8 @@ private fun PasskeyIcon(rpId: String, stored: ByteArray?, packageName: String?, 
 @Composable
 internal fun SavedPasskeysSection(data: PasskeyPageData, onDelete: (PasskeyInfo) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    // A passkey chosen in Search everything starts open, and is brought into view below.
+    var open by rememberSaveable { mutableStateOf((SearchReveal.target as? SearchTarget.Passkey)?.id) }
     val shown = remember(data.passkeys, search) {
         val query = search.trim()
         if (query.isEmpty()) data.passkeys
@@ -115,7 +116,8 @@ internal fun SavedPasskeysSection(data: PasskeyPageData, onDelete: (PasskeyInfo)
             if (index > 0) HorizontalDivider()
             key(passkey.id) {
                 PasskeyManagerRow(passkey, data, expanded = open == passkey.id, mostUsed = passkey.id in mostUsed,
-                    onToggle = { open = if (open == passkey.id) null else passkey.id }, onDelete = { onDelete(passkey) })
+                    onToggle = { open = if (open == passkey.id) null else passkey.id }, onDelete = { onDelete(passkey) },
+                    modifier = searchReveal(SearchTarget.Passkey(passkey.id)))
             }
         }
     }
@@ -123,7 +125,7 @@ internal fun SavedPasskeysSection(data: PasskeyPageData, onDelete: (PasskeyInfo)
 
 @Composable
 private fun PasskeyManagerRow(passkey: PasskeyInfo, data: PasskeyPageData, expanded: Boolean, mostUsed: Boolean,
-    onToggle: () -> Unit, onDelete: () -> Unit) {
+    onToggle: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val events = remember(passkey.id, data.history) { PasskeyLedger.eventsFor(passkey.id, data.history) }
     val origin = data.origins[passkey.id]
     val use = data.usage.use(passkey.id)
@@ -133,7 +135,7 @@ private fun PasskeyManagerRow(passkey: PasskeyInfo, data: PasskeyPageData, expan
     val account = passkey.username.ifBlank { passkey.displayName.ifBlank { "Unnamed account" } }
     val summary = "Added ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(passkey.createdAt))}" +
         (lastUsed?.let { " · Used ${relativeTime(it, now)}" } ?: " · Not used here yet")
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(modifier.fillMaxWidth().animateContentSize()) {
         Row(Modifier.fillMaxWidth().clip(NuvoriShapes.Card).clickable(onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 role = Role.Button

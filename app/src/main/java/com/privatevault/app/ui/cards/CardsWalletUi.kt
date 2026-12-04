@@ -240,7 +240,7 @@ internal fun CardsWallet(
             reduceMotion, select, copy, authenticate)
         // Changing between stacked and spread keeps the list where it is, so the button stays under the finger.
         LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp)) {
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = searchButtonPadding(32.dp))) {
             item(key = "tools") {
                 WalletTools(cards.size, filter, { filter = it }, stackable, prefs.spread, prefs::showSpread, line, byId, select)
             }

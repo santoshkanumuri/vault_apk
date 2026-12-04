@@ -6,6 +6,7 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.search.ListSort
+import com.privatevault.app.security.LoginSource
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,6 +31,23 @@ class VaultListLogicTest {
         assertEquals(listOf("Mail"), titles(typeList(index, "work", "", ListSort.RECENT)))
         assertEquals(emptyList<String>(), titles(typeList(index, "missing", "", ListSort.RECENT)))
         assertEquals(mapOf("work" to 1, "home" to 1), folderCounts(items))
+    }
+
+    @Test fun titleCountFollowsTheFolderAndTheLoginSource() {
+        val app = login("Hulu", site = "android://com.hulu.plus", folders = listOf(work))
+        val items = listOf(login("Mail", site = "mail.example.com", folders = listOf(work)), login("Bank", site = "bank.example"), app,
+            EntryWithDetails(VaultEntry(id = "note", type = EntryType.NOTE, title = "Note"), emptyList(), listOf(work)))
+        assertEquals(3 to 3, typeListCount(items, EntryType.PASSWORD, null, LoginSource.ALL))
+        assertEquals(2 to 3, typeListCount(items, EntryType.PASSWORD, "work", LoginSource.ALL))
+        assertEquals(2 to 3, typeListCount(items, EntryType.PASSWORD, null, LoginSource.WEBSITES))
+        assertEquals(1 to 3, typeListCount(items, EntryType.PASSWORD, "work", LoginSource.APPS))
+        assertEquals(1 to 1, typeListCount(items, EntryType.NOTE, "work", LoginSource.ALL))
+        // Without an app login the list offers no Websites / Apps choice, so a remembered choice doesn't hide anything.
+        val websitesOnly = items - app
+        assertFalse(hasAppLogins(EntryType.PASSWORD, websitesOnly))
+        assertEquals(2 to 2, typeListCount(websitesOnly, EntryType.PASSWORD, null, LoginSource.APPS))
+        assertTrue(hasAppLogins(EntryType.PASSWORD, items))
+        assertFalse(hasAppLogins(EntryType.NOTE, items))
     }
 
     @Test fun amazonJohnFindsTheLoginWithBothWords() {

@@ -6,7 +6,6 @@
     <string name="lists_sort_favorites">Favorites first</string>
     <string name="lists_sort_most_used">Most used</string>
 
-    <string name="lists_folder_all">All</string>
     <plurals name="lists_folder_all_description">
         <item quantity="one">All folders, %1$d item</item>
         <item quantity="other">All folders, %1$d items</item>
@@ -16,7 +15,6 @@
         <item quantity="other">Folder %1$s, %2$d items</item>
     </plurals>
     <string name="lists_new_folder">New folder</string>
-    <string name="lists_folder_actions">Actions for folder %1$s</string>
     <string name="lists_rename_folder">Rename folder</string>
     <string name="lists_delete_folder">Delete folder</string>
 
@@ -72,8 +70,6 @@
     <!-- %1$s is the list's name in lower case, such as "passwords". -->
     <string name="lists_empty_none">No %1$s yet</string>
     <string name="lists_empty_no_match">No matching %1$s</string>
-    <string name="lists_empty_no_match_body">Try a different name or keyword.</string>
-    <string name="lists_empty_no_match_in_folder_body">Try another word, or choose All to search every folder.</string>
     <string name="lists_empty_folder">This folder is empty</string>
     <string name="lists_empty_folder_body">Edit an item to move it here.</string>
     <!-- %1$s is one item's name in lower case, such as "password". -->

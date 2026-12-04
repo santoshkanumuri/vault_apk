@@ -8,7 +8,6 @@
     <string name="app_logins_link_named">Link %1$s</string>
     <string name="app_logins_linked">This login now fills on %1$s.</string>
     <string name="app_logins_link_failed">Couldn\'t link the website.</string>
-    <string name="app_logins_all">All</string>
     <string name="app_logins_websites">Websites</string>
     <string name="app_logins_apps">Android apps</string>
 </resources>

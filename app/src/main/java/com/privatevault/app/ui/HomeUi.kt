@@ -24,15 +24,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -50,14 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -268,57 +262,28 @@ private fun calmLine(sync: HomeSync, itemCount: Int, now: Long): CalmLine = when
 // Header
 // ---------------------------------------------------------------------------------------------
 
-/** The shared search field: flat, 12dp, with a Lucide search glyph and a clear button. */
+/** Greeting, item count and lock. The round search button searches everything, so Home has no field. */
 @Composable
-internal fun NuvoriSearchField(value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val scheme = MaterialTheme.colorScheme
-    OutlinedTextField(
-        value, onValue,
-        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(NuvoriIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-        trailingIcon = if (value.isNotEmpty()) {{
-            IconButton(onClick = { onValue("") }, modifier = Modifier.size(48.dp)) {
-                Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.clear_search), modifier = Modifier.size(20.dp))
-            }
-        }} else null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        shape = NuvoriShapes.Card,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = scheme.raised, unfocusedContainerColor = scheme.raised,
-            unfocusedBorderColor = scheme.hairline, focusedBorderColor = scheme.primary,
-            unfocusedLeadingIconColor = scheme.onSurfaceVariant, focusedLeadingIconColor = scheme.onSurface),
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
-    )
-}
-
-/** Greeting, item count, lock, and the prominent search entry. */
-@Composable
-internal fun HomeHeader(itemCount: Int, search: String, onSearch: (String) -> Unit, onLock: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeHeader(itemCount: Int, onLock: () -> Unit, modifier: Modifier = Modifier) {
     // Read again each time the screen comes back, so "Good morning" doesn't last into the evening.
     var hour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     val headerLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(headerLifecycle) {
         headerLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     }
-    Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            NuvoriLogo(Modifier.size(32.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(greeting(hour), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                Text("$itemCount ${if (itemCount == 1) "item" else "items"} in your vault",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {
-                Icon(NuvoriIcons.Lock, contentDescription = stringResource(R.string.lock_vault), modifier = Modifier.size(22.dp))
-            }
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        NuvoriLogo(Modifier.size(32.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(greeting(hour), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            Text("$itemCount ${if (itemCount == 1) "item" else "items"} in your vault",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        NuvoriSearchField(search, onSearch, stringResource(R.string.search_vault), Modifier.padding(end = 8.dp))
+        IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {
+            Icon(NuvoriIcons.Lock, contentDescription = stringResource(R.string.lock_vault), modifier = Modifier.size(22.dp))
+        }
     }
 }
 

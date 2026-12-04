@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,10 +91,8 @@ import com.privatevault.app.cards.renewedFrom
 import com.privatevault.app.cards.stackBand
 import com.privatevault.app.cards.staggerDelayMillis
 import com.privatevault.app.cards.walletCellWidth
-import com.privatevault.app.cards.walletFilterMatches
 import com.privatevault.app.cards.walletGroups
 import com.privatevault.app.cards.walletLine
-import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryWithDetails
@@ -210,19 +207,16 @@ internal fun CardsWallet(
     val prefs = rememberCardWalletPrefs()
     val today = rememberWalletToday()
     val reduceMotion = rememberReduceMotion()
-    var filter by rememberSaveable { mutableStateOf("") }
     var keptOpen by rememberSaveable { mutableStateOf(false) }
     val kept = prefs.kept
     val notReplacement = prefs.notReplacement
     val byId = remember(entries) { entries.associateBy { it.entry.id } }
     val cards = remember(entries) { entries.map { it.entry.walletCard() } }
-    // Renewals are found among every card, so a filter never breaks the link between an old card and its new one.
     val renewals = remember(cards, today, notReplacement) {
         cards.mapNotNull { card -> renewalOf(card, cards, today, notReplacement)?.let { card.id to it } }.toMap()
     }
     val replaces = remember(cards, today, notReplacement) { renewedFrom(cards, today, notReplacement) }
-    val visible = remember(cards, filter) { cards.filter { walletFilterMatches(it, filter) } }
-    val groups = remember(visible, today, kept) { walletGroups(visible, today, kept) }
+    val groups = remember(cards, today, kept) { walletGroups(cards, today, kept) }
     val line = remember(cards, today, kept, notReplacement) { walletLine(cards, today, kept, notReplacement) }
     // The button shows only when there is something to stack.
     val stackable = remember(groups, keptOpen) {
@@ -233,28 +227,32 @@ internal fun CardsWallet(
         EmptyWallet(onAdd, modifier)
         return
     }
-    BoxWithConstraints(modifier) {
-        // As many faces of at least 260 dp as fit beside each other, up to three.
-        val columns = ((maxWidth - 32.dp + 16.dp) / 276.dp).toInt().coerceIn(1, 3)
-        val view = WalletView(byId, renewals, replaces, kept, today, selectedId, columns, maxWidth - 32.dp, prefs.spread,
-            reduceMotion, select, copy, authenticate)
-        // Changing between stacked and spread keeps the list where it is, so the button stays under the finger.
-        LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = searchButtonPadding(32.dp))) {
-            item(key = "tools") {
-                WalletTools(cards.size, filter, { filter = it }, stackable, prefs.spread, prefs::showSpread, line, byId, select)
-            }
-            if (visible.isEmpty()) item(key = "no-matches") { NoMatches { filter = "" } }
-            walletSection(view, "use", R.string.cw_group_in_use, null, groups.inUse)
-            walletSection(view, "soon", R.string.cw_group_expiring_soon, R.string.cw_group_expiring_soon_note, groups.expiringSoon)
-            if (groups.expired.isNotEmpty() || groups.kept.isNotEmpty()) {
-                item(key = "head-expired") {
-                    GroupHead(R.string.cw_group_expired, groups.expired.size + groups.kept.size, R.string.cw_group_expired_note)
+    Column(modifier) {
+        // The one filter under the title: Spread / Stack, shown only when there is something to stack. Search
+        // everything finds cards by name, network, holder or last four, so the wallet has no field of its own.
+        if (stackable) FilterRow { SpreadToggle(prefs.spread) { prefs.showSpread(!prefs.spread) } }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // As many faces of at least 260 dp as fit beside each other, up to three.
+            val columns = ((maxWidth - 32.dp + 16.dp) / 276.dp).toInt().coerceIn(1, 3)
+            val view = WalletView(byId, renewals, replaces, kept, today, selectedId, columns, maxWidth - 32.dp, prefs.spread,
+                reduceMotion, select, copy, authenticate)
+            // Changing between stacked and spread keeps the list where it is.
+            LazyColumn(Modifier.fillMaxSize(), state = listState,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = searchButtonPadding(32.dp))) {
+                if (line != null) item(key = "calm") {
+                    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) { WalletCalmLine(line, byId, select) }
                 }
-                if (groups.expired.isNotEmpty()) item(key = "stack-expired") { WalletStack(view, groups.expired, handoff = true) }
-                if (groups.kept.isNotEmpty()) {
-                    item(key = "kept-toggle") { KeptToggle(groups.kept.size, keptOpen) { keptOpen = !keptOpen } }
-                    if (keptOpen) item(key = "stack-kept") { WalletStack(view, groups.kept, handoff = true) }
+                walletSection(view, "use", R.string.cw_group_in_use, null, groups.inUse)
+                walletSection(view, "soon", R.string.cw_group_expiring_soon, R.string.cw_group_expiring_soon_note, groups.expiringSoon)
+                if (groups.expired.isNotEmpty() || groups.kept.isNotEmpty()) {
+                    item(key = "head-expired") {
+                        GroupHead(R.string.cw_group_expired, groups.expired.size + groups.kept.size, R.string.cw_group_expired_note)
+                    }
+                    if (groups.expired.isNotEmpty()) item(key = "stack-expired") { WalletStack(view, groups.expired, handoff = true) }
+                    if (groups.kept.isNotEmpty()) {
+                        item(key = "kept-toggle") { KeptToggle(groups.kept.size, keptOpen) { keptOpen = !keptOpen } }
+                        if (keptOpen) item(key = "stack-kept") { WalletStack(view, groups.kept, handoff = true) }
+                    }
                 }
             }
         }
@@ -418,20 +416,6 @@ private fun BoxScope.StackFaceContent(view: WalletView, card: WalletCard, entry:
     }
 }
 
-@Composable
-private fun WalletTools(count: Int, filter: String, onFilter: (String) -> Unit, stackable: Boolean, spread: Boolean,
-    onSpread: (Boolean) -> Unit, line: WalletLine?, byId: Map<String, EntryWithDetails>, select: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (count > 1) NuvoriSearchField(filter, onFilter, stringResource(R.string.cw_filter_placeholder))
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(walletPlural(R.plurals.cw_card_count, count, count), Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (stackable) SpreadToggle(spread) { onSpread(!spread) }
-        }
-        if (line != null) WalletCalmLine(line, byId, select)
-    }
-}
-
 /** Lucide "chevrons-up-down" and "chevrons-down-up", the same marks as the Windows app's button. */
 private val SpreadIcon by lazy { lucide("chevrons-up-down") {
     path("m7 15 5 5 5-5")
@@ -448,12 +432,8 @@ private val GatherIcon by lazy { lucide("chevrons-down-up") {
  */
 @Composable
 private fun SpreadToggle(spread: Boolean, toggle: () -> Unit) {
-    val state = stringResource(if (spread) R.string.cw_state_spread else R.string.cw_state_stacked)
-    TextButton(onClick = toggle, modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = state }) {
-        Icon(if (spread) GatherIcon else SpreadIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(if (spread) R.string.cw_stack else R.string.cw_spread))
-    }
+    FilterToggleChip(stringResource(if (spread) R.string.cw_stack else R.string.cw_spread), if (spread) GatherIcon else SpreadIcon,
+        stringResource(if (spread) R.string.cw_state_spread else R.string.cw_state_stacked), toggle)
 }
 
 /** The one calm line: the most pressing card, or that every card is current. Announced when it changes. */
@@ -606,21 +586,6 @@ private fun KeptToggle(count: Int, open: Boolean, toggle: () -> Unit) {
 /** The labels the copy helper puts in "… copied" and on the clipboard, the same words as the card's other screens. */
 internal const val CARD_NUMBER_COPY_LABEL = "Card number"
 internal const val SECURITY_CODE_COPY_LABEL = "Security code"
-
-@Composable
-private fun NoMatches(clear: () -> Unit) {
-    HairlineCard(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(NuvoriIcons.Search, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.cw_no_matches), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Text(stringResource(R.string.cw_no_matches_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            OutlinedButton(onClick = clear, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cw_clear_filter)) }
-        }
-    }
-}
 
 /** No cards yet: a dashed card-sized slot that adds the first one, and what the wallet keeps safe. */
 @Composable

@@ -86,33 +86,20 @@ private fun PasskeyIcon(rpId: String, stored: ByteArray?, packageName: String?, 
  */
 @Composable
 internal fun SavedPasskeysSection(data: PasskeyPageData, onDelete: (PasskeyInfo) -> Unit) {
-    var search by rememberSaveable { mutableStateOf("") }
-    // A passkey chosen in Search everything starts open, and is brought into view below.
+    // A passkey chosen in Search everything starts open, and is brought into view below. Search everything finds a
+    // passkey by site, user or name, so the list has no field of its own.
     var open by rememberSaveable { mutableStateOf((SearchReveal.target as? SearchTarget.Passkey)?.id) }
-    val shown = remember(data.passkeys, search) {
-        val query = search.trim()
-        if (query.isEmpty()) data.passkeys
-        else data.passkeys.filter { listOf(it.rpId, it.username, it.displayName).any { text -> text.contains(query, ignoreCase = true) } }
-    }
     val sites = remember(data.passkeys) { data.passkeys.map { it.rpId }.distinct().size }
     SettingsSection(stringResource(R.string.saved_passkeys), description = when {
         data.passkeys.isEmpty() -> null
         else -> "${data.passkeys.size} ${if (data.passkeys.size == 1) "passkey" else "passkeys"} for $sites ${if (sites == 1) "site or app" else "sites and apps"}. Tap one for details."
     }) {
         if (data.passkeys.isEmpty()) Text(stringResource(R.string.no_passkeys_saved_yet))
-        if (data.passkeys.size > 4) OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_passkeys)) },
-            leadingIcon = { Icon(NuvoriIcons.Search, contentDescription = null) },
-            trailingIcon = if (search.isEmpty()) null else {
-                { IconButton(onClick = { search = "" }) { Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.clear_search)) } }
-            },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (data.passkeys.isNotEmpty() && shown.isEmpty()) Text(stringResource(R.string.no_passkeys_match_this_search),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Several accounts on one site: the one this device uses most carries the badge.
         val mostUsed = remember(data.passkeys, data.usage) {
             data.passkeys.groupBy { it.rpId }.values.mapNotNull { group -> data.usage.mostUsed(group.map { it.id }) }.toSet()
         }
-        shown.forEachIndexed { index, passkey ->
+        data.passkeys.forEachIndexed { index, passkey ->
             if (index > 0) HorizontalDivider()
             key(passkey.id) {
                 PasskeyManagerRow(passkey, data, expanded = open == passkey.id, mostUsed = passkey.id in mostUsed,

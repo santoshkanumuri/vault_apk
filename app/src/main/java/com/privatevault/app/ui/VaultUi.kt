@@ -138,7 +138,12 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusRequester
+import com.privatevault.app.search.SearchKind
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.outlined.AppShortcut
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -326,8 +331,8 @@ fun PrivateVaultApp(
                         status !is VaultStatus.Unlocked -> 48.dp
                         // Wide windows use the side rail, so there is no bottom bar to clear.
                         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840 -> 16.dp
-                        // Clears the 80dp bottom bar and its divider.
-                        else -> 88.dp
+                        // Clears the 80dp bottom bar and its divider, and the round search button above it when it shows.
+                        else -> if (SearchShortcut.buttonShown) 160.dp else 88.dp
                     })) { data ->
                     NoticeSnackbar(data)
                 }
@@ -480,6 +485,14 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
+    // Search everything (search design A): open or not, what's typed, the chosen type chip, the screen it was opened
+    // from (its group comes first) and whether the field sits at the top (Ctrl+K on a wide layout).
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchText by rememberSaveable { mutableStateOf("") }
+    var searchType by rememberSaveable { mutableStateOf<SearchKind?>(null) }
+    var searchFrom by rememberSaveable { mutableStateOf<SearchKind?>(null) }
+    var searchAtTop by rememberSaveable { mutableStateOf(false) }
+    val searchButtonFocus = remember { FocusRequester() }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     // In the view model, with what the editor holds, so a rebuilt screen reopens the editor as it was.
     var editing by viewModel.editorDrafts.editing
@@ -635,6 +648,75 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         }
     }
     var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
+    // Each open starts empty, with "Recently opened" and "Go to"; a second Ctrl+K only moves the field.
+    val openSearch: (Boolean) -> Unit = { atTop ->
+        if (!searchOpen) { searchText = ""; searchType = null }
+        searchFrom = tab.searchKind
+        searchAtTop = atTop
+        searchOpen = true
+    }
+    // Back, Escape or the back arrow: focus returns to the search button once it shows again.
+    var focusSearchButton by remember { mutableStateOf(false) }
+    val closeSearch: () -> Unit = { searchOpen = false; focusSearchButton = true }
+    // One navigate {} per target: a nested one would ask about an open draft twice.
+    val openSearchTarget: (SearchTarget) -> Unit = { target ->
+        searchOpen = false
+        when (target) {
+            is SearchTarget.Item -> navigate {
+                val itemTab = VaultTab.entries.first { it.type == target.type }.ordinal
+                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null; search = "" }
+                selectedId = target.id
+                viewModel.markOpened(target.id)
+            }
+            is SearchTarget.Folder -> navigate {
+                tabIndex = VaultTab.entries.first { it.type == target.type }.ordinal
+                selectedId = null; selectedFolderId = target.id; search = ""
+            }
+            is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
+                SearchReveal.target = target
+                settingsPage = when (target) {
+                    is SearchTarget.Passkey -> "Passkeys"
+                    is SearchTarget.SignIn -> "Sign-ins"
+                    else -> "Help"
+                }
+                settingsOpenToken++; showSettings = true
+            }
+            is SearchTarget.Page ->
+                if (target.page == PASSWORD_HEALTH_PAGE) navigate { selectedId = null; showPasswordHealth = true }
+                else openSettings(target.page)
+        }
+    }
+    val searchGoTo: (SearchGoTo) -> Unit = { place ->
+        searchOpen = false
+        when (place) {
+            SearchGoTo.CARDS -> selectTab(VaultTab.CARDS.ordinal)
+            SearchGoTo.CODES -> selectTab(VaultTab.AUTHENTICATOR.ordinal)
+            SearchGoTo.NOTES -> selectTab(VaultTab.NOTES.ordinal)
+            SearchGoTo.SIGN_INS -> openSettings("Sign-ins")
+            SearchGoTo.PASSKEYS -> openSettings("Passkeys")
+            SearchGoTo.SETTINGS -> openSettings(null)
+        }
+    }
+    // The index is built only while search is open, from what the vault already holds in memory.
+    val searchPanel: @Composable (Boolean, Modifier) -> Unit = { atTop, modifier ->
+        val resources = LocalContext.current.resources
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val index = remember(entries, groups, passkeys, signInMethods, configuration) {
+            buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources))
+        }
+        SearchEverythingPanel(index, searchText, { searchText = it }, searchType, { searchType = it }, searchFrom, atTop,
+            onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier)
+    }
+    // Leaving Settings, however it closes, drops a passkey, site or answer search was about to show there.
+    LaunchedEffect(showSettings) { if (!showSettings) SearchReveal.target = null }
+    // A locked vault forgets it too, and the keys stop opening search.
+    DisposableEffect(Unit) {
+        onDispose {
+            SearchReveal.target = null
+            SearchShortcut.available = false
+            SearchShortcut.buttonShown = false
+        }
+    }
     val tabContent: @Composable (VaultTab) -> Unit = { shownTab ->
         when (shownTab) {
             VaultTab.HOME -> homeContent(Modifier.fillMaxSize())
@@ -680,42 +762,70 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null) || showPasswordHealth
+        val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
+        // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
+        val searchButton = !wide && !covered && !showSettings && !showGroups
+        SideEffect {
+            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups
+            SearchShortcut.buttonShown = searchButton
+        }
+        val openSearchNow by rememberUpdatedState(openSearch)
+        // Ctrl+K and "/" (MainActivity): on a wide layout the field opens at the top, next to the keyboard's hands.
+        LaunchedEffect(wide) { SearchShortcut.opens.collect { openSearchNow(wide) } }
         Scaffold(
             modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = { if (!wide) NuvoriBottomBar(tab, selectTab) }
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (wide) VaultRail(tabIndex, selectTab, openSettings, lockVault)
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    if (tab == VaultTab.HOME) HomeHeader(entries.size, search, { search = it }, lockVault)
-                    else VaultToolbar(
-                        screenTitle, search, { search = it },
-                        showSearch = tab != VaultTab.MORE && tab != VaultTab.CARDS,
-                        addDescription = "Add ${tab.type?.label() ?: "entry"}",
-                        onAdd = if (tab.type == null) null else {{ navigate { addType = tab.type!! } }},
-                        onLock = lockVault
-                    )
-                    if (wide && (tab != VaultTab.MORE || editorOpen)) {
-                        Row(Modifier.fillMaxSize()) {
-                            collectionContent(Modifier.weight(.9f).fillMaxHeight().testTag("entryListPane"))
-                            VerticalDivider(Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.hairline)
-                            Box(Modifier.weight(1.1f).fillMaxHeight().testTag("entryDetailPane")) {
-                                if (editorOpen) movableEditor(editorContent)
-                                else AnimatedContent(selected?.entry?.id, Modifier.fillMaxSize(), label = "wide detail",
-                                    transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
-                                    val item = entries.firstOrNull { it.entry.id == id }
-                                    if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                        { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
-                                    else EmptyDetail(Modifier.fillMaxSize())
+                // While the search sheet is open, Search is the rail's one selected item and the others close it.
+                if (wide) VaultRail(if (searchOpen) -1 else tabIndex, { searchOpen = false; selectTab(it) },
+                    { searchOpen = false; openSettings(it) }, lockVault,
+                    onSearch = { if (searchOpen) closeSearch() else openSearch(false) }, searching = searchOpen)
+                Box(Modifier.weight(1f).fillMaxHeight().searchTraversalGroup()) {
+                    CompositionLocalProvider(LocalSearchButtonRoom provides (if (wide) 0.dp else SEARCH_BUTTON_ROOM)) {
+                        Column(Modifier.fillMaxSize().then(if (searchOpen && wide) Modifier.clearAndSetSemantics { } else Modifier)) {
+                            if (tab == VaultTab.HOME) HomeHeader(entries.size, search, { search = it }, lockVault, Modifier.titleRowOrder())
+                            else VaultToolbar(
+                                screenTitle, search, { search = it },
+                                showSearch = tab != VaultTab.MORE && tab != VaultTab.CARDS,
+                                addDescription = "Add ${tab.type?.label() ?: "entry"}",
+                                onAdd = if (tab.type == null) null else {{ navigate { addType = tab.type!! } }},
+                                onLock = lockVault,
+                                modifier = Modifier.titleRowOrder()
+                            )
+                            if (wide && (tab != VaultTab.MORE || editorOpen)) {
+                                Row(Modifier.fillMaxSize()) {
+                                    collectionContent(Modifier.weight(.9f).fillMaxHeight().testTag("entryListPane"))
+                                    VerticalDivider(Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.hairline)
+                                    Box(Modifier.weight(1.1f).fillMaxHeight().testTag("entryDetailPane")) {
+                                        if (editorOpen) movableEditor(editorContent)
+                                        else AnimatedContent(selected?.entry?.id, Modifier.fillMaxSize(), label = "wide detail",
+                                            transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
+                                            val item = entries.firstOrNull { it.entry.id == id }
+                                            if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
+                                                { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
+                                            else EmptyDetail(Modifier.fillMaxSize())
+                                        }
+                                    }
                                 }
-                            }
+                            } else collectionContent(Modifier.fillMaxSize())
                         }
-                    } else collectionContent(Modifier.fillMaxSize())
+                    }
+                    if (searchButton) SearchEverythingButton({ openSearch(false) }, searchButtonFocus,
+                        Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                    LaunchedEffect(focusSearchButton, searchButton) {
+                        if (!focusSearchButton) return@LaunchedEffect
+                        focusSearchButton = false
+                        if (searchButton) runCatching { searchButtonFocus.requestFocus() }
+                    }
+                    SearchEverythingSheet(searchOpen && wide, onDismiss = closeSearch) {
+                        searchPanel(searchAtTop, Modifier.fillMaxSize().imePadding())
+                    }
                 }
             }
         }
+        SearchEverythingOverlay(searchOpen && !wide) { searchPanel(false, Modifier.fillMaxSize().safeDrawingPadding()) }
         // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
         PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
             openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
@@ -958,8 +1068,8 @@ private fun rememberTabListStates(): Map<VaultTab, androidx.compose.foundation.l
 
 @Composable
 private fun VaultToolbar(title: String, search: String, onSearch: (String) -> Unit, showSearch: Boolean,
-    addDescription: String, onAdd: (() -> Unit)?, onLock: () -> Unit) {
-    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    addDescription: String, onAdd: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1048,13 +1158,16 @@ private fun NuvoriBottomBar(current: VaultTab, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun VaultRail(selected: Int, onSelect: (Int) -> Unit, openSettings: (String?) -> Unit, lock: () -> Unit) {
+private fun VaultRail(selected: Int, onSelect: (Int) -> Unit, openSettings: (String?) -> Unit, lock: () -> Unit,
+    onSearch: () -> Unit, searching: Boolean) {
     Column(Modifier.width(120.dp).fillMaxHeight().safeDrawingPadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).testTag("vaultSidebar"),
         verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(onClick = { onSelect(VaultTab.HOME.ordinal) }, modifier = Modifier.size(56.dp)) {
             NuvoriLogo(Modifier.size(40.dp))
         }
+        // Search everything comes first on wide layouts, where there is no round search button.
+        VaultRailDestination(selected = searching, onClick = onSearch, icon = NuvoriIcons.Search, label = stringResource(R.string.search_rail_label))
         listOf(VaultTab.HOME, VaultTab.CARDS, VaultTab.PASSWORDS, VaultTab.AUTHENTICATOR,
             VaultTab.NOTES, VaultTab.QUESTIONS, VaultTab.AUTOFILL).forEach { tab ->
             VaultRailDestination(selected = selected == tab.ordinal, onClick = { onSelect(tab.ordinal) },
@@ -1333,7 +1446,7 @@ private fun GlobalSearchResults(entries: List<EntryWithDetails>, folders: List<V
         EmptyState(NuvoriIcons.Search, stringResource(R.string.no_results_for, query.toString()), stringResource(R.string.try_a_different_name_or_keyword), modifier.fillMaxSize())
         return
     }
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = searchButtonPadding(12.dp))) {
         val count = folders.size + entries.size
         item { Text("$count ${if (count == 1) "result" else "results"}",
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

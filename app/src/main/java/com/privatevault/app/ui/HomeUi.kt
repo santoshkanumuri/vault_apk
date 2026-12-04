@@ -366,7 +366,7 @@ internal fun HomeScreen(
     val state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(), state = state,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = searchButtonPadding(24.dp)),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item(key = "status") {
                 Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

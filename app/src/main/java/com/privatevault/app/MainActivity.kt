@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.TileService
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -126,6 +127,19 @@ class MainActivity : FragmentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         viewModel.touchFromUser()
+    }
+
+    /**
+     * Ctrl+K, or "/" alone, opens Search everything from a hardware keyboard while the vault shows a screen that has it.
+     * Keys a text field takes, such as "/" while typing, never get here.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val search = event != null && event.repeatCount == 0 && when (keyCode) {
+            KeyEvent.KEYCODE_K -> event.hasModifiers(KeyEvent.META_CTRL_ON)
+            KeyEvent.KEYCODE_SLASH -> event.hasNoModifiers()
+            else -> false
+        }
+        return search && SearchShortcut.request() || super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {

@@ -193,7 +193,7 @@ internal fun TypeCollection(
                 onAction = onAdd, tintIndex = type.tintIndex)
             // EntryListRow shows the "Most used" badge on the logins in LocalMostUsedLogins.
             else -> CompositionLocalProvider(LocalMostUsedLogins provides mostUsed) { LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = searchButtonPadding(24.dp)),
                 verticalArrangement = if (codes) Arrangement.spacedBy(10.dp) else Arrangement.Top) {
                 item(key = "count") {
                     ListCountRow(type, visible.size, ofType.size, selectedFolder, onEditFolder, onDeleteFolder,

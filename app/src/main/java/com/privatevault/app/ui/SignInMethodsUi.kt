@@ -277,7 +277,8 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
             Text("${groups.size} ${if (groups.size == 1) "site" else "sites"} · $methods ${if (methods == 1) "sign-in method" else "sign-in methods"}",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             groups.forEach { group ->
-                HairlineCard(Modifier.fillMaxWidth()) {
+                // Search everything opens this page with the chosen site in view.
+                HairlineCard(Modifier.fillMaxWidth().then(searchReveal(SearchTarget.SignIn(group.site)))) {
                     Column {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

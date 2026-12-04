@@ -132,9 +132,8 @@ private fun PasskeyManagerRow(passkey: PasskeyInfo, data: PasskeyPageData, expan
             .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PasskeyIcon(passkey.rpId, origin?.icon, origin?.appPackage ?: events.firstOrNull { it.appPackage.isNotBlank() }?.appPackage)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(passkey.rpId, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextWithMostUsed(passkey.rpId, mostUsed, MaterialTheme.typography.titleSmall)
                 Text(account, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (mostUsed) MostUsedBadge()
                 Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

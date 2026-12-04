@@ -179,7 +179,7 @@ internal fun EntryListRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (item.entry.favorite) FavoriteMark()
                 if (passkey) PasskeyMark()
-                // The row's description already says "Most used", so the badge stays decorative.
+                // The row's description already says "Most used", so the flame stays decorative.
                 if (mostUsed) MostUsedBadge()
             }
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,

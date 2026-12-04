@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.security.UsageSnapshot
-import com.privatevault.app.security.matchingCodeEntries
+import com.privatevault.app.security.suggestedCodeEntries
 import com.privatevault.app.security.mostUsedLogins
 import com.privatevault.app.security.sortedByUse
 
@@ -70,7 +70,7 @@ internal fun quickCopyMatches(entries: List<VaultEntry>, category: QuickCategory
 @Composable
 internal fun ColumnScope.VaultQuickAccessContent(
     entries: List<VaultEntry>, suggestedApp: String?, notificationsOn: Boolean = false,
-    usage: UsageSnapshot = UsageSnapshot.EMPTY,
+    usage: UsageSnapshot = UsageSnapshot.EMPTY, justFilledLogin: String? = null,
     copy: (VaultEntry, QuickField) -> Unit,
 ) {
     val tabStore = LocalQuickAccessTabStore.current
@@ -81,7 +81,9 @@ internal fun ColumnScope.VaultQuickAccessContent(
     var search by remember { mutableStateOf("") }
     var showAll by remember { mutableStateOf(false) }
     val accounts = entries.filter { it.type == category.type }
-    val suggested = if (category == QuickCategory.CODES) matchingCodeEntries(accounts, suggestedApp) else emptyList()
+    // Linked codes first: the code of the login just filled, then codes of logins saved for the last app (suggestedCodeEntries).
+    val suggested = if (category == QuickCategory.CODES) suggestedCodeEntries(entries, suggestedApp, justFilledLogin) else emptyList()
+    val forSignIn = suggested.isNotEmpty() && entries.any { it.id == justFilledLogin && it.linkedAuthenticatorId == suggested.first().id }
     val pool = if (search.isBlank() && !showAll && suggested.isNotEmpty()) suggested else entries
     val matches = quickCopyMatches(pool, category, search, usage)
     // Chosen from every saved password so a search never moves it (MostUsedRule: at most one per site).
@@ -108,7 +110,7 @@ internal fun ColumnScope.VaultQuickAccessContent(
         if (suggested.isNotEmpty() && search.isBlank()) item(key = "suggested") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 StatusChip(if (showAll) StatusKind.NEUTRAL else StatusKind.INFO,
-                    if (showAll) "All codes" else "Suggested for your last app")
+                    if (showAll) "All codes" else if (forSignIn) "Linked to your last sign-in" else "Suggested for your last app")
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show suggested" else "Show all") }
             }
@@ -195,8 +197,7 @@ private fun PasswordCopyCard(entry: VaultEntry, all: List<VaultEntry>, mostUsed:
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AccountLetterAvatar(entry.title, site = com.privatevault.app.security.loginIconSite(entry))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (mostUsed) MostUsedBadge(decorative = false)
+                    TextWithMostUsed(entry.title, mostUsed, MaterialTheme.typography.titleMedium, decorative = false)
                     if (entry.primaryValue.isNotEmpty()) Text(entry.primaryValue,
                         style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (site != null) Text(site, style = MaterialTheme.typography.labelSmall,

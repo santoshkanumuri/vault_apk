@@ -152,6 +152,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var savingId by mutableStateOf<String?>(null)
     private var authentication: Job? = null
     private var suggestedApp: String? = null
+    /** Codes tile: the login just filled with a linked code (RecentLoginFills), so its code is suggested first. Id only. */
+    private var justFilledLogin: String? = null
     private var loginFill: LoginFillRequest? = null
     /** Profile mode: a contact form's field ids and destination. Only contact-details entries are loaded. */
     private var profileFill: ProfileFillRequest? = null
@@ -258,7 +260,10 @@ class VaultCodesActivity : FragmentActivity() {
         } else if (autofillMode) {
             loginFill = PendingLoginFills.take(intent.getStringExtra("login_fill_token"))
             if (loginFill == null) { dismissPicker(); return }
-        } else suggestedApp = recentCodeApp(this)
+        } else {
+            suggestedApp = recentCodeApp(this)
+            justFilledLogin = RecentLoginFills.peek(android.os.SystemClock.elapsedRealtime())?.entryId
+        }
         setContent {
             val preferences = getSharedPreferences("vault_preferences", MODE_PRIVATE)
             val light = preferences.getBoolean("light_mode", false)
@@ -515,6 +520,7 @@ class VaultCodesActivity : FragmentActivity() {
         entries = emptyList()
         signInReminder = null
         suggestedApp = null
+        justFilledLogin = null
         loginFill = null
         profileFill = null
         cardFill = null
@@ -1112,7 +1118,7 @@ class VaultCodesActivity : FragmentActivity() {
                         FillContent()
                     } else if (unlocked) {
                         val notificationsOn = remember { QuickCopySession.canNotify(applicationContext) }
-                        VaultQuickAccessContent(entries, suggestedApp, notificationsOn, usage, ::copy)
+                        VaultQuickAccessContent(entries, suggestedApp, notificationsOn, usage, justFilledLogin, ::copy)
                     } else {
                         UnlockContent(password, { password = it }, submit) { password = ""; authenticate(null) }
                     }
@@ -1647,8 +1653,7 @@ private fun PickerPasskeyRow(passkey: VaultPasskey, enabled: Boolean, mostUsed: 
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PickerKeyBadge()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(account, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (mostUsed) MostUsedBadge()
+                TextWithMostUsed(account, mostUsed, MaterialTheme.typography.titleMedium, maxLines = 2)
                 Text(passkey.rpId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

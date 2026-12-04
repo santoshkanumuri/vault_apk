@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,19 +54,24 @@ internal const val MOST_USED_SPOKEN = "most used"
 
 /**
  * "Most used": a login this device uses most ([com.privatevault.app.security.MostUsedRule], at most one per site), or
- * the passkey it uses most for a site. Small and quiet, so it never competes with the account name. [decorative]: a row whose own description already says [MOST_USED_SPOKEN] hides the badge text
- * from accessibility services; elsewhere the text is read.
+ * the passkey it uses most for a site. The orange flame after the name (`ic_most_used`), the same mark as in the
+ * keyboard suggestions, Nuvori for Windows and its browser extension. [decorative]: a row whose own description
+ * already says [MOST_USED_SPOKEN] hides the flame from accessibility services; elsewhere it is read as "Most used".
  */
 @Composable
 internal fun MostUsedBadge(modifier: Modifier = Modifier, decorative: Boolean = true) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(if (decorative) modifier.clearAndSetSemantics { } else modifier, color = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer,
-        shape = NuvoriShapes.Chip) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(NuvoriIcons.Activity, contentDescription = null, modifier = Modifier.size(12.dp))
-            Text(stringResource(R.string.most_used), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        }
+    // The drawable's own orange (#EA580C) keeps at least 3:1 contrast on light and dark surfaces, so no tint.
+    Icon(painterResource(R.drawable.ic_most_used), contentDescription = if (decorative) null else stringResource(R.string.most_used),
+        modifier = modifier.size(15.dp), tint = Color.Unspecified)
+}
+
+/** A name with the [MostUsedBadge] right after it, as Windows shows it. The name gives way first when space is short. */
+@Composable
+internal fun TextWithMostUsed(text: String, mostUsed: Boolean, style: androidx.compose.ui.text.TextStyle, maxLines: Int = 1,
+    decorative: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text, Modifier.weight(1f, fill = false), style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        if (mostUsed) MostUsedBadge(decorative = decorative)
     }
 }
 
@@ -99,8 +105,7 @@ internal fun AutofillAccountRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AccountLetterAvatar(entry.title, site = com.privatevault.app.security.loginIconSite(entry))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(account, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (mostUsed) MostUsedBadge()
+                TextWithMostUsed(account, mostUsed, MaterialTheme.typography.titleMedium, maxLines = 2)
                 if (showTitle) Text(entry.title, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (site != null) Text(site, style = MaterialTheme.typography.labelSmall,

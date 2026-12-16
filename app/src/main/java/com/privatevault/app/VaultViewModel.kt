@@ -768,8 +768,30 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     if (database === db && com.privatevault.app.sync.ItemUsageSync.flush(getApplication(), db, deviceIdentityStore, lockedSyncStore, key))
                         com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { }
+                // So do previous passwords that changed on this phone (a replaced password, a clear, a restore).
+                if (database === db && com.privatevault.app.sync.PasswordHistorySync.flush(db, deviceIdentityStore, lockedSyncStore, key))
+                    com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             // The value stays pending; the next sync pass or unlock tries again.
+            catch (_: Exception) { }
+            finally { key.fill(0) }
+        }
+    }
+
+    /**
+     * Writes the previous passwords that changed on this phone when every device reads them
+     * ([com.privatevault.app.sync.PasswordHistorySync.flush]), then publishes them. Otherwise they wait for the next
+     * unlock or sync pass ([publishAppearance]).
+     */
+    private fun publishPasswordHistory() {
+        val db = database ?: return
+        if (_status.value !is VaultStatus.Unlocked) return
+        val key = sessionKey?.copyOf() ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                if (database === db && com.privatevault.app.sync.PasswordHistorySync.flush(db, deviceIdentityStore, lockedSyncStore, key))
+                    com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { }
             finally { key.fill(0) }
         }
@@ -3093,9 +3115,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val activeDatabase = requireNotNull(database) { "Vault is locked" }
         com.privatevault.app.sync.LocalEntryChangeWriter(activeDatabase, deviceIdentityStore)
             .save(entry, groupIds, requireNotNull(sessionKey))
+        // A replaced password joins the login's previous passwords, which sync on their own.
+        publishPasswordHistory()
     }
 
-    // Previous passwords and Recently deleted: kept on this phone only (PasswordHistoryEntry, TrashedEntry).
+    // Previous passwords sync with the group (PasswordHistorySync). Recently deleted stays on this phone (TrashedEntry).
 
     private val _trash = MutableStateFlow<List<com.privatevault.app.data.TrashedEntry>>(emptyList())
     val trash = _trash.asStateFlow()
@@ -3112,7 +3136,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
 
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
-        dao().clearPasswordHistory(entryId)
+        dao().clearPasswordHistory(entryId, System.currentTimeMillis())
+        // Paired devices forget them too, once every device reads previous passwords.
+        publishPasswordHistory()
         done()
         notify("Previous passwords cleared", StatusKind.SUCCESS)
     }
@@ -3177,6 +3203,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             db.dao().moveHistory(item.entryId, restored.id)
             db.dao().deleteTrashRow(item.id)
         }
+        publishPasswordHistory()
         _trash.value = db.dao().trash()
         refresh()
         notify("${restored.type.noticeName()} restored", StatusKind.SUCCESS)

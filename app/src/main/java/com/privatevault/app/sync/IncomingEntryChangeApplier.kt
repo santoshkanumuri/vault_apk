@@ -51,7 +51,7 @@ internal class UnsupportedSyncEntityException(val entityType: String) : Exceptio
  */
 internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo", "photo_cover", "device_name",
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
-    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE)
+    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE)
 
 internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
     private val photoBlobs: PhotoSyncBlobs? = null, private val context: Context? = null,
@@ -124,8 +124,18 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         var masterPassword: MasterPasswordRules.Record? = null
         // A device's usage record (ItemUsageSyncRules): only the device itself writes it.
         var itemUsage: ItemUsageSyncRules.Record? = null
+        // A login's previous passwords: its id is an HMAC of the login's id, checked here too. Upserts only.
+        var passwordHistory: Pair<String, PasswordHistorySyncRules.History>? = null
         val payload = try {
-            if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
+            if (change.entityType == PasswordHistorySyncRules.ENTITY_TYPE) {
+                require(change.kind == ChangeKind.UPSERT) { "Invalid previous passwords change" }
+                // From the exact bytes: org.json would read 2.0 as 2.
+                val plaintext = decryptBytes(change, keyring)
+                passwordHistory = try {
+                    PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), change.entityId, contentKey)
+                } finally { plaintext.fill(0) }
+                JSONObject()
+            } else if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
                 // From the exact bytes, as Windows reads them: org.json would read 2.0 as 2.
                 val plaintext = decryptBytes(change, keyring)
                 masterPassword = try {
@@ -251,6 +261,10 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                     AppearanceStore.applyRemote(appContext, appearance, change.occurredAtUtc, change.deviceId)
                     IncomingResult.APPLIED
                 } else IncomingResult.OBSOLETE
+            } else if (passwordHistory != null) {
+                // Never a conflict to review: the lists merge (PasswordHistorySyncRules.merge), whatever the order.
+                val (entryId, history) = requireNotNull(passwordHistory)
+                PasswordHistorySync.apply(database, change, entryId, history, state, localVersion, relation)
             } else if (change.entityType == SignInMethodSyncRules.ENTITY_TYPE) {
                 // Never a conflict to review (SignInMethodSyncRules.decide). Stored whatever the device's settings:
                 // each method was confirmed by the user on some device.
@@ -291,7 +305,10 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                                 // Logins linked to it lose the link here, as they do when it is deleted.
                                 if (previousType == EntryType.AUTHENTICATOR && entry.type != EntryType.AUTHENTICATOR)
                                     database.dao().clearAuthenticatorLinks(entry.id)
-                                database.dao().saveEntryExact(resolved.entry, resolved.groupIds)
+                                // The replaced password is kept at the time of the change, so a clear made later on
+                                // any device removes it everywhere.
+                                database.dao().saveReceivedEntry(resolved.entry, resolved.groupIds,
+                                    SiteIconSyncRules.millis(change.occurredAtUtc).takeIf { it > 0L } ?: System.currentTimeMillis())
                             }
                         }
                     }

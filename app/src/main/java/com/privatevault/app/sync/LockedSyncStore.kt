@@ -768,6 +768,12 @@ internal class LockedSyncStore(private val context: Context,
         return SignInMethodSyncRules.gateOpen(mirror.localDeviceId, mirror.members, mirror.peerFeatures)
     }
 
+    /** Whether this phone may write previous passwords now ([PasswordHistorySyncRules.gateOpen]). */
+    @Synchronized fun passwordHistorySyncOpen(): Boolean {
+        val mirror = snapshot() ?: return false
+        return PasswordHistorySyncRules.gateOpen(mirror.localDeviceId, mirror.members, mirror.peerFeatures)
+    }
+
     /**
      * The cutoff to write into a REMOVE of [subjectDeviceId]: this device's received head of its
      * changes, when every other active device announced [RemovalCutoff.FEATURE]. Otherwise ""

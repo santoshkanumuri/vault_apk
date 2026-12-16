@@ -52,7 +52,7 @@ class VaultMigrationTest {
                 VaultDatabase.MIGRATION_17_18, VaultDatabase.MIGRATION_18_19, VaultDatabase.MIGRATION_19_20,
                 VaultDatabase.MIGRATION_20_21, VaultDatabase.MIGRATION_21_22, VaultDatabase.MIGRATION_22_23,
                 VaultDatabase.MIGRATION_23_24, VaultDatabase.MIGRATION_24_25, VaultDatabase.MIGRATION_25_26,
-                VaultDatabase.MIGRATION_26_27, VaultDatabase.MIGRATION_27_28)
+                VaultDatabase.MIGRATION_26_27, VaultDatabase.MIGRATION_27_28, VaultDatabase.MIGRATION_28_29)
             .allowMainThreadQueries()
             .build()
         migrated = database
@@ -65,6 +65,12 @@ class VaultMigrationTest {
         assertEquals(60_000L, database.dao().settings()?.inactivityTimeoutMs)
         assertEquals(86_400_000L, database.dao().settings()?.masterPasswordIntervalMs)
         assertEquals(null, database.syncDao().membership("vault-a", "device-a"))
+
+        // Version 29: no previous passwords wait to be written; a login's clear is noted and waits.
+        assertTrue(database.dao().changedPasswordHistories(10).isEmpty())
+        database.dao().clearPasswordHistory("login-a", 5L)
+        assertEquals(com.privatevault.app.data.PasswordHistorySyncState("login-a", 5L, true),
+            database.dao().passwordHistorySync("login-a"))
 
         // Version 28: Recently deleted for passkeys starts empty; a kept copy saves, lists without its keys, and empties.
         val passkeyTrash = database.passkeyTrash()

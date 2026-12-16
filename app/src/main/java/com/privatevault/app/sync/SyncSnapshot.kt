@@ -308,6 +308,9 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
             // And sign-in methods: the merge of each entity's latest changes, unless a delete is the latest.
             runCatching { SignInMethodSync.adoptFromSnapshot(database, prepared.state) }
             runCatching { ItemUsageSync.adoptFromSnapshot(context, prepared.state) }
+            // And previous passwords: each login's list merges with the group's, and what only this phone held waits
+            // to be written.
+            runCatching { PasswordHistorySync.adoptFromSnapshot(database, prepared.state) }
         } finally {
             restore.committing = false
             if (!restore.committed) restore.close()

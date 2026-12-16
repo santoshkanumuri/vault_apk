@@ -170,10 +170,10 @@
     <string name="camera">Camera</string>
     <string name="remove">Remove</string>
     <string name="previous_passwords">Previous passwords</string>
-    <string name="kept_on_this_phone_only_up_to_10">Kept on this phone only, up to 10.</string>
+    <string name="previous_passwords_note">Up to 10. They sync with your paired devices.</string>
     <string name="clear">Clear</string>
     <string name="clear_previous_passwords">Clear previous passwords?</string>
-    <string name="this_phone_forgets_the_earlier_passwords">This phone forgets the earlier passwords of this login. The current password stays.</string>
+    <string name="forget_previous_passwords_message">This phone and your paired devices forget the earlier passwords of this login. The current password stays.</string>
     <string name="nothing_deleted_recently">Nothing deleted recently.</string>
     <string name="restore">Restore</string>
     <string name="delete_for_good">Delete for good</string>

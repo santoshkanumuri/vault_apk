@@ -95,7 +95,7 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.kept_on_this_phone_only_up_to_10), style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(R.string.previous_passwords_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.clear)) }
                 }
@@ -104,7 +104,7 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.clear_previous_passwords)) },
-        text = { Text(stringResource(R.string.this_phone_forgets_the_earlier_passwords)) },
+        text = { Text(stringResource(R.string.forget_previous_passwords_message)) },
         confirmButton = { TextButton(onClick = { confirmClear = false; viewModel.clearPasswordHistory(entryId) { list = emptyList() } }) { Text(stringResource(R.string.clear)) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } })
 }

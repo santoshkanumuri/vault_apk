@@ -67,9 +67,9 @@ data class VaultEntry(
 )
 
 /**
- * A login's earlier password, kept on this phone only (Recently deleted and previous passwords
- * are not synced; Nuvori for Windows has the same rules in `local_recovery.rs`). Newest first,
- * up to [PasswordHistoryEntry.LIMIT] per login.
+ * A login's earlier password. Newest first, up to [PasswordHistoryEntry.LIMIT] per login. The lists sync with the
+ * group once every device reads them (protocol `password-history-v1`, [com.privatevault.app.sync.PasswordHistorySync]);
+ * Recently deleted stays on this phone. Nuvori for Windows has the same rules in `local_recovery.rs`.
  */
 @Entity(tableName = "password_history", indices = [Index("entryId")])
 data class PasswordHistoryEntry(
@@ -80,6 +80,18 @@ data class PasswordHistoryEntry(
 ) {
     companion object { const val LIMIT = 10 }
 }
+
+/**
+ * Sync notes of one login's previous passwords: the time of its last clear (0: never), and whether the list changed on
+ * this phone and waits to be written ([com.privatevault.app.sync.PasswordHistorySync.flush]). A list received from the
+ * group never waits: it is not sent back.
+ */
+@Entity(tableName = "password_history_sync")
+data class PasswordHistorySyncState(
+    @androidx.room.PrimaryKey val entryId: String,
+    val clearedAt: Long,
+    val dirty: Boolean,
+)
 
 /**
  * A deleted entry, kept on this phone for [TrashedEntry.DAYS] days. [entryJson] is the sync entry
@@ -265,19 +277,59 @@ interface VaultDao {
 
     @Query("SELECT * FROM entries WHERE id = :id") suspend fun entryRow(id: String): VaultEntry?
 
-    /** Every entry write: local edits, sync, autofill and imports. A login keeps its replaced password. */
+    /** Every entry write on this phone: local edits, autofill and imports. A login keeps its replaced password. */
     @Transaction
     suspend fun insertEntry(entry: VaultEntry) { keepReplacedPassword(entry); upsertEntryRow(entry) }
 
     @Transaction
     suspend fun updateEntry(entry: VaultEntry) { keepReplacedPassword(entry); updateEntryRow(entry) }
 
-    suspend fun keepReplacedPassword(entry: VaultEntry, now: Long = System.currentTimeMillis()) {
+    /**
+     * Keeps the login's replaced password, replaced at [now]. A change made on this phone waits to be synced; one from
+     * a paired device ([fromGroup]) passes that change's own time, so a clear made after it on any device removes it,
+     * and is not sent back.
+     */
+    suspend fun keepReplacedPassword(entry: VaultEntry, now: Long = System.currentTimeMillis(), fromGroup: Boolean = false) {
         val old = entryRow(entry.id) ?: return
         if (old.type != EntryType.PASSWORD || old.secondaryValue.isEmpty() || old.secondaryValue == entry.secondaryValue) return
         insertPasswordHistory(PasswordHistoryEntry(entryId = entry.id, password = old.secondaryValue, replacedAt = now))
         trimPasswordHistory(entry.id, PasswordHistoryEntry.LIMIT)
+        if (!fromGroup) markPasswordHistoryChanged(entry.id)
     }
+
+    /** Notes that a login's previous passwords changed on this phone, so they are written to the group. */
+    suspend fun markPasswordHistoryChanged(entryId: String) {
+        insertPasswordHistorySyncIfMissing(entryId)
+        setPasswordHistoryChanged(entryId)
+    }
+
+    @Query("INSERT OR IGNORE INTO password_history_sync (entryId, clearedAt, dirty) VALUES (:entryId, 0, 1)")
+    suspend fun insertPasswordHistorySyncIfMissing(entryId: String)
+
+    @Query("UPDATE password_history_sync SET dirty = 1 WHERE entryId = :entryId")
+    suspend fun setPasswordHistoryChanged(entryId: String)
+
+    @Query("SELECT * FROM password_history_sync WHERE entryId = :entryId")
+    suspend fun passwordHistorySync(entryId: String): PasswordHistorySyncState?
+
+    @androidx.room.Upsert
+    suspend fun upsertPasswordHistorySync(state: PasswordHistorySyncState)
+
+    /** Logins whose previous passwords changed on this phone, at most [limit]. */
+    @Query("SELECT * FROM password_history_sync WHERE dirty = 1 ORDER BY entryId LIMIT :limit")
+    suspend fun changedPasswordHistories(limit: Int): List<PasswordHistorySyncState>
+
+    @Query("UPDATE password_history_sync SET dirty = 0 WHERE entryId = :entryId")
+    suspend fun passwordHistoryWritten(entryId: String)
+
+    /** At a join: every list this phone holds waits to be written, until it proves equal to the group's. */
+    @Query("INSERT OR IGNORE INTO password_history_sync (entryId, clearedAt, dirty) SELECT DISTINCT entryId, 0, 1 FROM password_history")
+    suspend fun insertMissingPasswordHistorySync()
+
+    @Query("UPDATE password_history_sync SET dirty = 1")
+    suspend fun markAllPasswordHistoriesChanged()
+
+    @Query("DELETE FROM password_history WHERE entryId = :entryId") suspend fun deletePasswordHistory(entryId: String)
 
     @Insert suspend fun insertPasswordHistory(item: PasswordHistoryEntry)
 
@@ -291,9 +343,45 @@ interface VaultDao {
     @Query("SELECT entryId, MAX(replacedAt) AS replacedAt FROM password_history GROUP BY entryId")
     suspend fun passwordChangeTimes(): List<PasswordChangeTime>
 
-    @Query("DELETE FROM password_history WHERE entryId = :entryId") suspend fun clearPasswordHistory(entryId: String)
+    /**
+     * Clears a login's previous passwords at [now]. The clear waits to be synced: a paired device drops every password
+     * replaced at or before it, also one it has not sent yet.
+     */
+    @Transaction
+    suspend fun clearPasswordHistory(entryId: String, now: Long) {
+        deletePasswordHistory(entryId)
+        val clearedAt = maxOf(passwordHistorySync(entryId)?.clearedAt ?: 0L, now)
+        upsertPasswordHistorySync(PasswordHistorySyncState(entryId, clearedAt, dirty = true))
+    }
 
-    @Query("UPDATE password_history SET entryId = :to WHERE entryId = :from") suspend fun moveHistory(from: String, to: String)
+    /**
+     * After a restore or a match at a join: the new entry keeps the old entry's previous passwords, merged with its
+     * own, and the list waits to be synced.
+     */
+    @Transaction
+    suspend fun moveHistory(from: String, to: String) {
+        val moved = passwordHistory(from)
+        if (moved.isEmpty()) return
+        fun list(rows: List<PasswordHistoryEntry>) =
+            rows.map { com.privatevault.app.sync.PasswordHistorySyncRules.Previous(it.password, it.replacedAt) }
+        val merged = com.privatevault.app.sync.PasswordHistorySyncRules.normalize(passwordHistorySync(to)?.clearedAt ?: 0L, list(passwordHistory(to)) + list(moved))
+        deletePasswordHistory(from)
+        deletePasswordHistorySync(from)
+        storePasswordHistory(to, merged.clearedAt, merged.passwords.map { it.password to it.replacedAt }, dirty = true)
+    }
+
+    /**
+     * Stores a normalized list ([com.privatevault.app.sync.PasswordHistorySyncRules.normalize]) as this phone's list of
+     * a login: ([clearedAt], password and time pairs). [dirty]: whether it waits to be written; null keeps what was
+     * noted (a new row does not wait).
+     */
+    suspend fun storePasswordHistory(entryId: String, clearedAt: Long, passwords: List<Pair<String, Long>>, dirty: Boolean?) {
+        deletePasswordHistory(entryId)
+        passwords.forEach { (password, at) -> insertPasswordHistory(PasswordHistoryEntry(entryId = entryId, password = password, replacedAt = at)) }
+        upsertPasswordHistorySync(PasswordHistorySyncState(entryId, clearedAt, dirty ?: passwordHistorySync(entryId)?.dirty ?: false))
+    }
+
+    @Query("DELETE FROM password_history_sync WHERE entryId = :entryId") suspend fun deletePasswordHistorySync(entryId: String)
 
     // Recently deleted (TrashedEntry)
 
@@ -327,8 +415,14 @@ interface VaultDao {
     @Query("DELETE FROM passkey_trash") suspend fun clearPasskeyTrash()
     @Query("DELETE FROM trash") suspend fun clearTrash()
 
+    /** The previous passwords, and their sync notes, of entries that are gone. */
+    suspend fun purgeOrphanHistory() { purgeOrphanHistoryRows(); purgeOrphanHistorySync() }
+
     @Query("DELETE FROM password_history WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
-    suspend fun purgeOrphanHistory()
+    suspend fun purgeOrphanHistoryRows()
+
+    @Query("DELETE FROM password_history_sync WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
+    suspend fun purgeOrphanHistorySync()
 
     /** Removes trash older than [TrashedEntry.DAYS] days (passkeys too), and the previous passwords of entries that are gone. */
     @Transaction
@@ -527,13 +621,24 @@ interface VaultDao {
     }
 
     @Transaction
-    suspend fun saveEntryExact(entry: VaultEntry, groupIds: Set<String>) {
+    suspend fun saveEntryExact(entry: VaultEntry, groupIds: Set<String>) = saveEntryChecked(entry, groupIds, null)
+
+    /**
+     * An entry from a paired device ([com.privatevault.app.sync.IncomingEntryChangeApplier]). A replaced password is
+     * kept at [replacedAt], the change's own time, and is not sent back ([keepReplacedPassword]).
+     */
+    @Transaction
+    suspend fun saveReceivedEntry(entry: VaultEntry, groupIds: Set<String>, replacedAt: Long) =
+        saveEntryChecked(entry, groupIds, replacedAt)
+
+    suspend fun saveEntryChecked(entry: VaultEntry, groupIds: Set<String>, receivedAt: Long?) {
         require(entry.linkedAuthenticatorId.isBlank() || (entry.type == EntryType.PASSWORD &&
             this.entry(entry.linkedAuthenticatorId)?.entry?.type == EntryType.AUTHENTICATOR)) { "Choose an existing authenticator." }
         val selectedGroups = allGroupsWithEntries().map { it.group }.filter { it.id in groupIds }
         require(selectedGroups.size == groupIds.size && selectedGroups.all { it.folderType == null || it.folderType == entry.type } &&
             selectedGroups.count { it.folderType != null } <= 1) { "Choose one folder for this entry type." }
-        insertEntry(entry)
+        if (receivedAt == null) insertEntry(entry)
+        else { keepReplacedPassword(entry, receivedAt, fromGroup = true); upsertEntryRow(entry) }
         clearLinks(entry.id)
         groupIds.forEach { link(EntryGroupCrossRef(entry.id, it)) }
     }
@@ -655,8 +760,8 @@ class EntryTypeConverter {
         SyncLegacyOperationEntity::class, SyncMembershipEventEntity::class, PasswordHistoryEntry::class, TrashedEntry::class,
         PasskeyHistoryEvent::class, PasskeyOrigin::class, SyncedSiteIcon::class, SyncCheckpointEntity::class,
         SignInMethod::class, SyncLostManagerEntity::class, SyncLineageEntity::class, SyncEpochKeyEntity::class,
-        SyncKeyPackageEntity::class, TrashedPasskey::class],
-    version = 28,
+        SyncKeyPackageEntity::class, TrashedPasskey::class, PasswordHistorySyncState::class],
+    version = 29,
     exportSchema = false
 )
 @androidx.room.TypeConverters(EntryTypeConverter::class)
@@ -669,6 +774,16 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun passkeyTrash(): PasskeyTrashDao
 
     companion object {
+        /**
+         * Sync notes of previous passwords (protocol `password-history-v1`). Every list this phone kept before waits to
+         * be written once, so the group gets it.
+         */
+        internal val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `password_history_sync` (`entryId` TEXT NOT NULL, `clearedAt` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, PRIMARY KEY(`entryId`))")
+                db.execSQL("INSERT OR IGNORE INTO `password_history_sync` (`entryId`, `clearedAt`, `dirty`) SELECT DISTINCT `entryId`, 0, 1 FROM `password_history`")
+            }
+        }
         /** Recently deleted for passkeys ([TrashedPasskey]), on this device only. */
         internal val MIGRATION_27_28 = object : Migration(27, 28) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -857,7 +972,7 @@ abstract class VaultDatabase : RoomDatabase() {
             val factory = SupportOpenHelperFactory(key.copyOf())
             return Room.databaseBuilder(context, VaultDatabase::class.java, "vault.db")
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
                 .build()
         }
     }

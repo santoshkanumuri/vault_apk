@@ -42,8 +42,24 @@ class RecentlyDeletedTest {
         dao.insertEntry(VaultEntry(id = "card-a", type = EntryType.CARD, title = "Travel", secondaryValue = "A Person"))
         dao.insertEntry(VaultEntry(id = "card-a", type = EntryType.CARD, title = "Travel", secondaryValue = "B Person"))
         assertTrue(dao.passwordHistory("card-a").isEmpty())
-        dao.clearPasswordHistory("login-a")
+        dao.clearPasswordHistory("login-a", System.currentTimeMillis())
         assertTrue(dao.passwordHistory("login-a").isEmpty())
+    }
+
+    @Test fun previousPasswordsChangedHereWaitToSyncAndReceivedOnesDoNot() = runBlocking {
+        dao.insertEntry(login("first"))
+        dao.saveReceivedEntry(login("second"), emptySet(), 1_000L)
+        // Kept at the time of the change on the other device, and not sent back.
+        assertEquals(listOf("first" to 1_000L), dao.passwordHistory("login-a").map { it.password to it.replacedAt })
+        assertTrue(dao.changedPasswordHistories(10).isEmpty())
+        dao.updateEntry(login("third"))
+        assertEquals(listOf("login-a"), dao.changedPasswordHistories(10).map { it.entryId })
+        dao.passwordHistoryWritten("login-a")
+        dao.clearPasswordHistory("login-a", 5_000L)
+        assertEquals(PasswordHistorySyncState("login-a", 5_000L, true), dao.passwordHistorySync("login-a"))
+        // An earlier clear time never moves the last clear back.
+        dao.clearPasswordHistory("login-a", 4_000L)
+        assertEquals(5_000L, dao.passwordHistorySync("login-a")?.clearedAt)
     }
 
     @Test fun aDeleteKeepsACopyWithItsFoldersAndMarksDeletesFromAnotherDevice() = runBlocking {
@@ -68,6 +84,7 @@ class RecentlyDeletedTest {
         assertEquals(listOf("old"), dao.passwordHistory("login-a").map { it.password })
         dao.moveHistory("login-a", "login-b")
         assertEquals(listOf("old"), dao.passwordHistory("login-b").map { it.password })
+        assertEquals(listOf("login-b"), dao.changedPasswordHistories(10).map { it.entryId })
         assertNull(dao.entryRow("login-a"))
     }
 

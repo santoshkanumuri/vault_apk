@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The add and edit card form (ui/cards/CardEditorUi.kt). Shared card words stay in strings_cards_wallet.xml. -->
+<resources>
+    <!-- Sections -->
+    <string name="cf_section_details">Card details</string>
+    <string name="cf_section_look">Name and look</string>
+    <string name="cf_more_details">More details</string>
+    <string name="cf_more_details_hint">Notes, photos, tags and groups</string>
+    <string name="cf_more_details_open">Hide more details</string>
+    <string name="cf_more_details_closed">Show more details</string>
+
+    <!-- Tap to fill -->
+    <string name="cf_tap_to_fill">Tap card to fill</string>
+
+    <!-- Number, expiry and security code -->
+    <string name="cf_expiry_hint">Month and year, as printed</string>
+    <string name="cf_code_back">3 digits, on the back</string>
+    <string name="cf_code_front">4 digits, on the front</string>
+    <string name="cf_show_code">Show security code</string>
+    <string name="cf_hide_code">Hide security code</string>
+
+    <!-- Card name -->
+    <string name="cf_name_hint">Optional. Left empty, it\'s saved as %1$s.</string>
+    <string name="cf_name_hint_plain">Optional. Helps you tell your cards apart.</string>
+    <string name="cf_name_with_network">%1$s ending %2$s</string>
+    <string name="cf_name_without_network">Card ending %1$s</string>
+
+    <!-- Network -->
+    <string name="cf_network_from_number">From the number</string>
+    <string name="cf_network_after_digits">Shows after a few digits</string>
+    <string name="cf_network_change">Change</string>
+    <string name="cf_network_change_label">Change the network, now %1$s</string>
+    <string name="cf_network_type">Type it</string>
+    <string name="cf_network_type_label">Type the network</string>
+    <string name="cf_network_use_detected">Use %1$s</string>
+    <string name="cf_network_none">Not detected. Type it if you know it.</string>
+
+    <!-- Save -->
+    <string name="cf_save_changes">Save changes</string>
+</resources>

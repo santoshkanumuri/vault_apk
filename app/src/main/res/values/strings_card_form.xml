@@ -4,10 +4,7 @@
     <!-- Sections -->
     <string name="cf_section_details">Card details</string>
     <string name="cf_section_look">Name and look</string>
-    <string name="cf_more_details">More details</string>
     <string name="cf_more_details_hint">Notes, photos, tags and groups</string>
-    <string name="cf_more_details_open">Hide more details</string>
-    <string name="cf_more_details_closed">Show more details</string>
 
     <!-- Tap to fill -->
     <string name="cf_tap_to_fill">Tap card to fill</string>

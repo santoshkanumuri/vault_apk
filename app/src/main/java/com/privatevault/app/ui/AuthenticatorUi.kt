@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.privatevault.app
 
 import androidx.compose.ui.res.stringResource
@@ -50,6 +52,20 @@ import com.privatevault.app.data.*
 import com.privatevault.app.security.Totp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import com.privatevault.app.forms.codeAlgorithms
+import com.privatevault.app.forms.digitsUnusable
+import com.privatevault.app.forms.periodUnusable
+import com.privatevault.app.forms.usualCodeSettings
+import kotlinx.coroutines.yield
 
 @Composable
 internal fun TotpTile(entry: VaultEntry, copy: (String, String) -> Unit, open: () -> Unit, initiallyMasked: Boolean = false) {
@@ -187,9 +203,16 @@ private fun MoreItem(row: MoreRow, index: Int, count: Int) {
     }
 }
 
+/*
+ * Add and edit an authenticator code, in the same shape as the other add screens: scanning or a QR image first,
+ * then the code's details, the rarely changed code settings folded away, and the extras under More details. Save is
+ * always there to press; a missing service or a key that can't be used is named beside its field, and focus moves
+ * there. The fields live in the view model's draft (EditorDrafts), and the saved fields are the ones it always saved.
+ */
 @Composable
 internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>, initialGroups: Set<String>, viewModel: VaultViewModel, onDismiss: () -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
     val photoDraft = rememberPhotoDraftEditor(viewModel)
+    val reduceMotion = rememberReduceMotion()
     // The fields live in the view model's draft, not in the screen (EditorDrafts).
     val draft = viewModel.editorDrafts.draftFor(existing, EntryType.AUTHENTICATOR)
     KeepDraftEffects(draft, photoDraft)
@@ -205,7 +228,12 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
     var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
     var error by remember { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
+    // Screen state only: nothing typed. Kept when the phone turns.
+    var tried by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(!usualCodeSettings(algorithm, digits, period)) }
+    var moreOpen by rememberSaveable {
+        mutableStateOf(existing != null && (existing.notes.isNotBlank() || initialGroups.isNotEmpty() || existing.linkedApps.isNotBlank()))
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun acceptQr(text: String) {
@@ -224,52 +252,129 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                 .onSuccess { acceptQr(it) }.onFailure { error = "Couldn't read that QR image. Try scanning it or entering the setup key." }
         }
     }
-    val valid = issuer.isNotBlank() && runCatching { Totp.validate(secret, algorithm, digits.toInt(), period.toInt()) }.isSuccess
+
+    val keyUsable = runCatching { Totp.normalizeSecret(secret) }.isSuccess
+    val issuerError = tried && issuer.isBlank()
+    val keyError = tried && !keyUsable
+    val digitsError = tried && digitsUnusable(digits)
+    val periodError = tried && periodUnusable(period)
+    val anyError = issuerError || keyError || digitsError || periodError
+    val listState = rememberLazyListState()
+    val issuerFocus = remember { FocusRequester() }
+    val keyFocus = remember { FocusRequester() }
+    val digitsFocus = remember { FocusRequester() }
+    val periodFocus = remember { FocusRequester() }
+    val save: () -> Unit = save@{
+        tried = true
+        val first = when {
+            issuer.isBlank() -> issuerFocus
+            !keyUsable -> keyFocus
+            digitsUnusable(digits) -> digitsFocus
+            periodUnusable(period) -> periodFocus
+            else -> null
+        }
+        if (first == null && runCatching { Totp.validate(secret, algorithm, digits.trim().toInt(), period.trim().toInt()) }.isSuccess) {
+            onSave((existing ?: VaultEntry(type = EntryType.AUTHENTICATOR, title = issuer)).copy(title = issuer.trim(), primaryValue = account.trim(),
+                secondaryValue = Totp.normalizeSecret(secret), totpAlgorithm = algorithm, totpDigits = digits.trim().toInt(),
+                totpPeriod = period.trim().toInt(), notes = notes, linkedApps = linkedApps), selectedGroups, photoDraft.takeForSave())
+            secret = ""
+            return@save
+        }
+        if (first === digitsFocus || first === periodFocus) settingsOpen = true
+        scope.launch {
+            listState.animateScrollToItem(0)
+            yield()
+            if (first != null) runCatching { first.requestFocus() }
+        }
+    }
+    val saveText = stringResource(if (existing == null) R.string.ef_save_code else R.string.ef_save_changes)
+    val largeText = LocalDensity.current.fontScale > 1.3f
+
     BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BackIcon(onDismiss)
-                    Text(if (existing == null) "Add authenticator" else "Edit authenticator",
-                        Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(enabled = valid && !photoDraft.busy, onClick = {
-                        onSave((existing ?: VaultEntry(type = EntryType.AUTHENTICATOR, title = issuer)).copy(title = issuer.trim(), primaryValue = account.trim(), secondaryValue = Totp.normalizeSecret(secret), totpAlgorithm = algorithm, totpDigits = digits.toInt(), totpPeriod = period.toInt(), notes = notes, linkedApps = linkedApps), selectedGroups, photoDraft.takeForSave())
-                        secret = ""
-                    }, modifier = Modifier.size(48.dp)) { Icon(NuvoriIcons.Check, contentDescription = stringResource(R.string.save_authenticator)) }
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { Text(stringResource(R.string.scan_the_setup_qr_then_enter_a_generated)) }
-                item { OutlinedButton(onClick = {
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner = true
-                    else permission.launch(Manifest.permission.CAMERA)
-                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_setup_qr)) } }
-                item { OutlinedButton(onClick = { viewModel.externalFlowActive = true; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_qr_image)) } }
-                item { Text(stringResource(R.string.nuvori_doesn_t_save_camera_images_an_imp), style = MaterialTheme.typography.bodySmall) }
-                item { OutlinedTextField(issuer, { issuer = it }, label = { Text(stringResource(R.string.service)) }, modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(account, { account = it }, label = { Text(stringResource(R.string.account)) }, modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(secret, { secret = it }, label = { Text(stringResource(R.string.setup_key)) }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()) }
-                item { TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide code settings" else "Code settings") } }
-                if (advanced) {
-                    item { OutlinedTextField(algorithm, { algorithm = it.uppercase(java.util.Locale.ROOT) }, label = { Text(stringResource(R.string.algorithm_sha1_sha256_sha512)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(digits, { digits = it }, label = { Text(stringResource(R.string.digits_6_8)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(period, { period = it }, label = { Text(stringResource(R.string.interval_in_seconds)) }, modifier = Modifier.fillMaxWidth()) }
-                }
-                item { OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.notes)) }, modifier = Modifier.fillMaxWidth()) }
-                item { PhotoDraftControls(photoDraft, viewModel) }
-                item { OutlinedButton(onClick = { linkApps = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.linked_apps_2, (com.privatevault.app.security.linkedAppPackages(linkedApps).size).toString()))
-                } }
-                if (groups.isNotEmpty()) item { Text(stringResource(R.string.link_to_groups), style = MaterialTheme.typography.titleSmall) }
-                items(groups, key = { it.id }) { group ->
-                    Row(Modifier.fillMaxWidth().clickable { selectedGroups = if (group.id in selectedGroups) selectedGroups - group.id else selectedGroups + group.id }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(group.id in selectedGroups, null); Text(group.name)
+        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()) {
+            EditorTopBar(stringResource(if (existing == null) R.string.ef_add_code else R.string.ef_edit_code), saveText,
+                !photoDraft.busy, save, onDismiss)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (anyError) item(key = "problems") { StatusBanner(StatusKind.ERROR, stringResource(R.string.ef_error_fields)) }
+                error?.let { message -> item(key = "qr-error") { StatusBanner(StatusKind.ERROR, message) } }
+                item(key = "scan") {
+                    EditorSection(stringResource(R.string.ef_section_scan)) {
+                        Text(stringResource(R.string.scan_the_setup_qr_then_enter_a_generated), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val scan = @Composable { modifier: Modifier ->
+                            OutlinedButton(onClick = {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner = true
+                                else permission.launch(Manifest.permission.CAMERA)
+                            }, modifier = modifier.heightIn(min = 48.dp)) {
+                                Icon(NuvoriIcons.Scan, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ef_scan_qr))
+                            }
+                        }
+                        val image = @Composable { modifier: Modifier ->
+                            OutlinedButton(onClick = { viewModel.externalFlowActive = true; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                modifier = modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ef_import_qr)) }
+                        }
+                        if (largeText) { scan(Modifier.fillMaxWidth()); image(Modifier.fillMaxWidth()) }
+                        else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { scan(Modifier.weight(1f)); image(Modifier.weight(1f)) }
+                        Text(stringResource(R.string.nuvori_doesn_t_save_camera_images_an_imp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                item(key = "details") {
+                    EditorSection(stringResource(R.string.ef_section_code)) {
+                        OutlinedTextField(issuer, { issuer = it.take(300) }, label = { Text(stringResource(R.string.service)) },
+                            placeholder = { Text(stringResource(R.string.ef_service_placeholder)) }, singleLine = true, isError = issuerError,
+                            supportingText = if (issuerError) {{ Text(stringResource(R.string.ef_error_name)) }} else null,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                            modifier = Modifier.fillMaxWidth().focusRequester(issuerFocus))
+                        OutlinedTextField(account, { account = it }, label = { Text(stringResource(R.string.account)) },
+                            placeholder = { Text(stringResource(R.string.ef_account_placeholder)) }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrect = false, imeAction = ImeAction.Next),
+                            modifier = Modifier.fillMaxWidth())
+                        SecretField(stringResource(R.string.setup_key), secret,
+                            error = if (keyError) stringResource(R.string.ef_error_setup_key) else null,
+                            supporting = stringResource(R.string.ef_setup_key_hint),
+                            modifier = Modifier.focusRequester(keyFocus)) { secret = it }
+                        Column {
+                            FoldRow(stringResource(R.string.ef_code_settings), stringResource(R.string.ef_code_settings_hint), settingsOpen,
+                                stringResource(R.string.ef_code_settings_open), stringResource(R.string.ef_code_settings_closed)) { settingsOpen = !settingsOpen }
+                            FoldBody(settingsOpen, reduceMotion) {
+                                Text(stringResource(R.string.ef_algorithm), style = MaterialTheme.typography.labelLarge)
+                                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    codeAlgorithms.forEach { option ->
+                                        FilterChip(selected = algorithm.equals(option, ignoreCase = true), onClick = { algorithm = option },
+                                            label = { Text(option) })
+                                    }
+                                }
+                                val number = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+                                OutlinedTextField(digits, { digits = it.filter(Char::isDigit).take(1) }, label = { Text(stringResource(R.string.ef_digits)) },
+                                    singleLine = true, isError = digitsError, keyboardOptions = number,
+                                    supportingText = if (digitsError) {{ Text(stringResource(R.string.ef_error_digits)) }} else null,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(digitsFocus))
+                                OutlinedTextField(period, { period = it.filter(Char::isDigit).take(3) }, label = { Text(stringResource(R.string.ef_period)) },
+                                    singleLine = true, isError = periodError, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    supportingText = if (periodError) {{ Text(stringResource(R.string.ef_error_period)) }} else null,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(periodFocus))
+                            }
+                        }
+                    }
                 }
+                item(key = "more") {
+                    MoreDetails(moreOpen, stringResource(R.string.ef_more_hint_code), reduceMotion, onToggle = { moreOpen = !moreOpen }) {
+                        OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.notes)) }, minLines = 2,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())
+                        PhotoDraftControls(photoDraft, viewModel)
+                        OutlinedButton(onClick = { linkApps = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.linked_apps_2, (com.privatevault.app.security.linkedAppPackages(linkedApps).size).toString()))
+                        }
+                        GroupChecks(groups, selectedGroups) { selectedGroups = it }
+                    }
+                }
+                item(key = "save") { EditorSaveButton(saveText, !photoDraft.busy, save) }
             }
+        }
     }
     if (scanner) QrScanner(onResult = ::acceptQr, close = { scanner = false })
     if (linkApps) CodeAppLinksPicker(linkedApps, dismiss = { linkApps = false }) { linkedApps = it; linkApps = false }

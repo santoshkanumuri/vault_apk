@@ -53,8 +53,16 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <!-- Sync windows are set by wall-clock time, so a clock change or a new exact-alarm choice sets them again. -->
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- Sync windows (Google Play build): the alarm that starts a short Wi-Fi pass while Nuvori is closed, and the
+             job that keeps that pass running and online while the phone sleeps. -->
+        <receiver android:name=".sync.SyncWindowReceiver" android:exported="false" />
+        <service android:name=".sync.SyncWindowJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".passkeys.VaultCredentialService" android:exported="true" tools:targetApi="34"
             android:enabled="@bool/passkey_provider_enabled" android:label="Nuvori" android:icon="@mipmap/ic_launcher"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">

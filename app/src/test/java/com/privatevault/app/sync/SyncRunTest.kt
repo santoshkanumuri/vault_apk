@@ -24,4 +24,12 @@ class SyncRunTest {
         assertEquals(SyncRun.STOP, syncRun(null, paused = true, notificationsOn = true))
         assertEquals(SyncRun.STOP, syncRun("com.privatevault.app.RESUME_SYNC", paused = true, notificationsOn = true))
     }
+
+    @Test fun aSyncWindowIsAOneTimePassAndNeverStartsAutoSync() {
+        // The Google Play build is always paused (no Auto sync): a window runs one pass and stops.
+        assertEquals(SyncRun.ONE_PASS, syncRun(LanSyncService.SYNC_WINDOW, paused = true, notificationsOn = true))
+        assertEquals(SyncRun.ONE_PASS, syncRun(LanSyncService.SYNC_WINDOW, paused = false, notificationsOn = false))
+        // A window that arrives while Auto sync runs joins it.
+        assertEquals(SyncRun.AUTO, syncRun(LanSyncService.SYNC_WINDOW, paused = false, notificationsOn = true, autoRunning = true))
+    }
 }

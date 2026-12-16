@@ -840,8 +840,26 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
 
     // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
     if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
-        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now. " +
-            "To keep devices in sync while Nuvori is closed, turn on Google Drive sync below.") {
+        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, " +
+            "and every 15 minutes in the background, at times your devices agree on. Google Drive sync below also " +
+            "keeps devices in sync when they aren't on the same Wi-Fi.") {
+        // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
+        var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
+        SettingsSwitchRow("Sync on Wi-Fi in the background", windowsOn, { on ->
+            windowsOn = on
+            com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
+            viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi every 15 minutes"
+                else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
+        }, description = if (windowsOn) "On. Every 15 minutes, also while your phone is locked. Checks less often " +
+            "when no device has answered for an hour, and as usual again once you open Nuvori."
+            else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
+        val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
+        if (windowsOn && exactAlarmPage != null && !com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) {
+            Text("Android may start these checks a few minutes late, so your devices can miss each other. " +
+                "Allowing alarms for Nuvori keeps them on time.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { runCatching { context.startActivity(exactAlarmPage) } }) { Text("Allow on-time checks") }
+        }
         var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
         SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
             syncOnOpen = on

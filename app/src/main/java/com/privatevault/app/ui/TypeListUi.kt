@@ -58,10 +58,10 @@ import java.util.Locale
 @Stable
 internal class ListSorts(private val preferences: SharedPreferences?) {
     private val chosen = mutableStateMapOf<EntryType, ListSort>().apply {
-        EntryType.entries.forEach { type -> put(type, ListSort.fromKey(preferences?.getString(key(type), null), codes(type))) }
+        EntryType.entries.forEach { type -> put(type, ListSort.fromKey(preferences?.getString(key(type), null), codes(type), logins(type))) }
     }
 
-    fun of(type: EntryType): ListSort = chosen[type] ?: ListSort.default(codes(type))
+    fun of(type: EntryType): ListSort = chosen[type] ?: ListSort.default(codes(type), logins(type))
 
     fun set(type: EntryType, sort: ListSort) {
         chosen[type] = sort
@@ -69,6 +69,7 @@ internal class ListSorts(private val preferences: SharedPreferences?) {
     }
 
     private fun codes(type: EntryType) = type == EntryType.AUTHENTICATOR
+    private fun logins(type: EntryType) = type == EntryType.PASSWORD
     private fun key(type: EntryType) = "list_sort_" + type.name.lowercase(Locale.ROOT)
 }
 
@@ -107,32 +108,42 @@ internal fun TypeCollection(
         return
     }
     val codes = type == EntryType.AUTHENTICATOR
+    val logins = type == EntryType.PASSWORD
     val context = LocalContext.current
     val sort = sorts.of(type)
-    // This phone's use counts (codes only), read each time the list opens. A copy doesn't reorder the list under
-    // the finger; the new count shows the next time.
-    var usage by remember(type) { mutableStateOf(if (codes) null else UsageSnapshot.EMPTY) }
-    LaunchedEffect(type) {
-        if (codes) usage = withContext(Dispatchers.IO) {
-            runCatching { ItemUsageStore.snapshot(context) }.getOrDefault(UsageSnapshot.EMPTY)
-        }
-    }
     val ofType = remember(all, type) { all.filter { it.entry.type == type } }
-    // "Most used" on the Passwords list (MostUsedRule): this phone's uses, read when the list opens or its logins change.
+    // The use counts of every synced device (codes and logins), read when the list opens or its items change. A copy
+    // doesn't reorder the list under the finger; the new count shows the next time.
+    var usage by remember(type) { mutableStateOf(if (codes || logins) null else UsageSnapshot.EMPTY) }
+    // "Most used" on the Passwords list (MostUsedRule), from the same counts.
     var mostUsed by remember(type) { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(type, ofType) {
-        if (type == EntryType.PASSWORD) mostUsed = withContext(Dispatchers.IO) {
-            runCatching { mostUsedLogins(ofType.map { it.entry }, ItemUsageStore.snapshot(context)) }.getOrDefault(emptySet())
+        if (codes || logins) {
+            val snapshot = withContext(Dispatchers.IO) {
+                runCatching { ItemUsageStore.snapshot(context) }.getOrDefault(UsageSnapshot.EMPTY)
+            }
+            if (logins) mostUsed = withContext(Dispatchers.IO) {
+                runCatching { mostUsedLogins(ofType.map { it.entry }, snapshot) }.getOrDefault(emptySet())
+            }
+            usage = snapshot
         }
     }
+    // "Show use counts" (this phone only) hides the numbers, never the flame or the order.
+    val useCounts = remember(usage, logins) {
+        val loaded = usage
+        if (!logins || loaded == null || !com.privatevault.app.security.UseCountsPreference.show(context)) emptyMap()
+        else ofType.associate { it.entry.id to loaded.count(it.entry.id) }.filterValues { it > 0 }
+    }
+    val passkeyLogins = LocalPasskeyLogins.current
     val index = remember(ofType) { VaultSearchIndex(ofType) }
     val counts = remember(ofType) { folderCounts(ofType) }
     val loadedUsage = usage
     // Passwords: logins saved for websites, for Android apps ("android://…"), or both. Offered only when there are app logins.
     val appLogins = remember(ofType) { hasAppLogins(type, ofType) }
     val bySource = if (appLogins) source else LoginSource.ALL
-    val visible = remember(index, selectedFolder?.id, sort, loadedUsage, bySource) {
-        typeList(index, selectedFolder?.id, "", sort) { id -> loadedUsage?.score(id) ?: 0.0 }
+    val visible = remember(index, selectedFolder?.id, sort, loadedUsage, bySource, mostUsed, passkeyLogins) {
+        typeList(index, selectedFolder?.id, "", sort, uses = { id -> loadedUsage?.score(id) ?: 0.0 },
+            mostUsed = { it in mostUsed }, passkey = { it in passkeyLogins })
             .filter { matchesLoginSource(it.entry, bySource) }
     }
     val lazyState = listState ?: rememberLazyListState()
@@ -147,15 +158,15 @@ internal fun TypeCollection(
     }
     Column(modifier) {
         FilterRow {
-            SortMenuChip(ListSort.options(codes), sort, ListSort.default(codes)) { sorts.set(type, it) }
+            SortMenuChip(ListSort.options(codes, logins), sort, ListSort.default(codes, logins)) { sorts.set(type, it) }
             if (folders.isNotEmpty() || !codes) FolderMenuChip(folders, counts, ofType.size, selectedFolder, onFolder,
                 onNewFolder = if (codes) null else {{ onEditFolder(null) }}, onEditFolder, onDeleteFolder)
             if (appLogins) LoginSourceMenuChip(source, onSource)
         }
         val label = tab.label.lowercase(Locale.ROOT)
         when {
-            // Most used waits for the counts, so the list doesn't reshuffle as it opens.
-            loadedUsage == null && sort == ListSort.MOST_USED -> Spacer(Modifier.weight(1f))
+            // Most used and Suggested wait for the counts, so the list doesn't reshuffle as it opens.
+            loadedUsage == null && (sort == ListSort.MOST_USED || sort == ListSort.SUGGESTED) -> Spacer(Modifier.weight(1f))
             visible.isEmpty() -> EmptyState(type.icon, when {
                     bySource != LoginSource.ALL -> stringResource(R.string.lists_empty_no_match, label)
                     selectedFolder != null -> stringResource(R.string.lists_empty_folder)
@@ -166,7 +177,7 @@ internal fun TypeCollection(
                     stringResource(R.string.lists_add_item, type.itemLabel.lowercase(Locale.ROOT)) else null,
                 onAction = onAdd, tintIndex = type.tintIndex)
             // EntryListRow shows the "Most used" badge on the logins in LocalMostUsedLogins.
-            else -> CompositionLocalProvider(LocalMostUsedLogins provides mostUsed) { LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
+            else -> CompositionLocalProvider(LocalMostUsedLogins provides mostUsed, LocalUseCounts provides useCounts) { LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lazyState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = searchButtonPadding(24.dp)),
                 verticalArrangement = if (codes) Arrangement.spacedBy(10.dp) else Arrangement.Top) {
                 if (codes) items(visible, key = { it.entry.id }) { item ->
@@ -242,6 +253,7 @@ private fun sortLabel(sort: ListSort): String = stringResource(when (sort) {
     ListSort.NAME -> R.string.lists_sort_name
     ListSort.FAVORITES -> R.string.lists_sort_favorites
     ListSort.MOST_USED -> R.string.lists_sort_most_used
+    ListSort.SUGGESTED -> R.string.lists_sort_suggested
 })
 
 /** The plurals for "512 passwords" and "12 of 512 passwords", read by the count beside the list's title. */

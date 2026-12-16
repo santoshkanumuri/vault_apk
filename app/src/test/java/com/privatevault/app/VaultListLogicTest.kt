@@ -88,7 +88,7 @@ class VaultListLogicTest {
         val items = listOf(login("Apps"), login("Bank"), login("Cloud", favorite = true))
         val uses = mapOf("Bank" to 3.0, "Apps" to 1.0)
         assertEquals(listOf("Cloud", "Bank", "Apps"),
-            titles(typeList(VaultSearchIndex(items), null, "", ListSort.MOST_USED) { uses[it] ?: 0.0 }))
+            titles(typeList(VaultSearchIndex(items), null, "", ListSort.MOST_USED, uses = { uses[it] ?: 0.0 })))
     }
 
     @Test fun linkedWebsitesAreSearchedButNotAppOrigins() {

@@ -5,8 +5,8 @@ import java.text.Collator
 import java.util.Locale
 
 /**
- * How a list of one item type is ordered. The first three are Nuvori for Windows' sort options
- * (`SortMode` in `src/lib/entries.ts`); [MOST_USED] is for codes and uses this phone's own counts.
+ * How a list of one item type is ordered, as Nuvori for Windows' sort options (`SortMode` in `src/lib/entries.ts`).
+ * [MOST_USED] and [SUGGESTED] read the use counts of every synced device ([com.privatevault.app.security.ItemUsageStore]).
  * [key] is what the choice is saved as, so it must never change.
  */
 internal enum class ListSort(val key: String) {
@@ -16,24 +16,36 @@ internal enum class ListSort(val key: String) {
     NAME("name"),
     /** Favorites first, then by name. */
     FAVORITES("favorites"),
-    /** Favorites first, as on Windows' codes page, then the most used on this phone, then by name. */
-    MOST_USED("most_used");
+    /** Favorites first, as on Windows' codes page, then the most used, then by name. */
+    MOST_USED("most_used"),
+    /** Logins: favorites first, then Most used (the flame), then logins with a passkey, then by name. */
+    SUGGESTED("suggested");
 
     companion object {
-        /** The choices a list offers, in the order shown. Codes add [MOST_USED] and start with it. */
-        fun options(codes: Boolean): List<ListSort> =
-            if (codes) listOf(MOST_USED, FAVORITES, NAME, RECENT) else listOf(RECENT, NAME, FAVORITES)
+        /**
+         * The choices a list offers, in the order shown; the first is the default. Codes start with [MOST_USED];
+         * logins ([logins]) start with [SUGGESTED] and offer [MOST_USED] too.
+         */
+        fun options(codes: Boolean, logins: Boolean = false): List<ListSort> = when {
+            codes -> listOf(MOST_USED, FAVORITES, NAME, RECENT)
+            logins -> listOf(SUGGESTED, MOST_USED, RECENT, NAME, FAVORITES)
+            else -> listOf(RECENT, NAME, FAVORITES)
+        }
 
-        fun default(codes: Boolean): ListSort = options(codes).first()
+        fun default(codes: Boolean, logins: Boolean = false): ListSort = options(codes, logins).first()
 
         /** A saved [key] back to its choice; unknown or not offered for this list gives the default. */
-        fun fromKey(key: String?, codes: Boolean): ListSort =
-            options(codes).firstOrNull { it.key == key } ?: default(codes)
+        fun fromKey(key: String?, codes: Boolean, logins: Boolean = false): ListSort =
+            options(codes, logins).firstOrNull { it.key == key } ?: default(codes, logins)
     }
 }
 
-/** What ordering needs from an item. [uses] is this phone's use score; only [ListSort.MOST_USED] reads it. */
-internal class OrderKeys(val title: String, val updatedAt: Long, val favorite: Boolean, val uses: Double = 0.0)
+/**
+ * What ordering needs from an item. [uses] is its use score on every device; [mostUsed] is the flame and [passkey] a
+ * passkey for the same account. Only [ListSort.MOST_USED] and [ListSort.SUGGESTED] read them.
+ */
+internal class OrderKeys(val title: String, val updatedAt: Long, val favorite: Boolean, val uses: Double = 0.0,
+    val mostUsed: Boolean = false, val passkey: Boolean = false)
 
 internal object ListOrder {
     /** Digit runs are padded to this width for comparing, so 2 sorts before 10. Longer runs stay as they are. */
@@ -54,6 +66,8 @@ internal object ListOrder {
             ListSort.FAVORITES -> compareByDescending<Row<T>> { it.keys.favorite }.then(byName)
             ListSort.MOST_USED -> compareByDescending<Row<T>> { it.keys.favorite }
                 .thenByDescending { it.keys.uses }.then(byName)
+            ListSort.SUGGESTED -> compareByDescending<Row<T>> { it.keys.favorite }
+                .thenByDescending { it.keys.mostUsed }.thenByDescending { it.keys.passkey }.then(byName)
         }
         return rows.sortedWith(order).map { it.item }
     }

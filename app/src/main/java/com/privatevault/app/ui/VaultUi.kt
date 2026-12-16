@@ -316,13 +316,13 @@ fun PrivateVaultApp(
                                 onBiometricUnlock
                             )
                         }
-                        VaultStatus.Unlocked -> PasskeyLoginsProvider(viewModel) {
+                        VaultStatus.Unlocked -> PasskeyLoginsProvider(viewModel) { CodeIconSitesProvider(viewModel) {
                             // A new version on Google Play: once per version, after unlock and before Home.
                             if (updateReminder.code != 0L) UpdateReminderScreen(viewModel, updateReminder)
                             else VaultHome(viewModel, onCopySecret, onBiometricAction,
                                 firstRunChoice, { firstRunChoice = FirstRunChoice.NEW },
                                 openSyncSettings, onSyncSettingsOpened)
-                        }
+                        } }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                     // Above the bottom bar when unlocked, and above the "Privacy policy" button on the lock screen.
@@ -687,8 +687,19 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val searchPanel: @Composable (Boolean, Modifier) -> Unit = { atTop, modifier ->
         val resources = LocalContext.current.resources
         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-        val index = remember(entries, groups, passkeys, signInMethods, configuration) {
-            buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources))
+        val passkeyLogins = LocalPasskeyLogins.current
+        val context = LocalContext.current
+        // The flame, from every synced device's counts, as on the Passwords list.
+        val mostUsed by androidx.compose.runtime.produceState(emptySet<String>(), entries) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    com.privatevault.app.security.mostUsedLogins(entries.map { it.entry },
+                        com.privatevault.app.security.ItemUsageStore.snapshot(context))
+                }.getOrDefault(emptySet())
+            }
+        }
+        val index = remember(entries, groups, passkeys, signInMethods, configuration, mostUsed, passkeyLogins) {
+            buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources), mostUsed, passkeyLogins)
         }
         SearchEverythingPanel(index, searchText, { searchText = it }, searchType, { searchType = it }, searchFrom, atTop,
             onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier)
@@ -1686,6 +1697,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.login)) }
                 item { PlainRow(stringResource(R.string.username), item.entry.primaryValue, copy, emptyText = stringResource(R.string.no_username)) }
                 if (item.entry.tertiaryValue.isNotBlank()) item { PlainRow(stringResource(R.string.website), item.entry.tertiaryValue, copy) }
+                // "Used 11 times · 2 on this phone, 9 on your other devices", unless "Show use counts" is off here.
+                item { UseCountRow(item.entry.id) }
                 item { SectionTitle(stringResource(R.string.security)) }
                 item { SecretRow(stringResource(R.string.password), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy) }
                 item { PreviousPasswords(viewModel, item.entry.id, item.entry.updatedAt, copy) }
@@ -2660,7 +2673,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
             if (page == "Autofill and codes") {
                 AutofillPreference(viewModel::refreshAutofillCopy,
-                    onUsageCleared = { viewModel.notify("Most used cleared. Counting starts again.", StatusKind.SUCCESS) })
+                    onUsageCleared = { viewModel.notify("Use counts reset. Your other devices reset when they sync.", StatusKind.SUCCESS) })
                 SettingsSection(stringResource(R.string.quick_copy_tile),
                     description = stringResource(R.string.copy_passwords_codes_card_details_and_se)) {
                     SettingsSecondaryButton(stringResource(R.string.add_quick_copy_tile), icon = Icons.Outlined.AppShortcut,
@@ -3206,4 +3219,26 @@ private fun expiryState(value: String): ExpiryState {
         expiry - now <= 90L * 24 * 60 * 60 * 1000 -> ExpiryState.SOON
         else -> ExpiryState.OK
     }
+}
+
+/** How often every synced device used this login, and how many of those uses were on this phone. Nothing when 0. */
+@Composable
+private fun UseCountRow(id: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var counts by remember(id) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(id) {
+        counts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (!com.privatevault.app.security.UseCountsPreference.show(context)) null
+            else runCatching { com.privatevault.app.security.ItemUsageStore.snapshot(context).let { it.count(id) to it.localCount(id) } }.getOrNull()
+        }
+    }
+    val (total, here) = counts ?: return
+    if (total <= 0) return
+    val others = total - here
+    val split = when {
+        others <= 0 -> "all on this phone"
+        here <= 0 -> "all on your other devices"
+        else -> "$here on this phone, $others on your other devices"
+    }
+    PlainRow("Uses", "${if (total == 1) "Used once" else "Used $total times"} · $split")
 }

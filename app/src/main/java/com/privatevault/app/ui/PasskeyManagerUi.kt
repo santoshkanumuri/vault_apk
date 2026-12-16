@@ -70,11 +70,16 @@ internal fun rememberInstalledAppIcon(packageName: String?): ImageBitmap? {
 }
 
 /**
- * The passkey's face: the stored icon of the app that created it, else the icon of an installed app from its history,
- * else the site's letter avatar. Decorative: the row says the site and the app in text.
+ * The passkey's face: the website's icon (synced or built-in), the same one its logins show on every device; else the
+ * stored icon of the app that created it, else the icon of an installed app from its history, else the site's letter
+ * avatar. Decorative: the row says the site and the app in text.
  */
 @Composable
 private fun PasskeyIcon(rpId: String, stored: ByteArray?, packageName: String?, size: Dp = 40.dp) {
+    if (rememberSyncedSiteIcon(rpId) != null || rememberSiteIcon(rpId) != null) {
+        NuvoriAvatar(rpId, size = size, icon = NuvoriIcons.Passkey, site = rpId)
+        return
+    }
     val image = rememberPng(stored) ?: rememberInstalledAppIcon(packageName)
     if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(size / 4)))
     else NuvoriAvatar(rpId, size = size, icon = NuvoriIcons.Passkey, site = rpId)

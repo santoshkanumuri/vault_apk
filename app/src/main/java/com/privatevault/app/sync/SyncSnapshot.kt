@@ -307,6 +307,7 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
             runCatching { SiteIconSync.adoptFromSnapshot(database, prepared.state) }
             // And sign-in methods: the merge of each entity's latest changes, unless a delete is the latest.
             runCatching { SignInMethodSync.adoptFromSnapshot(database, prepared.state) }
+            runCatching { ItemUsageSync.adoptFromSnapshot(context, prepared.state) }
         } finally {
             restore.committing = false
             if (!restore.committed) restore.close()

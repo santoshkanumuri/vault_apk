@@ -25,9 +25,14 @@ android {
         versionCode = 80
         versionName = "2.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Auto sync: a foreground service that keeps Wi-Fi sync listening. Off in the "play" build (see below).
+        buildConfigField("boolean", "AUTO_SYNC", "true")
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -56,6 +61,16 @@ android {
             ndk.debugSymbolLevel = "FULL"
             if (privateSigningFile.exists()) signingConfig = signingConfigs.getByName("privateRelease")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The Google Play build (`bundlePlay`): the release build without Auto sync. Google Play allows a foreground
+        // service only while a task runs, not one that waits for devices, so this build has no foreground service
+        // permission (src/play/AndroidManifest.xml). Wi-Fi sync runs when Nuvori opens, a change is saved or the
+        // user taps Sync now; Google Drive sync runs in the background as before. The website APK
+        // (`assembleRelease`) keeps Auto sync. Same app ID, version and signing key, so either updates the other.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "AUTO_SYNC", "false")
         }
     }
     packaging { resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*") }

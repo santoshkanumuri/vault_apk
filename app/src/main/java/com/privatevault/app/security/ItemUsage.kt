@@ -35,12 +35,22 @@ internal object ItemUsage {
     }
 }
 
-/** The usage record read once, at [now], for ranking and badges. */
-internal class UsageSnapshot(private val uses: Map<String, ItemUse>, private val now: Long) {
+/**
+ * The usage record read once, at [now], for ranking and badges. [uses] are every device's uses together
+ * ([ItemUsageStore.snapshot]); [local] are this device's own, for the "on this device" count.
+ */
+internal class UsageSnapshot(private val uses: Map<String, ItemUse>, private val now: Long,
+    private val local: Map<String, ItemUse> = uses) {
     fun score(id: String): Double = uses[id]?.let { ItemUsage.decayed(it.score, now - it.lastUsedAt) } ?: 0.0
 
-    /** The plain count and last use of [id], or null when this device never used it. */
+    /** The plain count and last use of [id] on every device together, or null when no device used it. */
     fun use(id: String): ItemUse? = uses[id]
+
+    /** How many times every device together used [id] since the last reset. */
+    fun count(id: String): Int = uses[id]?.count ?: 0
+
+    /** How many of [count] were on this device. */
+    fun localCount(id: String): Int = local[id]?.count ?: 0
 
     /**
      * The one id in [ids] that earns the "Most used" badge: used at least [ItemUsage.BADGE_MIN_COUNT] times and

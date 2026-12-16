@@ -15,10 +15,17 @@ The password lives in Windows Credential Manager, not in the file or on a comman
 Run from the project root on Windows:
 
 ```powershell
-.\scripts\release-build.ps1 :app:testDebugUnitTest :watchcommon:test :app:lintRelease :app:assembleRelease :app:bundleRelease
+.\scripts\release-build.ps1 :app:testDebugUnitTest :watchcommon:test :app:lintRelease :app:assembleRelease :app:bundlePlay
 ```
 
 On macOS or Linux, use `sh gradlew` with the same tasks.
+
+The phone app has two release builds:
+
+- **Google Play:** upload the AAB from `:app:bundlePlay` (`app/build/outputs/bundle/play/`). This build has no Auto sync. Google Play allows a foreground service only while a task runs, not one that waits for devices. So this build has no foreground service permission (`app/src/play/AndroidManifest.xml`). Wi-Fi sync runs when Nuvori opens, when a change is saved and when the user taps Sync now. Google Drive sync runs in the background as before.
+- **Website APK:** `:app:assembleRelease` (`app/build/outputs/apk/release/`) keeps Auto sync.
+
+Both builds have the same app ID, version and signing key, so either one updates the other. Do not upload `:app:bundleRelease` to Google Play: it has the foreground service. In the Play Console, check every track (internal, closed, open and production). An older bundle with the permissions still in a track triggers the foreground service review again.
 
 Build the watch companion separately. It uses version 2.1.2, code 360012:
 

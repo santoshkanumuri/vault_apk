@@ -88,17 +88,34 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
                 AutofillPreferences.setCopyLinkedCode(context, enabled)
             }, description = stringResource(R.string.off_by_default_after_you_pick_a_login_nu))
             HorizontalDivider()
-            // The "Most used" mark comes from this phone's own fill counts (ItemUsageStore). They never sync.
+            // "Most used" and the use counts add up the uses of every synced device (ItemUsageStore, item-usage-v1).
             Text(stringResource(R.string.logins_you_fill_most_on_this_phone_come),
                 style = MaterialTheme.typography.bodySmall)
-            SettingsSecondaryButton(stringResource(R.string.clear_most_used), icon = NuvoriIcons.History, onClick = {
-                usageScope.launch {
-                    val cleared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { com.privatevault.app.security.ItemUsageStore.clear(context) }.isSuccess
-                    }
-                    if (cleared) onUsageCleared()
-                }
-            })
+            var showCounts by remember { mutableStateOf(com.privatevault.app.security.UseCountsPreference.show(context)) }
+            SettingsSwitchRow("Show use counts", showCounts, { show ->
+                showCounts = show
+                com.privatevault.app.security.UseCountsPreference.setShow(context, show)
+            }, description = if (showCounts) "On. The Passwords list shows how often you used each login. Only on this phone."
+                else "Off. The Passwords list hides the numbers on this phone. The Most used flame stays.")
+            var confirmReset by remember { mutableStateOf(false) }
+            SettingsSecondaryButton(stringResource(R.string.clear_most_used), icon = NuvoriIcons.History, onClick = { confirmReset = true })
+            if (confirmReset) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmReset = false },
+                title = { Text("Reset use counts?") },
+                text = { Text("Every login starts again at 0 uses, and no login shows Most used until you use it again. " +
+                    "Your other devices reset too when they next sync.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirmReset = false
+                        usageScope.launch {
+                            val reset = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { com.privatevault.app.security.ItemUsageStore.resetAll(context) }.isSuccess
+                            }
+                            if (reset) onUsageCleared()
+                        }
+                    }) { Text("Reset") }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmReset = false }) { Text("Cancel") } })
         }
         SettingsSection(stringResource(R.string.notices)) {
             SettingsSwitchRow(stringResource(R.string.remind_me_how_i_signed_in), signInReminders, { enabled ->

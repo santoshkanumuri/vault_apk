@@ -51,7 +51,7 @@ internal class UnsupportedSyncEntityException(val entityType: String) : Exceptio
  */
 internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo", "photo_cover", "device_name",
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
-    MasterPasswordRules.ENTITY_TYPE)
+    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE)
 
 internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
     private val photoBlobs: PhotoSyncBlobs? = null, private val context: Context? = null,
@@ -122,6 +122,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         var signInRow: SignInMethodKey? = null
         // A password check or a switch (MasterPasswordRules.read); which check counts is decided when it is read.
         var masterPassword: MasterPasswordRules.Record? = null
+        // A device's usage record (ItemUsageSyncRules): only the device itself writes it.
+        var itemUsage: ItemUsageSyncRules.Record? = null
         val payload = try {
             if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
                 // From the exact bytes, as Windows reads them: org.json would read 2.0 as 2.
@@ -131,6 +133,11 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                         change.kind == ChangeKind.UPSERT, plaintext.toString(Charsets.UTF_8))
                 } finally { plaintext.fill(0) }
                 requireNotNull(masterPassword) { "Invalid master password change" }
+                JSONObject()
+            } else if (change.entityType == ItemUsageSyncRules.ENTITY_TYPE) {
+                require(change.kind == ChangeKind.UPSERT && change.entityId == change.deviceId) { "A device can only share its own uses" }
+                val plaintext = decryptBytes(change, keyring)
+                itemUsage = try { ItemUsageSyncRules.parsePayload(plaintext.toString(Charsets.UTF_8)) } finally { plaintext.fill(0) }
                 JSONObject()
             } else decrypt(change, keyring).also {
                 if (change.entityType == SiteIconSyncRules.ENTITY_TYPE) {
@@ -166,6 +173,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         // The stored appearance lives in the app's preferences. Every unlocked path (LockedSyncStore)
         // passes a context; without one the change waits instead of being set aside.
         val appearanceContext = if (appearance != null) checkNotNull(context) { "Appearance needs the app context" } else null
+        // Usage records live in the app's files, as the appearance does.
+        val usageContext = if (itemUsage != null) checkNotNull(context) { "Item usage needs the app context" } else null
         val entry = if (change.kind == ChangeKind.UPSERT && change.entityType == "entry")
             SyncEntryCodec.parseEntry(payload.getJSONObject("entry").toString(), change.entityId) else null
         val group = if (change.kind == ChangeKind.UPSERT && change.entityType == "group")
@@ -223,6 +232,9 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             val result = if (masterPassword != null) {
                 // Kept in the history only: MasterPasswordSync reads the checks and switches from there.
                 IncomingResult.APPLIED
+            } else if (itemUsage != null) {
+                // Never a conflict to review (ItemUsageSyncRules.decide), never an echo.
+                ItemUsageSync.apply(requireNotNull(usageContext), database, change, requireNotNull(itemUsage), state, localVersion, relation)
             } else if (appearance != null) {
                 // Never a conflict to review: last writer wins (AppearanceSyncRules.decide). The stored
                 // value is read and set inside this transaction, so a local write cannot interleave.

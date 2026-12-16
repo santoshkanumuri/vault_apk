@@ -29,7 +29,9 @@ import com.privatevault.app.security.mostUsedLogins
 internal fun passwordSuggestions(context: Context, request: LoginFillRequest, entries: List<VaultEntry>,
     inlineRequest: InlineSuggestionsRequest?, passkeyLogins: Set<String> = emptySet(),
     usage: UsageSnapshot = UsageSnapshot.EMPTY, reminder: com.privatevault.app.data.SignInMethod? = null): FillResponse {
-    val matches = authorizedPasswordSuggestions(entries, request.packageName, request.identity, request.origin, usage)
+    val mostUsedIds = mostUsedLogins(entries, usage)
+    val matches = authorizedPasswordSuggestions(entries, request.packageName, request.identity, request.origin, usage,
+        mostUsedIds, passkeyLogins)
     // Reserve a place for the picker and keep the Binder response bounded.
     val slots = if (Build.VERSION.SDK_INT >= 30 && inlineRequest != null)
         inlineRequest.maxSuggestionCount.coerceIn(1, 9) else 9
@@ -65,7 +67,6 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
     // A sign-in reminder (the provider's mark with a sign-in badge and the account, SignInReminders) takes one place after the logins.
     val visible = matches.take((slots - 1 - (if (reminder != null) 1 else 0)).coerceAtLeast(0))
     // Chosen from every saved login, as on the Passwords page, not only from this strip.
-    val mostUsedIds = mostUsedLogins(entries, usage)
     visible.forEachIndexed { index, entry ->
         val label = loginSuggestionLabel(entry)
         val passkey = entry.id in passkeyLogins

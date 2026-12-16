@@ -248,7 +248,8 @@ private fun calmLine(sync: HomeSync, itemCount: Int, now: Long): CalmLine = when
         CalmLine(StatusKind.SUCCESS, "Everything's in sync · ${relativeTimeShort(sync.lastChecked, now)}")
     sync.phase == DeviceSyncPhase.SEARCHING || sync.phase == DeviceSyncPhase.FOUND ->
         CalmLine(StatusKind.PROGRESS, "Looking for your devices…")
-    sync.phase == DeviceSyncPhase.PAUSED -> CalmLine(StatusKind.NEUTRAL, "Automatic sync is paused")
+    sync.phase == DeviceSyncPhase.PAUSED -> CalmLine(StatusKind.NEUTRAL,
+        if (com.privatevault.app.sync.LanSyncService.autoSyncAvailable) "Automatic sync is paused" else "Syncs when you open Nuvori")
     sync.phase == DeviceSyncPhase.WAITING -> CalmLine(StatusKind.NEUTRAL, "Waiting for Wi-Fi to sync")
     sync.phase == DeviceSyncPhase.OFF -> CalmLine(StatusKind.NEUTRAL, "Device sync is off")
     // A state other than up to date never reads as in sync (H1).

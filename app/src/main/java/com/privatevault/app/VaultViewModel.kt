@@ -763,6 +763,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 // Sign-in method deletes that waited for the same kind of gate go out on the same ticks.
                 if (database === db && com.privatevault.app.sync.SignInMethodSync.flush(db, deviceIdentityStore, lockedSyncStore, key))
                     com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+                // This device's use counts, when due (ItemUsageSyncRules.publishDue). Its own failure leaves the rest.
+                try {
+                    if (database === db && com.privatevault.app.sync.ItemUsageSync.flush(getApplication(), db, deviceIdentityStore, lockedSyncStore, key))
+                        com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             // The value stays pending; the next sync pass or unlock tries again.
             catch (_: Exception) { }

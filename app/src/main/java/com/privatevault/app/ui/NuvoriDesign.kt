@@ -192,7 +192,9 @@ internal val EntryType.itemLabel: String get() = when (this) {
  */
 @Composable
 internal fun NuvoriAvatar(title: String, modifier: Modifier = Modifier, size: Dp = 36.dp,
-    icon: ImageVector? = null, tintOverride: Tint? = null, site: String? = null) {
+    icon: ImageVector? = null, tintOverride: Tint? = null, site: String? = null, brand: String? = null) {
+    // The same order as Windows (useSiteIcon): the synced icon of the site, its built-in icon, then the same two for
+    // the domain of the brand named [brand] (a code's issuer, "GitHub"), then the letter.
     val synced = rememberSyncedSiteIcon(site)
     if (synced != null) {
         SyncedSiteIconTile(synced, modifier, size)
@@ -201,6 +203,17 @@ internal fun NuvoriAvatar(title: String, modifier: Modifier = Modifier, size: Dp
     val siteIcon = rememberSiteIcon(site)
     if (siteIcon != null) {
         SiteIconTile(siteIcon, modifier, size)
+        return
+    }
+    val brandSite = rememberBrandSite(brand)
+    val syncedBrand = rememberSyncedSiteIcon(brandSite)
+    if (syncedBrand != null) {
+        SyncedSiteIconTile(syncedBrand, modifier, size)
+        return
+    }
+    val brandIcon = rememberSiteIcon(brandSite)
+    if (brandIcon != null) {
+        SiteIconTile(brandIcon, modifier, size)
         return
     }
     val colors = tintOverride ?: tint(avatarTintIndex(title))

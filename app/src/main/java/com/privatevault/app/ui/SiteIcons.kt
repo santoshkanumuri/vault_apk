@@ -27,6 +27,19 @@ internal class SiteIconSet(val icons: List<SiteIcon>, val domains: Map<String, I
         for (key in SiteIconLogic.lookupKeys(site)) domains[key]?.let { i -> return icons.getOrNull(i) }
         return null
     }
+
+    /** Brand name ([SiteIconLogic.brandKey]) to its first domain, as Windows' `buildBrandDomains`. */
+    private val brands: Map<String, String> by lazy {
+        val map = HashMap<String, String>()
+        for ((domain, index) in domains) {
+            val key = SiteIconLogic.brandKey(icons.getOrNull(index)?.title)
+            if (key.isNotEmpty() && key !in map) map[key] = domain
+        }
+        map
+    }
+
+    /** A domain of the brand named [name] ("GitHub", "Amazon Web Services"), for a code's issuer. Null when unknown. */
+    fun brandDomain(name: String?): String? = SiteIconLogic.brandKey(name).takeIf { it.isNotEmpty() }?.let(brands::get)
 }
 
 /** Pure helpers, free of Android so unit tests run on the JVM. */
@@ -51,6 +64,9 @@ internal object SiteIconLogic {
         if (parts.all { p -> p.all { it in '0'..'9' } }) return null // IPv4
         return s
     }
+
+    /** A brand name as the lookup compares it: "Amazon Web Services" and "amazon-web services" give "amazonwebservices". */
+    fun brandKey(name: String?): String = name.orEmpty().lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
 
     /** `www.bbc.co.uk` -> `www.bbc.co.uk`, `bbc.co.uk`, `co.uk`. Empty when there is no usable host. */
     fun lookupKeys(input: String?): List<String> {
@@ -208,6 +224,16 @@ internal fun rememberSiteIcon(site: String?): SiteIcon? {
     if (!SiteIconSettings.enabled(context)) return null
     val loaded by produceState(SiteIcons.loaded(), context) { value = SiteIcons.load(context) }
     return remember(loaded, site) { loaded?.lookup(site) }
+}
+
+/** The domain of the brand named [brand] (a code's issuer), when the setting is on. Null otherwise. */
+@Composable
+internal fun rememberBrandSite(brand: String?): String? {
+    if (brand.isNullOrBlank()) return null
+    val context = LocalContext.current
+    if (!SiteIconSettings.enabled(context)) return null
+    val loaded by produceState(SiteIcons.loaded(), context) { value = SiteIcons.load(context) }
+    return remember(loaded, brand) { loaded?.brandDomain(brand) }
 }
 
 /**

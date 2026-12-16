@@ -91,7 +91,7 @@ internal fun TotpTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
             onClick = if (initiallyMasked) copyCurrent else open),
         shape = NuvoriShapes.Card, color = scheme.raised, border = BorderStroke(1.dp, scheme.hairline)) {
         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            NuvoriAvatar(entry.title, size = 36.dp)
+            CodeAvatar(entry, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

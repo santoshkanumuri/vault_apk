@@ -13,6 +13,7 @@ internal enum class SearchKind { PASSWORDS, CARDS, CODES, NOTES, QUESTIONS, AUTO
  * One thing search can find. [fields] are what it matches on, and [title] and [subtitle] are what its row shows. Build
  * all three only from what a list row may already show: never a password, answer, setup key, code, security code,
  * full card number or more of a note than its first line. [openedAt] is when it was last opened here (0: never).
+ * [mostUsed] (the flame) and [passkey] (a passkey for the same account) are for logins only.
  */
 internal class SearchDoc(
     val kind: SearchKind,
@@ -23,6 +24,8 @@ internal class SearchDoc(
     val favorite: Boolean = false,
     val changedAt: Long = 0L,
     val openedAt: Long = 0L,
+    val mostUsed: Boolean = false,
+    val passkey: Boolean = false,
 ) {
     /** Unique across kinds: a passkey and a login can share an id. */
     val key: String get() = "${kind.name}:$id"
@@ -62,7 +65,8 @@ internal object EverythingSearch {
 
     /**
      * Every document that matches every word of [query] ([WordSearch.score]), grouped by kind in [order] ([from]
-     * first). Within a group: best match first, then the most recently changed, then by title.
+     * first). Within a group: best match first (a star adds to the match), then the flame, then a passkey, as every
+     * list of logins orders them, then the most recently changed, then by title.
      */
     fun search(docs: List<SearchDoc>, query: String, from: SearchKind?): SearchResults {
         val tokens = WordSearch.tokenize(query)
@@ -73,6 +77,8 @@ internal object EverythingSearch {
             if (score > 0) hits.getOrPut(doc.kind) { mutableListOf() } += doc to score
         }
         val ranked = compareByDescending<Pair<SearchDoc, Int>> { it.second }
+            .thenByDescending { it.first.mostUsed }
+            .thenByDescending { it.first.passkey }
             .thenByDescending { it.first.changedAt }
             .thenBy { WordSearch.fold(it.first.title) }
         val groups = order(from).mapNotNull { kind ->

@@ -38,6 +38,36 @@ internal fun androidPackage(website: String?): String? {
     return packageName.takeIf { it.length <= 255 && PACKAGE.matches(it) }
 }
 
+/**
+ * The certificate hash of a login's website ("android://<hash>@<package>/"), without base64 padding, or null when the
+ * website is not an app website or names no hash. Compare it with [googleCertificateHash] only through [savedForApp].
+ */
+internal fun androidCertificateHash(website: String?): String? {
+    if (androidPackage(website) == null) return null
+    val parts = website.orEmpty().trim().substring("android://".length).removeSuffix("/").split('@')
+    return parts.takeIf { it.size == 2 }?.get(0)?.trimEnd('=')?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Google Password Manager's name for an app's signing certificate: SHA-512 of the DER certificate, in URL-safe base64
+ * without padding (Google writes the padding; [androidCertificateHash] drops it). Chromium's `affiliation_utils.h`
+ * defines it: `openssl x509 -outform DER | openssl sha -sha512 -binary | base64 | tr '+/' '-_'`.
+ */
+internal fun googleCertificateHash(der: ByteArray): String =
+    java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(java.security.MessageDigest.getInstance("SHA-512").digest(der))
+
+/**
+ * True when a login's [website] is "android://<hash>@<package>/" for exactly [packageName] (package names are
+ * case-sensitive) and the hash is one of [certificateHashes], the [googleCertificateHash] values of the signing
+ * certificates Android reports for that installed app. Then the login belongs to this app as surely as a link
+ * ([loginAuthorized]): the same package, signed with the same key. A website without a hash never matches.
+ */
+internal fun savedForApp(website: String, packageName: String, certificateHashes: Set<String>): Boolean {
+    if (certificateHashes.isEmpty() || androidPackage(website) != packageName) return false
+    val hash = androidCertificateHash(website) ?: return false
+    return hash in certificateHashes
+}
+
 /** True for a login saved for an Android app rather than a website. */
 internal fun isAndroidAppLogin(entry: VaultEntry): Boolean =
     entry.type == EntryType.PASSWORD && androidPackage(entry.tertiaryValue) != null

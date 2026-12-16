@@ -1,6 +1,6 @@
 # Runs Gradle with the release signing password from Windows Credential Manager (security review
 # L-14). The password reaches Gradle only through this process's environment, never a command line.
-# Example: powershell -File scripts\release-build.ps1 :app:assembleRelease :app:bundleRelease
+# Example: powershell -File scripts\release-build.ps1 :app:assembleRelease :app:bundlePlay
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'signing-credential.ps1')
 $password = Get-NuvoriSigningPassword

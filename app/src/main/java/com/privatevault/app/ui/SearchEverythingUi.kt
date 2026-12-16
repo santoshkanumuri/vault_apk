@@ -463,8 +463,14 @@ private fun SearchRow(hit: SearchHit, query: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         SearchLeading(hit)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(marked(title, query, mark), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(marked(title, query, mark), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The marks of the lists, in their order: star, passkey, flame.
+                if (hit.entry != null && hit.doc.favorite) FavoriteMark()
+                if (hit.doc.passkey) PasskeyMark()
+                if (hit.doc.mostUsed) MostUsedBadge()
+            }
             if (hit.doc.subtitle.isNotBlank()) Text(marked(hit.doc.subtitle, query, mark), style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -699,6 +699,7 @@ class VaultCodesActivity : FragmentActivity() {
         busy = true
         message = null
         saving = lifecycleScope.launch {
+            var passkeyLogins = emptyList<String>()
             try {
                 operation.revalidate(this@VaultCodesActivity)
                 val result = withContext(Dispatchers.IO) {
@@ -719,6 +720,13 @@ class VaultCodesActivity : FragmentActivity() {
                         } else {
                             val current = db.dao().allPasskeys().single { it.id == requireNotNull(selected).id }
                             val response = com.privatevault.app.passkeys.PasskeyCrypto.sign(current, operation.input, operation.origin, operation.clientHash)
+                            // A passkey sign-in is a use of the logins of the same account too ("passkey_mark"), so
+                            // a login used mostly by passkey still earns Most used. A hint only: never blocks the sign-in.
+                            passkeyLogins = runCatching {
+                                db.dao().loginAndCodeEntries().filter {
+                                    com.privatevault.app.security.passkeyMatchesLogin(current.rpId, current.username, it)
+                                }.map { it.id }
+                            }.getOrDefault(emptyList())
                             // A ledger line only: a failure here never blocks the sign-in.
                             runCatching {
                                 val caller = operation.callerPackage
@@ -733,7 +741,7 @@ class VaultCodesActivity : FragmentActivity() {
                 if (pickerVisible && unlocked) {
                     setResult(RESULT_OK, result)
                     if (operation.create) toast("Passkey saved to Nuvori")
-                    else selected?.let { com.privatevault.app.security.ItemUsageStore.record(applicationContext, it.id) }
+                    else selected?.let { com.privatevault.app.security.ItemUsageStore.recordAll(applicationContext, listOf(it.id) + passkeyLogins) }
                 }
                 dismissPicker()
             } catch (cancelled: CancellationException) { throw cancelled }

@@ -151,6 +151,7 @@ class LanSyncService : Service() {
     /** Makes this a foreground service. False when Android refuses (for example, a start from the background). */
     private fun promote(): Boolean {
         if (foreground) return true
+        if (!autoSyncAvailable) return false
         foreground = runCatching {
             createChannel(this)
             startForeground(NOTIFICATION_ID, autoSyncNotification())
@@ -170,7 +171,7 @@ class LanSyncService : Service() {
         if (intent?.action == RESUME) {
             allowFutureSync(this)
         }
-        val paused = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean("paused", false)
+        val paused = isPaused(this)
         if (paused && intent?.action != SYNC_NOW && intent?.action != SYNC_ON_OPEN) {
             stopSelf()
             return START_NOT_STICKY
@@ -218,7 +219,7 @@ class LanSyncService : Service() {
                     val reachedAny = lastAuthenticated.values.any { it >= manualStartedAt }
                     if (searching && reachedAny) settleStatus()
                     else if (searching && quietAttempt) {
-                        if (isPaused(this@LanSyncService)) setStatus(DeviceSyncPhase.PAUSED, "Tap Resume to check paired devices again.")
+                        if (isPaused(this@LanSyncService)) setStatus(DeviceSyncPhase.PAUSED, pausedText())
                     } else if (searching) setStatus(DeviceSyncPhase.ATTENTION, NO_DEVICE_ANSWERED)
                     stopSelf()
                     break
@@ -946,9 +947,23 @@ class LanSyncService : Service() {
             val autoRunning = running != null && running.foreground && !running.manualAttempt
             val run = syncRun(action, isPaused(context), notificationsOn(context), autoRunning)
             if (run == SyncRun.AUTO && autoRunning) { running!!.signals.trySend(Unit); return }
-            if (run == SyncRun.ONE_PASS) context.startService(intent)
-            else context.startForegroundService(intent.putExtra(EXTRA_FOREGROUND, true))
+            when {
+                run == SyncRun.ONE_PASS -> context.startService(intent)
+                // Only Auto sync runs in the foreground, and only in a build that has it.
+                run == SyncRun.AUTO && autoSyncAvailable -> context.startForegroundService(intent.putExtra(EXTRA_FOREGROUND, true))
+                else -> Unit
+            }
         }
+
+        /**
+         * False in the Google Play build (the "play" build type): it has no foreground service, so no Auto sync. There
+         * Wi-Fi sync runs one pass when Nuvori opens, a change is saved or the user taps Sync now, as while paused.
+         */
+        val autoSyncAvailable: Boolean get() = com.privatevault.app.BuildConfig.AUTO_SYNC
+
+        /** What a paused device says it still does. */
+        internal fun pausedText(): String = if (autoSyncAvailable) "Tap Resume to check paired devices again."
+            else "Wi-Fi sync checks your devices when you open Nuvori, save a change or tap Sync now."
 
         val SYNC_INTERVALS = listOf(30_000L, 60_000L, 300_000L, 900_000L)
         fun syncInterval(context: Context): Long = context.getSharedPreferences(PREFERENCES, MODE_PRIVATE)
@@ -956,10 +971,10 @@ class LanSyncService : Service() {
         fun setSyncInterval(context: Context, interval: Long) {
             require(interval in SYNC_INTERVALS)
             context.getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putLong("interval_ms", interval).apply()
-            if (!context.getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean("paused", false)) launch(context)
+            if (!isPaused(context)) launch(context)
         }
         private val mutableStatus = MutableStateFlow(DeviceSyncStatus(DeviceSyncPhase.OFF,
-            "Open Nuvori and resume automatic sync to check paired devices."))
+            if (autoSyncAvailable) "Open Nuvori and resume automatic sync to check paired devices." else pausedText()))
         val status = mutableStatus.asStateFlow()
         private val mutablePeerStatus = MutableStateFlow<Map<String, DevicePeerStatus>>(emptyMap())
         val peerStatus = mutablePeerStatus.asStateFlow()
@@ -1009,13 +1024,12 @@ class LanSyncService : Service() {
         fun start(context: Context, resume: Boolean = false) {
             val preferences = context.getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             if (resume) preferences.edit().putBoolean("paused", false).apply()
-            if (!preferences.getBoolean("paused", false)) launch(context)
+            if (!isPaused(context)) launch(context)
         }
 
         fun pause(context: Context) {
             context.getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putBoolean("paused", true).apply()
-            mutableStatus.value = DeviceSyncStatus(DeviceSyncPhase.PAUSED,
-                "Tap Resume to check paired devices again.")
+            mutableStatus.value = DeviceSyncStatus(DeviceSyncPhase.PAUSED, pausedText())
             activeInstance?.let {
                 it.abortTransport()
                 it.stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -1023,7 +1037,8 @@ class LanSyncService : Service() {
             context.stopService(Intent(context, LanSyncService::class.java))
         }
 
-        fun isPaused(context: Context): Boolean =
+        /** True while Auto sync is paused, and always in a build without it ([autoSyncAvailable]). */
+        fun isPaused(context: Context): Boolean = !autoSyncAvailable ||
             context.getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean("paused", false)
 
         /**

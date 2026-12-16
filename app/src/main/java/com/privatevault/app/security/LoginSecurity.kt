@@ -10,10 +10,37 @@ import java.security.MessageDigest
 internal fun appSigningIdentity(context: Context, packageName: String): String? = runCatching {
     @Suppress("DEPRECATION")
     val info = context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-    val certificates = info.signingInfo?.apkContentsSigners ?: return null
+    val signing = info.signingInfo ?: return null
+    val certificates = signing.apkContentsSigners ?: return null
     if (certificates.isEmpty()) return null
-    certificates.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }.sorted().joinToString(",")
+    val identity = certificates.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }.sorted().joinToString(",")
+    // An app with one signer: its current certificate and the ones it rotated from, as Google may have saved either.
+    val hashes = if (signing.hasMultipleSigners()) emptySet()
+        else (signing.signingCertificateHistory.orEmpty().toList() + certificates).map { googleCertificateHash(it.toByteArray()) }.toSet()
+    AppCertificateHashes.remember(packageName, identity, hashes)
+    identity
 }.getOrNull()
+
+/**
+ * The [googleCertificateHash] values of the apps whose signing identity this process read ([appSigningIdentity]), by
+ * package and identity. [loginAuthorized] reads them to match a login saved as "android://<hash>@<package>/"
+ * ([savedForApp]); the identity passed with every request names the same read. An app with more than one signer has
+ * none, so only a link fills there. Holds the last [MAX] apps; hashes are public facts about an app, not secrets.
+ */
+internal object AppCertificateHashes {
+    private const val MAX = 64
+    private val known = object : LinkedHashMap<String, Set<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Set<String>>?) = size > MAX
+    }
+
+    @Synchronized fun remember(packageName: String, identity: String, hashes: Set<String>) {
+        known["$packageName\n$identity"] = hashes
+    }
+
+    @Synchronized fun of(packageName: String, identity: String): Set<String> = known["$packageName\n$identity"].orEmpty()
+
+    @Synchronized internal fun clearForTest() = known.clear()
+}
 
 /**
  * SHA-256 of each certificate in the app's signing history: the current certificate and the earlier ones it rotated
@@ -27,9 +54,16 @@ internal fun appSigningHistory(context: Context, packageName: String): List<Stri
     info.signingCertificateHistory.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }
 }.getOrNull()
 
+/**
+ * True when [entry] belongs to the app [packageName] signed as [identity]:
+ * - a link, "package=identity" in [VaultEntry.autofillSignatures], written when the user linked the login here, or
+ * - a website "android://<hash>@<package>/" (Google Password Manager's form, also in imports) for this exact package,
+ *   whose hash names one of the app's signing certificates ([savedForApp]). Nothing is written for it.
+ */
 internal fun loginAuthorized(entry: VaultEntry, packageName: String, identity: String): Boolean =
     entry.type == EntryType.PASSWORD && identity.isNotBlank() &&
-        entry.autofillSignatures.lineSequence().any { it == "$packageName=$identity" }
+        (entry.autofillSignatures.lineSequence().any { it == "$packageName=$identity" } ||
+            savedForApp(entry.tertiaryValue, packageName, AppCertificateHashes.of(packageName, identity)))
 
 /**
  * True when [entry] fills here without asking: an app linked by package and signing identity, or, in a verified
@@ -145,16 +179,24 @@ internal fun pickerFillAllowed(
     }
 }
 
+/**
+ * The logins that fill here without asking, in the order every suggestion list uses: favorites, then Most used
+ * ([mostUsed], the flame), then logins with a passkey ([passkey]), then the most used on every device, then by name.
+ */
 internal fun authorizedPasswordSuggestions(
     entries: List<VaultEntry>,
     packageName: String,
     identity: String,
     origin: String?,
     usage: UsageSnapshot = UsageSnapshot.EMPTY,
+    mostUsed: Set<String> = emptySet(),
+    passkey: Set<String> = emptySet(),
 ): List<VaultEntry> = entries
     .filter { it.type == EntryType.PASSWORD && it.secondaryValue.isNotEmpty() &&
         loginAuthorizedForDestination(it, packageName, identity, origin) }
     .sortedWith(compareByDescending<VaultEntry> { it.favorite }
+        .thenByDescending { it.id in mostUsed }
+        .thenByDescending { it.id in passkey }
         .thenByDescending { usage.score(it.id) }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.primaryValue })

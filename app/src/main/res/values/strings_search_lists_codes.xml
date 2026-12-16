@@ -5,6 +5,7 @@
     <string name="lists_sort_name">Name A–Z</string>
     <string name="lists_sort_favorites">Favorites first</string>
     <string name="lists_sort_most_used">Most used</string>
+    <string name="lists_sort_suggested">Suggested</string>
 
     <plurals name="lists_folder_all_description">
         <item quantity="one">All folders, %1$d item</item>

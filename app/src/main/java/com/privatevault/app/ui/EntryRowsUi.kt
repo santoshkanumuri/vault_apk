@@ -108,11 +108,15 @@ internal fun MiniCardSwatch(color: Long, modifier: Modifier = Modifier, width: D
     }
 }
 
-/** Leading visual for an item: card swatch for cards, otherwise a letter avatar in the shared tint. */
+/**
+ * Leading visual for an item: card swatch for cards; a login's or code's website icon ([CodeAvatar]); otherwise a
+ * letter avatar in the shared tint.
+ */
 @Composable
-internal fun EntryLeading(entry: VaultEntry, size: Dp = 36.dp) {
-    if (entry.type == EntryType.CARD) Box(Modifier.size(size), contentAlignment = Alignment.Center) { MiniCardSwatch(entry.color, width = size) }
-    else NuvoriAvatar(entry.title, size = size, site = if (entry.type == EntryType.PASSWORD) com.privatevault.app.security.loginIconSite(entry) else null)
+internal fun EntryLeading(entry: VaultEntry, size: Dp = 36.dp) = when (entry.type) {
+    EntryType.CARD -> Box(Modifier.size(size), contentAlignment = Alignment.Center) { MiniCardSwatch(entry.color, width = size) }
+    EntryType.AUTHENTICATOR -> CodeAvatar(entry, size = size)
+    else -> NuvoriAvatar(entry.title, size = size, site = if (entry.type == EntryType.PASSWORD) com.privatevault.app.security.loginIconSite(entry) else null)
 }
 
 @Composable
@@ -133,6 +137,12 @@ internal fun PasskeyMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
  * them and [EntryListRow] shows the [MostUsedBadge] on those rows; other lists show none.
  */
 internal val LocalMostUsedLogins = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
+ * How often each login was used on every synced device, by id. Only the Passwords list provides it, and only while
+ * "Show use counts" is on; [EntryListRow] then shows "12 uses" on rows without another trailing text.
+ */
+internal val LocalUseCounts = compositionLocalOf<Map<String, Int>> { emptyMap() }
 
 /**
  * The standard item row: avatar, title with favorite star, one-line subtitle and a chevron, drawn as one
@@ -157,8 +167,10 @@ internal fun EntryListRow(
     val container = if (selected) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
     val passkey = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalPasskeyLogins.current
     val mostUsed = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalMostUsedLogins.current
+    val uses = if (trailing == null && item.entry.type == EntryType.PASSWORD) LocalUseCounts.current[item.entry.id] ?: 0 else 0
     val description = (contentDescription ?: "Open ${item.entry.type.legacyLabel()}: ${item.entry.title}") +
-        (if (mostUsed) ". Most used" else "") + if (passkey) ". Passkey saved" else ""
+        (if (mostUsed) ". Most used" else "") + (if (passkey) ". Passkey saved" else "") +
+        if (uses > 0) ". Used $uses ${if (uses == 1) "time" else "times"}" else ""
     Row(
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
@@ -187,6 +199,8 @@ internal fun EntryListRow(
         }
         if (trailing != null) Text(trailing, Modifier.padding(start = 8.dp), color = trailingColor ?: scheme.error,
             style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        else if (uses > 0) Text(if (uses == 1) "1 use" else "$uses uses", Modifier.padding(start = 8.dp),
+            color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = .7f),
             modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }

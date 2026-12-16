@@ -114,7 +114,8 @@ private val searchablePages: List<SearchablePage> by lazy {
 
 /**
  * Everything search can find, in [SearchKind] order. Item fields are the ones every list already searched
- * ([searchFields]); rows show [entrySubtitle], what the lists show. [help] is [helpSearchAnswers].
+ * ([searchFields]); rows show [entrySubtitle], what the lists show. [help] is [helpSearchAnswers]. [mostUsed] and
+ * [passkeyLogins] are the logins with the flame and with a passkey mark, which rank and show as in the lists.
  */
 internal fun buildSearchIndex(
     resources: Resources,
@@ -123,13 +124,17 @@ internal fun buildSearchIndex(
     passkeys: List<PasskeySummary>,
     signIns: List<SignInMethod>,
     help: List<Triple<Int, String, String>>,
+    mostUsed: Set<String> = emptySet(),
+    passkeyLogins: Set<String> = emptySet(),
 ): SearchIndex {
     val hits = ArrayList<SearchHit>(entries.size + folders.size + passkeys.size + signIns.size + help.size + 16)
     entries.forEach { item ->
         val entry = item.entry
         hits += SearchHit(
             SearchDoc(entry.type.searchKind, entry.id, entry.title, entrySubtitle(item), searchFields(item),
-                entry.favorite, entry.updatedAt, entry.lastOpenedAt),
+                entry.favorite, entry.updatedAt, entry.lastOpenedAt,
+                mostUsed = entry.type == EntryType.PASSWORD && entry.id in mostUsed,
+                passkey = entry.type == EntryType.PASSWORD && entry.id in passkeyLogins),
             SearchTarget.Item(entry.id, entry.type), entry = entry)
     }
     // Folders the lists filter by. Card folders have no list to open, so they stay out.

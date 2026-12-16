@@ -130,7 +130,7 @@
     <string name="check_backup">Check backup</string>
     <string name="choose_a_question_for_steps_and_a_shortc">Choose a question for steps and a shortcut to the right screen.</string>
     <string name="linked_native_apps_and_exact_https_sites">Linked native apps and exact HTTPS sites in verified Chrome and Brave releases can offer logins. Supported browser forms can offer Save after you unlock and confirm. The Quick copy tile still works with another provider.</string>
-    <string name="logins_you_fill_most_on_this_phone_come">Logins you fill most on this phone come first, and one per site is marked Most used. The counts stay on this phone.</string>
+    <string name="logins_you_fill_most_on_this_phone_come">Logins you use most come first, and one per site is marked Most used. Nuvori counts each fill and passkey sign-in on all your synced devices together.</string>
     <string name="in_chrome_or_brave_enable_autofill_using">In Chrome or Brave, enable autofill using another service in the browser\'s settings. The browser must expose Android autofill fields. HTTP pages, mismatched subdomains, ambiguous forms and unverified browsers are rejected.</string>
     <string name="embedded_app_pages">Embedded app pages</string>
     <string name="in_app_webviews_require_you_to_choose_a">In-app WebViews require you to choose a login after unlocking. The containing app can read filled credentials; approve only apps you trust. A website link does not authorize an embedded app. If nothing appears, open the page in Chrome or Brave, or copy from the Quick copy tile.</string>
@@ -597,7 +597,7 @@
     <string name="choose_what_you_see_after_unlocking_a_lo">Choose what you see after unlocking a login suggestion.</string>
     <string name="copy_linked_code_after_filling">Copy linked code after filling</string>
     <string name="off_by_default_after_you_pick_a_login_nu">Off by default. After you pick a login, Nuvori fills its linked authenticator code on the next screen when the app or site has a code field Nuvori recognizes. Turn this on as a fallback to also put the code on the clipboard for 30 seconds. Your keyboard and the app in front can read the clipboard.</string>
-    <string name="clear_most_used">Clear Most used</string>
+    <string name="clear_most_used">Reset use counts</string>
     <string name="notices">Notices</string>
     <string name="remind_me_how_i_signed_in">Remind me how I signed in</string>
     <string name="on_by_default_when_nuvori_for_windows_re">On by default. When Nuvori for Windows remembered that you used \"Continue with Google\" or another provider on a site, Autofill there shows \"Last time: Google · your account\". It never fills a password. Tapping it fills only that account, into an empty account field you are in.</string>

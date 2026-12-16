@@ -24,6 +24,17 @@ class EverythingSearchTest {
 
     private fun ids(results: SearchResults) = results.groups.map { group -> group.kind to group.docs.map { it.id } }
 
+    @Test fun equalMatchesPutTheFlameThenAPasskeyBeforeTheMoreRecentlyChanged() {
+        fun login(id: String, changedAt: Long, mostUsed: Boolean = false, passkey: Boolean = false, title: String = "Shop") =
+            SearchDoc(SearchKind.PASSWORDS, id, title, "", listOfNotNull(WordSearch.field(title, SearchWeights.TITLE)),
+                changedAt = changedAt, mostUsed = mostUsed, passkey = passkey)
+        val logins = listOf(login("recent", 9), login("passkey", 1, passkey = true), login("flame", 1, mostUsed = true),
+            login("both", 1, mostUsed = true, passkey = true), login("longer", 99, mostUsed = true, title = "Shop Two"))
+        // The match decides first: an exact title beats a longer one even with the flame.
+        val order = EverythingSearch.search(logins, "shop", null).groups.single().docs.map { it.id }
+        assertEquals(listOf("both", "flame", "passkey", "recent", "longer"), order)
+    }
+
     @Test fun aBlankQueryFindsNothingAndListsNoGroups() {
         val results = EverythingSearch.search(docs, "   ", SearchKind.PASSWORDS)
         assertTrue(results.blank)

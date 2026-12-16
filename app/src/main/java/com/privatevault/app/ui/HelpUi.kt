@@ -33,7 +33,13 @@ private data class HelpAnswer(val question: String, val answer: String,
     val destination: String? = null, val action: String? = null, val section: String? = null,
     val questionId: Int = 0, val answerId: Int = 0)
 
-private val helpAnswers = listOf(
+/** Questions about Auto sync, which the Google Play build doesn't have (LanSyncService.autoSyncAvailable). */
+private val autoSyncQuestions = setOf("How do I pause automatic sync?", "Why is the sync notification visible?")
+
+private val helpAnswers get() = allHelpAnswers.filter {
+    com.privatevault.app.sync.LanSyncService.autoSyncAvailable || it.question !in autoSyncQuestions }
+
+private val allHelpAnswers = listOf(
     HelpAnswer("I lost or reset my phone",
         "Only changes that reached another of your devices, or a backup, can come back. A paired device usually has newer changes than a backup. Treat a reset phone as a new phone.\n\n" +
             "If the lost phone wasn't the managing device:\n" +

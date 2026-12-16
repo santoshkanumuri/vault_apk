@@ -97,9 +97,12 @@ internal fun folderMatches(folder: VaultGroup, query: String): Boolean {
  * use score for an id ([ListSort.MOST_USED]).
  */
 internal fun typeList(index: VaultSearchIndex, folderId: String?, query: String, sort: ListSort,
-    uses: (String) -> Double = { 0.0 }): List<EntryWithDetails> {
+    uses: (String) -> Double = { 0.0 }, mostUsed: (String) -> Boolean = { false },
+    passkey: (String) -> Boolean = { false }): List<EntryWithDetails> {
     val inFolder = if (folderId == null) index.items else index.items.filter { item -> item.groups.any { it.id == folderId } }
-    val keys = { item: EntryWithDetails -> OrderKeys(item.entry.title, item.entry.updatedAt, item.entry.favorite, uses(item.entry.id)) }
+    val keys = { item: EntryWithDetails ->
+        OrderKeys(item.entry.title, item.entry.updatedAt, item.entry.favorite, uses(item.entry.id), mostUsed(item.entry.id), passkey(item.entry.id))
+    }
     if (WordSearch.tokenize(query).isEmpty()) return ListOrder.sorted(inFolder, sort, keys = keys)
     val matches = index.matches(inFolder, query)
     val score = matches.associate { it.first.entry.id to it.second }

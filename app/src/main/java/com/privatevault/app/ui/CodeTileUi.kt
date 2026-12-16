@@ -99,7 +99,7 @@ internal fun CodeTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
         shape = NuvoriShapes.Card, color = scheme.raised, border = BorderStroke(1.dp, scheme.hairline)) {
         Row(Modifier.padding(start = 14.dp, end = if (open != null) 2.dp else 10.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            NuvoriAvatar(entry.title, size = 36.dp)
+            CodeAvatar(entry, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

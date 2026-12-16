@@ -838,8 +838,21 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         }
     }
 
-    // 4. Automatic sync.
-    if (devices.isNotEmpty()) SettingsSection(stringResource(R.string.automatic_sync),
+    // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
+    if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
+        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now. " +
+            "To keep devices in sync while Nuvori is closed, turn on Google Drive sync below.") {
+        var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
+        SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
+            syncOnOpen = on
+            SyncOnOpen.setEnabled(context, on)
+            viewModel.notify(if (on) "Nuvori syncs each time you open it" else "Opening Nuvori no longer starts a sync",
+                StatusKind.SUCCESS)
+        }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive."
+            else "Off. Opening Nuvori doesn't start a check. Saving a change or tapping Sync now still checks.")
+        viewModel.deviceSyncQueueStatus()?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+    }
+    if (devices.isNotEmpty() && LanSyncService.autoSyncAvailable) SettingsSection(stringResource(R.string.automatic_sync),
         description = stringResource(R.string.nuvori_checks_your_paired_devices_while)) {
         SettingsSwitchRow(stringResource(R.string.automatic_sync), autoOn, setAutomatic,
             description = if (autoOn) "On. Checks every $intervalLabel."

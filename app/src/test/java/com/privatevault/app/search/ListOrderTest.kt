@@ -5,10 +5,11 @@ import org.junit.Test
 import java.util.Locale
 
 class ListOrderTest {
-    private class Item(val title: String, val updatedAt: Long = 0, val favorite: Boolean = false, val uses: Double = 0.0)
+    private class Item(val title: String, val updatedAt: Long = 0, val favorite: Boolean = false, val uses: Double = 0.0,
+        val mostUsed: Boolean = false, val passkey: Boolean = false)
 
     private fun order(items: List<Item>, sort: ListSort) =
-        ListOrder.sorted(items, sort, Locale.ENGLISH) { OrderKeys(it.title, it.updatedAt, it.favorite, it.uses) }.map { it.title }
+        ListOrder.sorted(items, sort, Locale.ENGLISH) { OrderKeys(it.title, it.updatedAt, it.favorite, it.uses, it.mostUsed, it.passkey) }.map { it.title }
 
     @Test fun namesSortLikeAPersonReadsThem() {
         val items = listOf("Zoe", "Émile", "apple", "Banana", "Account 10", "Account 2", "elsa").map { Item(it) }
@@ -49,8 +50,8 @@ class ListOrderTest {
 
     @Test fun savedChoicesReadBackAndUnknownOnesFallBack() {
         // The keys are what a choice is saved as; changing one would forget everyone's choice.
-        assertEquals(listOf("recent", "name", "favorites", "most_used"), ListSort.entries.map { it.key })
-        ListSort.entries.forEach { assertEquals(it, ListSort.fromKey(it.key, codes = true)) }
+        assertEquals(listOf("recent", "name", "favorites", "most_used", "suggested"), ListSort.entries.map { it.key })
+        ListSort.entries.forEach { assertEquals(it, ListSort.fromKey(it.key, codes = it != ListSort.SUGGESTED, logins = it == ListSort.SUGGESTED)) }
         assertEquals(ListSort.NAME, ListSort.fromKey("name", codes = false))
         assertEquals(ListSort.RECENT, ListSort.fromKey("most_used", codes = false))
         assertEquals(ListSort.RECENT, ListSort.fromKey(null, codes = false))
@@ -67,5 +68,22 @@ class ListOrderTest {
     @Test fun shortListsComeBackAsTheyAre() {
         assertEquals(emptyList<String>(), order(emptyList(), ListSort.NAME))
         assertEquals(listOf("Only"), order(listOf(Item("Only")), ListSort.MOST_USED))
+    }
+
+    @Test fun suggestedPutsStarsThenTheFlameThenPasskeysThenNames() {
+        val items = listOf(Item("Zed"), Item("Bank", passkey = true), Item("Mail", mostUsed = true, uses = 1.0),
+            Item("Work", favorite = true), Item("Apple"), Item("Shop", mostUsed = true, passkey = true, uses = 9.0))
+        // The flame comes before a passkey, and a flame with a passkey before a flame alone; then names, not counts.
+        assertEquals(listOf("Work", "Shop", "Mail", "Bank", "Apple", "Zed"), order(items, ListSort.SUGGESTED))
+    }
+
+    @Test fun loginsOfferSuggestedFirstAndKeepAChoiceMadeBefore() {
+        assertEquals(ListSort.SUGGESTED, ListSort.default(codes = false, logins = true))
+        assertEquals(listOf(ListSort.SUGGESTED, ListSort.MOST_USED, ListSort.RECENT, ListSort.NAME, ListSort.FAVORITES),
+            ListSort.options(codes = false, logins = true))
+        assertEquals(ListSort.RECENT, ListSort.fromKey("recent", codes = false, logins = true))
+        assertEquals(ListSort.SUGGESTED, ListSort.fromKey(null, codes = false, logins = true))
+        // Other lists don't offer it.
+        assertEquals(ListSort.RECENT, ListSort.fromKey("suggested", codes = false))
     }
 }

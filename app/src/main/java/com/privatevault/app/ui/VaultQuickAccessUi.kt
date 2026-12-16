@@ -88,6 +88,8 @@ internal fun ColumnScope.VaultQuickAccessContent(
     val matches = quickCopyMatches(pool, category, search, usage)
     // Chosen from every saved password so a search never moves it (MostUsedRule: at most one per site).
     val mostUsed = remember(entries, usage) { mostUsedLogins(entries, usage) }
+    // Each code's website, for its icon, as in the app (codeIconSites).
+    val codeSites = remember(entries) { codeIconSites(entries) }
     CategoryButtons(category, entries) { selected ->
         category = selected; search = ""
         tabStore?.save?.invoke(selected.ordinal)
@@ -121,7 +123,9 @@ internal fun ColumnScope.VaultQuickAccessContent(
         items(matches, key = { it.id }) { entry ->
             when (category) {
                 QuickCategory.PASSWORDS -> PasswordCopyCard(entry, entries, entry.id in mostUsed, copy)
-                QuickCategory.CODES -> TotpTile(entry, { _, _ -> copy(entry, QuickField.CODE) }, {}, initiallyMasked = true)
+                QuickCategory.CODES -> androidx.compose.runtime.CompositionLocalProvider(LocalCodeIconSites provides codeSites) {
+                    TotpTile(entry, { _, _ -> copy(entry, QuickField.CODE) }, {}, initiallyMasked = true)
+                }
                 QuickCategory.CARDS -> CardCopyCard(entry, copy)
                 QuickCategory.QUESTIONS -> QuestionCopyCard(entry, copy)
             }

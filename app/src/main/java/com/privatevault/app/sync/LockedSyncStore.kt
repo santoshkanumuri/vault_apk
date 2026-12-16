@@ -756,6 +756,12 @@ internal class LockedSyncStore(private val context: Context,
         return AppearanceSyncRules.gateOpen(mirror.localDeviceId, mirror.members, mirror.peerFeatures)
     }
 
+    /** The same gate for this device's usage record ([ItemUsageSyncRules.gateOpen]). */
+    @Synchronized fun itemUsageSyncOpen(): Boolean {
+        val mirror = snapshot() ?: return false
+        return ItemUsageSyncRules.gateOpen(mirror.localDeviceId, mirror.members, mirror.peerFeatures)
+    }
+
     /** The same gate for sign-in method changes ([SignInMethodSyncRules.gateOpen]). */
     @Synchronized fun signInMethodSyncOpen(): Boolean {
         val mirror = snapshot() ?: return false

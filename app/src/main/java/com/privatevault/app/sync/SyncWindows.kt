@@ -40,13 +40,23 @@ internal object SyncWindows {
      * off (index divisible by [BACKOFF_EVERY]), so two phones that both backed off still meet. Other devices keep
      * every window, and a window that reaches anyone resets the count.
      */
-    fun shouldJoin(index: Long, missedInARow: Int): Boolean =
-        missedInARow < BACKOFF_AFTER || Math.floorMod(index, BACKOFF_EVERY) == 0L
+    fun shouldJoin(index: Long, missedInARow: Int, every: Int = 1): Boolean =
+        Math.floorMod(index, everyOf(every)) == 0L &&
+            (missedInARow < BACKOFF_AFTER || Math.floorMod(index, BACKOFF_EVERY) == 0L)
+
+    /**
+     * How often this phone wakes, in windows: 1 (every 15 minutes), 2 (30 minutes) or 4 (an hour). Only windows whose
+     * index is a multiple of it, so a phone set to an hour shares its windows with every other device's: one on
+     * 30 minutes or 15 wakes then too, and Nuvori for Windows dials in every window.
+     */
+    val EVERY_CHOICES = listOf(1, 2, 4)
+
+    private fun everyOf(every: Int): Long = (if (every in EVERY_CHOICES) every else 1).toLong()
 
     /** The next window after [nowMs] this phone joins ([shouldJoin]); at most [BACKOFF_EVERY] periods ahead. */
-    fun nextJoinedStartMs(vaultId: String, nowMs: Long, missedInARow: Int): Long {
+    fun nextJoinedStartMs(vaultId: String, nowMs: Long, missedInARow: Int, every: Int = 1): Long {
         var next = index(vaultId, nowMs) + 1
-        while (!shouldJoin(next, missedInARow)) next++
+        while (!shouldJoin(next, missedInARow, every)) next++
         return startOf(vaultId, next)
     }
 }

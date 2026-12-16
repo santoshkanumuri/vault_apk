@@ -58,6 +58,18 @@ internal object SyncWindowScheduler {
         Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
             .setData(android.net.Uri.parse("package:" + context.packageName))
 
+    private const val EVERY = "sync_windows_every"
+
+    /** How often this phone wakes, in 15-minute windows ([SyncWindows.EVERY_CHOICES]); 1 by default. */
+    fun every(context: Context): Int = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        .getInt(EVERY, 1).takeIf { it in SyncWindows.EVERY_CHOICES } ?: 1
+
+    fun setEvery(context: Context, every: Int) {
+        require(every in SyncWindows.EVERY_CHOICES)
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(EVERY, every).apply()
+        Thread { arm(context.applicationContext) }.start()
+    }
+
     private fun missed(context: Context): Int =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(MISSED, 0)
 
@@ -89,7 +101,7 @@ internal object SyncWindowScheduler {
             runCatching { alarms.cancel(pendingIntent(app)) }
             return
         }
-        val at = SyncWindows.nextJoinedStartMs(vaultId, System.currentTimeMillis(), missed(app))
+        val at = SyncWindows.nextJoinedStartMs(vaultId, System.currentTimeMillis(), missed(app), every(app))
         val intent = pendingIntent(app)
         // An exact alarm can be refused when the permission was just taken back; the inexact one still works.
         val exact = exactAllowed(app) && runCatching {

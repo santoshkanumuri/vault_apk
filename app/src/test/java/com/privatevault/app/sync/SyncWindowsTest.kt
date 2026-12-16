@@ -59,4 +59,22 @@ class SyncWindowsTest {
         assertTrue(joined > now && joined - now <= SyncWindows.PERIOD_MS * SyncWindows.BACKOFF_EVERY)
         assertEquals(SyncWindows.nextStartMs(vault, now), SyncWindows.nextJoinedStartMs(vault, now, 0))
     }
+
+    @Test fun aPhoneSetToThirtyMinutesOrAnHourWakesInWindowsEveryDeviceShares() {
+        val vault = "group"
+        val now = 1_797_456_123_456
+        (0L..15L).forEach { index ->
+            // A slower phone's windows are always windows a faster one keeps, so devices on different settings meet.
+            if (SyncWindows.shouldJoin(index, 0, 4)) assertTrue(SyncWindows.shouldJoin(index, 0, 2))
+            if (SyncWindows.shouldJoin(index, 0, 2)) assertTrue(SyncWindows.shouldJoin(index, 0, 1))
+        }
+        listOf(1, 2, 4).forEach { every ->
+            val next = SyncWindows.nextJoinedStartMs(vault, now, 0, every)
+            assertEquals(0L, Math.floorMod(SyncWindows.index(vault, next), every.toLong()))
+            assertTrue(next > now && next - now <= SyncWindows.PERIOD_MS * every)
+        }
+        // Backing off on top of an hour stays hourly; an unknown setting counts as every window.
+        assertEquals(SyncWindows.nextJoinedStartMs(vault, now, 0, 4), SyncWindows.nextJoinedStartMs(vault, now, 9, 4))
+        assertEquals(SyncWindows.nextStartMs(vault, now), SyncWindows.nextJoinedStartMs(vault, now, 0, 3))
+    }
 }

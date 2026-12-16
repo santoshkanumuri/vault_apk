@@ -841,18 +841,31 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
     if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
         description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, " +
-            "and every 15 minutes in the background, at times your devices agree on. Google Drive sync below also " +
+            "and in the background, at times your devices agree on. Google Drive sync below also " +
             "keeps devices in sync when they aren't on the same Wi-Fi.") {
         // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
         var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
         SettingsSwitchRow("Sync on Wi-Fi in the background", windowsOn, { on ->
             windowsOn = on
             com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
-            viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi every 15 minutes"
+            viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
                 else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
-        }, description = if (windowsOn) "On. Every 15 minutes, also while your phone is locked. Checks less often " +
-            "when no device has answered for an hour, and as usual again once you open Nuvori."
+        }, description = if (windowsOn) "On. Also while your phone is locked. Checks only hourly when no device has " +
+            "answered for an hour, and as chosen again once you open Nuvori."
             else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
+        if (windowsOn) {
+            // Every 15 minutes, 30 minutes or an hour, always at windows the other devices keep too (SyncWindows).
+            var every by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.every(context)) }
+            Text("Check in the background every", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour").forEach { (option, label) ->
+                    FilterChip(selected = every == option, onClick = {
+                        every = option
+                        com.privatevault.app.sync.SyncWindowScheduler.setEvery(context, option)
+                    }, label = { Text(label) })
+                }
+            }
+        }
         val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
         if (windowsOn && exactAlarmPage != null && !com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) {
             Text("Android may start these checks a few minutes late, so your devices can miss each other. " +

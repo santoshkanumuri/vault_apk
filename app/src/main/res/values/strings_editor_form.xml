@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The add and edit screens for passwords, codes, security questions, autofill details and notes (EditorFormUi.kt,
+     VaultUi.kt's EntryEditor, AuthenticatorUi.kt's AuthenticatorEditor). -->
+<resources>
+    <string name="ef_add_password">Add password</string>
+    <string name="ef_edit_password">Edit password</string>
+    <string name="ef_add_code">Add code</string>
+    <string name="ef_edit_code">Edit code</string>
+    <string name="ef_add_question">Add security question</string>
+    <string name="ef_edit_question">Edit security question</string>
+    <string name="ef_add_profile">Add autofill details</string>
+    <string name="ef_edit_profile">Edit autofill details</string>
+    <string name="ef_add_note">Add note</string>
+    <string name="ef_edit_note">Edit note</string>
+    <string name="ef_save_password">Save password</string>
+    <string name="ef_save_code">Save code</string>
+    <string name="ef_save_question">Save question</string>
+    <string name="ef_save_profile">Save details</string>
+    <string name="ef_save_note">Save note</string>
+    <string name="ef_save_changes">Save changes</string>
+
+    <string name="ef_more_details">More details</string>
+    <string name="ef_more_details_open">Hide more details</string>
+    <string name="ef_more_details_closed">Show more details</string>
+    <string name="ef_more_hint">Notes, photos, tags and more</string>
+    <string name="ef_more_hint_login">Linked websites, notes, photos and more</string>
+    <string name="ef_more_hint_note">Photos, tags and more</string>
+    <string name="ef_more_hint_code">Notes, photos, linked apps and more</string>
+    <string name="ef_folder">Folder</string>
+
+    <string name="ef_section_sign_in">Sign-in details</string>
+    <string name="ef_section_name">Name</string>
+    <string name="ef_section_apps_codes">Apps and codes</string>
+    <string name="ef_section_question">Question</string>
+    <string name="ef_section_profile">Profile</string>
+    <string name="ef_section_contact">Name and contact</string>
+    <string name="ef_section_address">Address</string>
+    <string name="ef_section_note">Note</string>
+    <string name="ef_section_scan">Set up from a QR code</string>
+    <string name="ef_section_code">Code details</string>
+
+    <string name="ef_website">Website</string>
+    <string name="ef_username">Username or email</string>
+    <string name="ef_name">Name</string>
+    <string name="ef_name_placeholder">e.g. GitHub</string>
+    <string name="ef_name_hint_site">Leave it empty to use %1$s.</string>
+    <string name="ef_name_hint_question">Leave it empty to use the question.</string>
+    <string name="ef_question_name_placeholder">e.g. Bank</string>
+    <string name="ef_profile_name">Profile name</string>
+    <string name="ef_profile_name_placeholder">e.g. Home</string>
+    <string name="ef_note_title">Title</string>
+    <string name="ef_service_placeholder">e.g. GitHub</string>
+    <string name="ef_account_placeholder">name@example.com</string>
+    <string name="ef_setup_key_hint">The text key shown under the QR code when you turn on two-step sign-in.</string>
+    <string name="ef_scan_qr">Scan QR code</string>
+    <string name="ef_import_qr">Use a QR image</string>
+    <string name="ef_code_settings">Code settings</string>
+    <string name="ef_code_settings_hint">Most sites use the standard settings.</string>
+    <string name="ef_code_settings_open">Hide code settings</string>
+    <string name="ef_code_settings_closed">Show code settings</string>
+    <string name="ef_algorithm">Algorithm</string>
+    <string name="ef_digits">Digits</string>
+    <string name="ef_period">Seconds per code</string>
+
+    <string name="ef_error_fields">Check the highlighted fields.</string>
+    <string name="ef_error_name">Add a name.</string>
+    <string name="ef_error_name_or_site">Add a name or a website.</string>
+    <string name="ef_error_password">Add a password.</string>
+    <string name="ef_error_question">Add the question.</string>
+    <string name="ef_error_answer">Add the answer.</string>
+    <string name="ef_error_profile_empty">Fill in at least one detail.</string>
+    <string name="ef_error_note_title">Add a title.</string>
+    <string name="ef_error_note_empty">Write something in the note.</string>
+    <string name="ef_error_setup_key">Enter the setup key: letters A to Z and digits 2 to 7.</string>
+    <string name="ef_error_digits">Use 6 to 8 digits.</string>
+    <string name="ef_error_period">Use 1 to 300 seconds.</string>
+</resources>

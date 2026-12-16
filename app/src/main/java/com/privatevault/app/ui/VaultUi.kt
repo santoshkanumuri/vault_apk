@@ -1958,190 +1958,6 @@ private fun AutofillFormAvailability(refreshCopy: () -> Unit) {
 @Composable private fun EmptyDetail(modifier: Modifier) = Box(modifier, contentAlignment = Alignment.Center) { Text(stringResource(R.string.select_an_entry_to_see_its_details), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f)) }
 
 @Composable
-internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<VaultGroup>, initialGroups: Set<String>, viewModel: VaultViewModel, onDismiss: () -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
-    val photoDraft = rememberPhotoDraftEditor(viewModel)
-    val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
-    // The fields live in the view model's draft, not in the screen (EditorDrafts).
-    val draft = viewModel.editorDrafts.draftFor(existing, type)
-    var title by draft.text("title") { existing?.title.orEmpty() }
-    var primary by draft.text("primary") { existing?.primaryValue.orEmpty() }
-    var secondary by draft.text("secondary") { existing?.secondaryValue.orEmpty() }
-    var tertiary by draft.text("tertiary") { existing?.tertiaryValue.orEmpty() }
-    var fourth by draft.text("fourth") { existing?.fourthValue.orEmpty() }
-    var cardKind by draft.cardKind { existing?.cardKind ?: CardKind.CREDIT }
-    var network by draft.text("network") { existing?.network.orEmpty() }
-    // Linked apps and their signing certificates are kept and restored as a pair.
-    draft.together("linkedApps", "autofillSignatures")
-    var loginApps by draft.text("linkedApps") { existing?.linkedApps.orEmpty() }
-    var loginSignatures by draft.text("autofillSignatures") { existing?.autofillSignatures.orEmpty() }
-    var loginOrigins by draft.text("autofillOrigins") { existing?.autofillOrigins.orEmpty() }
-    // A restored link to an authenticator deleted meanwhile is dropped, so the login still saves.
-    var linkedCode by draft.text("linkedCode", accept = { id -> id.isBlank() ||
-        vaultEntries.any { it.entry.id == id && it.entry.type == EntryType.AUTHENTICATOR } }) { existing?.linkedAuthenticatorId.orEmpty() }
-    val nfcEnabled by viewModel.nfcEnabled.collectAsStateWithLifecycle()
-    val scanning by viewModel.nfcScanning.collectAsStateWithLifecycle()
-    val scanned by viewModel.nfcResult.collectAsStateWithLifecycle()
-    DisposableEffect(Unit) { onDispose { viewModel.cancelNfcScan() } }
-    LaunchedEffect(scanned) {
-        scanned?.let { card ->
-            primary = card.number
-            secondary = card.holder
-            tertiary = card.expiry
-            fourth = ""
-            network = card.network
-            if (title.isBlank()) title = card.network
-            viewModel.consumeNfcResult()
-        }
-    }
-    var notes by draft.text("notes") { existing?.notes.orEmpty() }
-    // Notes are edited as rich text: formatting in fourthValue, plain text in notes (docs/RICH-NOTES-PLAN.md).
-    val noteState = draft.note(type == EntryType.NOTE, existing?.notes.orEmpty(), existing?.fourthValue.orEmpty())
-    KeepDraftEffects(draft, photoDraft, noteState)
-    val noteEmpty by remember(noteState) { derivedStateOf { noteState?.isEmpty ?: true } }
-    val notePalette = rememberRichNotePalette()
-    var noteError by remember { mutableStateOf<String?>(null) }
-    var profile by draft.profile { existing?.autofillProfile() ?: AutofillProfile() }
-    var tags by draft.text("tags") { existing?.tags.orEmpty() }
-    var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
-    val colors = remember(existing?.id) {
-        val counts = viewModel.entries.value.filter { it.entry.type == EntryType.CARD }.groupingBy { it.entry.color }.eachCount()
-        colorsByUsage(counts)
-    }
-    var color by draft.color { existing?.color ?: colors.first().value }
-    val usedCardColors = remember(existing?.id) {
-        CardColorMath.usedColors(viewModel.entries.value.filter { it.entry.type == EntryType.CARD && it.entry.id != existing?.id }.map { it.entry.color })
-    }
-    val valid = title.isNotBlank() && when (type) { EntryType.CARD -> primary.isNotBlank(); EntryType.QUESTION -> primary.isNotBlank() && secondary.isNotBlank(); EntryType.PASSWORD -> secondary.isNotBlank(); EntryType.NOTE -> !noteEmpty; EntryType.AUTHENTICATOR -> false; EntryType.AUTOFILL -> profile.hasValue }
-
-    BackHandler(onBack = onDismiss)
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BackIcon(onDismiss)
-                    Text(if (existing == null) "Add ${type.label()}" else "Edit ${type.label()}",
-                        Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = {
-                    val edited = (existing ?: VaultEntry(type = type, title = title)).copy(title = title.trim(), primaryValue = if (type == EntryType.AUTOFILL) profile.encode() else primary.trim(), secondaryValue = if (type == EntryType.CARD) secondary.trim() else secondary, tertiaryValue = tertiary.trim(), fourthValue = fourth.trim(), cardKind = cardKind, network = network.trim(), notes = notes.trim(), tags = tags.trim(), color = color, linkedApps = loginApps, autofillSignatures = loginSignatures, autofillOrigins = loginOrigins, linkedAuthenticatorId = linkedCode)
-                    val saved = if (noteState == null) edited else try { RichNotes.applyTo(edited, noteState.document()) }
-                        catch (error: RichNoteTooLargeException) { noteError = error.message; null }
-                    if (saved != null) onSave(saved, selectedGroups, photoDraft.takeForSave())
-                    }, enabled = valid && !photoDraft.busy, modifier = Modifier.size(48.dp)) {
-                        Icon(NuvoriIcons.Check, contentDescription = stringResource(R.string.save_entry))
-                    }
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                OutlinedTextField(
-                    title,
-                    { title = it },
-                    label = { Text(when (type) { EntryType.CARD -> "Card label"; EntryType.NOTE -> "Note title"; EntryType.AUTOFILL -> "Profile label"; else -> "Service" }) },
-                    trailingIcon = if (type == EntryType.CARD && nfcEnabled) {{
-                        IconButton(onClick = viewModel::requestNfcScan, modifier = Modifier.size(48.dp)) {
-                            Icon(NuvoriIcons.Nfc, contentDescription = stringResource(R.string.scan_card_with_nfc), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }} else null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            when (type) {
-                EntryType.CARD -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.card_type), style = MaterialTheme.typography.labelLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CardKind.entries.forEach { kind ->
-                                    FilterChip(selected = cardKind == kind, onClick = { cardKind = kind }, label = { Text(kind.label()) })
-                                }
-                            }
-                        }
-                    }
-                    item { OutlinedTextField(primary, { primary = it.filter(Char::isDigit).take(19); network = cardNetwork(primary) }, label = { Text(stringResource(R.string.card_number)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(network, { network = it.take(40) }, label = { Text(stringResource(R.string.network)) }, placeholder = { Text(stringResource(R.string.visa_mastercard_rupay)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(secondary, { secondary = it }, label = { Text(stringResource(R.string.name_on_card)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(tertiary, { tertiary = it.take(7) }, label = { Text(stringResource(R.string.expiry_date)) }, placeholder = { Text(stringResource(R.string.mm_yy)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(fourth, { fourth = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.cvv)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()) }
-                    item {
-                        CardColorPicker(color = color, onColor = { color = it }, used = usedCardColors,
-                            title = title, lastDigits = primary.takeLast(4))
-                    }
-                }
-                EntryType.PASSWORD -> {
-                    item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.username)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { SecretField(stringResource(R.string.password), secondary,
-                        supporting = passwordReuseHint(existing?.id, secondary, tertiary, title, vaultEntries)) { secondary = it } }
-                    item { OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.website_url)) }, supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                    item { LinkedWebsitesEditor(tertiary, loginOrigins) { loginOrigins = it } }
-                    item { LoginOptions(loginApps, loginSignatures, linkedCode,
-                        vaultEntries.map { it.entry }.filter { it.type == EntryType.AUTHENTICATOR },
-                        onApps = { apps, signatures -> loginApps = apps; loginSignatures = signatures },
-                        onCode = { linkedCode = it }, onGenerated = { secondary = it }) }
-                }
-                EntryType.QUESTION -> {
-                    item { OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.security_question)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { SecretField(stringResource(R.string.answer), secondary) { secondary = it } }
-                }
-                EntryType.AUTOFILL -> {
-                    item { Text(stringResource(R.string.choose_which_details_to_save_nuvori_fill), style = MaterialTheme.typography.bodySmall) }
-                    item { OutlinedTextField(profile.name, { profile = profile.copy(name = it) }, label = { Text(stringResource(R.string.full_name)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.email, { profile = profile.copy(email = it) }, label = { Text(stringResource(R.string.email)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.phone, { profile = profile.copy(phone = it) }, label = { Text(stringResource(R.string.mobile_number)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.address1, { profile = profile.copy(address1 = it) }, label = { Text(stringResource(R.string.address_line_1)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.address2, { profile = profile.copy(address2 = it) }, label = { Text(stringResource(R.string.address_line_2)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.unit, { profile = profile.copy(unit = it) }, label = { Text(stringResource(R.string.flat_or_unit_number)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.city, { profile = profile.copy(city = it) }, label = { Text(stringResource(R.string.city)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.state, { profile = profile.copy(state = it) }, label = { Text(stringResource(R.string.state_or_region)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.postalCode, { profile = profile.copy(postalCode = it) }, label = { Text(stringResource(R.string.pin_or_postal_code)) }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(profile.country, { profile = profile.copy(country = it) }, label = { Text(stringResource(R.string.country)) }, modifier = Modifier.fillMaxWidth()) }
-                }
-                EntryType.NOTE, EntryType.AUTHENTICATOR -> Unit
-            }
-            if (noteState != null) {
-                if (noteState.source == RichNoteSource.DIVERGED || noteState.source == RichNoteSource.NEWER_VERSION)
-                    item(key = "note-notice") { RichNoteFallbackNotice(noteState.source) }
-                richNoteEditorItems(noteState, notePalette)
-            } else item { OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.notes)) }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
-            item { PhotoDraftControls(photoDraft, viewModel) }
-            item { OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags)) }, placeholder = { Text(stringResource(R.string.travel_business_banking)) }, modifier = Modifier.fillMaxWidth()) }
-            if (type != EntryType.CARD && groups.any { it.folderType == type }) item {
-                Column { Text(stringResource(R.string.folder), style = MaterialTheme.typography.labelMedium)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item { FilterChip(selectedGroups.none { id -> groups.any { it.id == id && it.folderType != null } },
-                            { selectedGroups = selectedGroups.filterNot { id -> groups.any { it.id == id && it.folderType != null } }.toSet() }, { Text(stringResource(R.string.none)) }) }
-                        items(groups.filter { it.folderType == type }, key = { it.id }) { folder ->
-                            FilterChip(folder.id in selectedGroups, {
-                                selectedGroups = selectedGroups.filterNot { id -> groups.any { it.id == id && it.folderType != null } }.toSet() + folder.id
-                            }, { Text(folder.name) }, leadingIcon = { Icon(NuvoriIcons.Folder, null, modifier = Modifier.size(16.dp)) })
-                        }
-                    }
-                }
-            }
-            if (groups.any { it.folderType == null }) item {
-                Column { Text(stringResource(R.string.groups), style = MaterialTheme.typography.labelMedium); groups.filter { it.folderType == null }.forEach { group ->
-                    Row(Modifier.fillMaxWidth().clickable { selectedGroups = toggle(selectedGroups, group.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(group.id in selectedGroups, { selectedGroups = toggle(selectedGroups, group.id) }); Text(group.name)
-                    }
-                } }
-            }
-                }
-                if (noteState != null) RichNoteToolbar(noteState)
-            }
-    }
-    noteError?.let { message ->
-        AlertDialog(onDismissRequest = { noteError = null }, title = { Text(stringResource(R.string.note_not_saved)) }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = { noteError = null }) { Text(stringResource(R.string.ok)) } })
-    }
-    if (scanning) AlertDialog(
-        properties = wideDialogProperties,
-        onDismissRequest = viewModel::cancelNfcScan,
-        title = { Text(stringResource(R.string.hold_your_card_against_the_phone)) },
-        text = { Text(stringResource(R.string.keep_the_contactless_card_still_against)) },
-        confirmButton = { TextButton(onClick = viewModel::cancelNfcScan) { Text(stringResource(R.string.cancel_scan)) } }
-    )
-}
-
-@Composable
 internal fun GroupManager(
     groups: List<VaultGroup>, entries: List<EntryWithDetails>, viewModel: VaultViewModel,
     copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit,
@@ -3056,7 +2872,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
 
 @Composable
 internal fun SecretField(label: String, value: String, error: String? = null, supporting: String? = null,
-    onDone: (() -> Unit)? = null, onValue: (String) -> Unit) {
+    onDone: (() -> Unit)? = null, modifier: Modifier = Modifier, onValue: (String) -> Unit) {
     var visible by remember { mutableStateOf(false) }
     val name = label.replaceFirstChar { it.lowercase() }
     val helper = error ?: supporting
@@ -3074,7 +2890,7 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
             imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     )
 }
 

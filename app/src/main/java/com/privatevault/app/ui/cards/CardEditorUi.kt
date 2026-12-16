@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,43 +164,46 @@ internal fun CardEditor(
     val photoDraft = rememberPhotoDraftEditor(viewModel)
     val today = rememberWalletToday()
     val reduceMotion = rememberReduceMotion()
-    val context = LocalContext.current
     // With TalkBack on, focus never jumps to the next field by itself.
-    val touchExploring = remember(context) {
-        runCatching { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
-            .getOrDefault(false)
-    }
+    val touchExploring = rememberTouchExploring()
     val nfcEnabled by viewModel.nfcEnabled.collectAsStateWithLifecycle()
-    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
-    var digits by remember { mutableStateOf(existing?.primaryValue.orEmpty().filter(Char::isDigit).take(19)) }
-    var holder by remember { mutableStateOf(existing?.secondaryValue.orEmpty()) }
+    // The fields live in the view model's draft, not in the screen (EditorDrafts), so typing survives the phone
+    // turning and the vault locking. The keys are the ones cards have always used there.
+    val draft = viewModel.editorDrafts.draftFor(existing, EntryType.CARD)
+    KeepDraftEffects(draft, photoDraft)
+    var title by draft.text("title") { existing?.title.orEmpty() }
+    var digits by draft.text("primary") { existing?.primaryValue.orEmpty().filter(Char::isDigit).take(19) }
+    var holder by draft.text("secondary") { existing?.secondaryValue.orEmpty() }
     // The expiry as it will be saved: a saved expiry stays exactly as saved until it is edited.
     val savedExpiry = existing?.tertiaryValue.orEmpty()
-    var expiryText by remember { mutableStateOf(savedExpiry) }
-    var code by remember { mutableStateOf(existing?.fourthValue.orEmpty()) }
-    var cardKind by remember { mutableStateOf(existing?.cardKind ?: CardKind.CREDIT) }
+    var expiryText by draft.text("tertiary") { savedExpiry }
+    var code by draft.text("fourth") { existing?.fourthValue.orEmpty() }
+    var cardKind by draft.cardKind { existing?.cardKind ?: CardKind.CREDIT }
     // Empty means "use the network the number shows".
     val savedNetwork = existing?.network.orEmpty()
-    var typedNetwork by remember { mutableStateOf(initialTypedNetwork(savedNetwork, digits)) }
-    var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
-    var tags by remember { mutableStateOf(existing?.tags.orEmpty()) }
-    var selectedGroups by remember { mutableStateOf(initialGroups) }
+    var typedNetwork by draft.text("network") {
+        initialTypedNetwork(savedNetwork, existing?.primaryValue.orEmpty().filter(Char::isDigit).take(19))
+    }
+    var notes by draft.text("notes") { existing?.notes.orEmpty() }
+    var tags by draft.text("tags") { existing?.tags.orEmpty() }
+    var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
     val colors = remember(existing?.id) {
         colorsByUsage(viewModel.entries.value.filter { it.entry.type == EntryType.CARD }.groupingBy { it.entry.color }.eachCount())
     }
-    var color by remember { mutableStateOf(existing?.color ?: colors.first().value) }
+    var color by draft.color { existing?.color ?: colors.first().value }
     val usedCardColors = remember(existing?.id) {
         CardColorMath.usedColors(viewModel.entries.value.filter { it.entry.type == EntryType.CARD && it.entry.id != existing?.id }.map { it.entry.color })
     }
-    var moreColors by remember { mutableStateOf(false) }
-    var tried by remember { mutableStateOf(false) }
-    var warned by remember { mutableStateOf(false) }
+    // Screen state, kept when the phone turns. Nothing typed is in here.
+    var moreColors by rememberSaveable { mutableStateOf(false) }
+    var tried by rememberSaveable { mutableStateOf(false) }
+    var warned by rememberSaveable { mutableStateOf(false) }
     var tapToFill by remember { mutableStateOf(false) }
-    var codeShown by remember { mutableStateOf(false) }
+    var codeShown by rememberSaveable { mutableStateOf(false) }
     var codeFocused by remember { mutableStateOf(false) }
-    var changingNetwork by remember { mutableStateOf(false) }
+    var changingNetwork by rememberSaveable { mutableStateOf(false) }
     var focusNetwork by remember { mutableStateOf(false) }
-    var moreOpen by remember {
+    var moreOpen by rememberSaveable {
         mutableStateOf(existing != null && (existing.notes.isNotBlank() || existing.tags.isNotBlank() || initialGroups.isNotEmpty()))
     }
     DisposableEffect(Unit) { onDispose { viewModel.cancelNfcScan() } }
@@ -260,15 +264,8 @@ internal fun CardEditor(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding(),
         contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BackIcon(onDismiss)
-                Text(stringResource(if (existing == null) R.string.cw_add_card else R.string.cw_edit_card),
-                    Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = save, enabled = !photoDraft.busy, modifier = Modifier.size(48.dp)) {
-                    Icon(NuvoriIcons.Check, contentDescription = saveLabel)
-                }
-            }
+            EditorTopBar(stringResource(if (existing == null) R.string.cw_add_card else R.string.cw_edit_card), saveLabel,
+                !photoDraft.busy, save, onDismiss)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp)
                 .padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 // The preview, turned to its back while the code is typed.
@@ -301,7 +298,7 @@ internal fun CardEditor(
                     title = walletPlural(R.plurals.cw_warn_details, warnings, warnings))
                 else if (tried && (numberError || expiryError)) StatusBanner(StatusKind.ERROR, stringResource(R.string.cw_error_fields))
 
-                CardFormSection(stringResource(R.string.cf_section_details)) {
+                EditorSection(stringResource(R.string.cf_section_details)) {
                     val detectedAmex = cardNetworkOf(detected) == CardNetwork.AMEX
                     val numberMessage = when {
                         numberError -> stringResource(R.string.cw_error_number)
@@ -385,7 +382,7 @@ internal fun CardEditor(
                         modifier = Modifier.fillMaxWidth())
                 }
 
-                CardFormSection(stringResource(R.string.cf_section_look)) {
+                EditorSection(stringResource(R.string.cf_section_look)) {
                     OutlinedTextField(title, { title = it.take(300) }, label = { Text(stringResource(R.string.cw_field_name)) },
                         placeholder = { Text(suggestion ?: stringResource(R.string.cw_field_name_placeholder)) }, singleLine = true,
                         supportingText = {
@@ -448,52 +445,18 @@ internal fun CardEditor(
                     }
                 }
 
-                Column {
-                    val toggleLabel = stringResource(if (moreOpen) R.string.cf_more_details_open else R.string.cf_more_details_closed)
-                    Row(Modifier.fillMaxWidth().clip(NuvoriShapes.Control)
-                        .border(1.dp, MaterialTheme.colorScheme.hairline, NuvoriShapes.Control)
-                        .clickable(onClickLabel = toggleLabel, role = Role.Button) { moreOpen = !moreOpen }
-                        .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.cf_more_details), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.cf_more_details_hint), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(if (moreOpen) NuvoriIcons.ChevronUp else NuvoriIcons.ChevronDown, null)
-                    }
-                    AnimatedVisibility(moreOpen, enter = if (reduceMotion) fadeIn(snap()) else expandVertically() + fadeIn()) {
-                        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.notes)) }, minLines = 2,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
-                            PhotoDraftControls(photoDraft, viewModel)
-                            OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags)) },
-                                placeholder = { Text(stringResource(R.string.travel_business_banking)) },
-                                shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
-                            val plainGroups = groups.filter { it.folderType == null }
-                            if (plainGroups.isNotEmpty()) Column {
-                                Text(stringResource(R.string.groups), style = MaterialTheme.typography.labelLarge)
-                                plainGroups.forEach { group ->
-                                    val checked = group.id in selectedGroups
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .toggleable(checked, role = Role.Checkbox) {
-                                            selectedGroups = if (checked) selectedGroups - group.id else selectedGroups + group.id
-                                        },
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked, null); Text(group.name)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                MoreDetails(moreOpen, stringResource(R.string.cf_more_details_hint), reduceMotion, onToggle = { moreOpen = !moreOpen }) {
+                    OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.notes)) }, minLines = 2,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
+                    PhotoDraftControls(photoDraft, viewModel)
+                    OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags)) },
+                        placeholder = { Text(stringResource(R.string.travel_business_banking)) },
+                        shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
+                    GroupChecks(groups.filter { it.folderType == null }, selectedGroups) { selectedGroups = it }
                 }
 
-                Button(onClick = save, enabled = !photoDraft.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Icon(NuvoriIcons.Check, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(saveLabel)
-                }
+                EditorSaveButton(saveLabel, !photoDraft.busy, save)
             }
         }
     }
@@ -507,16 +470,6 @@ internal fun CardEditor(
         changingNetwork = false
         if (title.isBlank()) title = card.network
     }) { tapToFill = false }
-}
-
-/** A titled group of fields, its title read as a heading. */
-@Composable
-private fun CardFormSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary)
-        content()
-    }
 }
 
 /** The network's mark on a small white plate, the way it's printed, or its name where the app has no mark. */

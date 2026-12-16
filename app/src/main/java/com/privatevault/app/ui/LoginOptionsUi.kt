@@ -158,14 +158,15 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
 
 @Composable
 internal fun LoginOptions(apps: String, signatures: String, authenticatorId: String, codes: List<VaultEntry>,
-    onApps: (String, String) -> Unit, onCode: (String) -> Unit, onGenerated: (String) -> Unit) {
+    onApps: (String, String) -> Unit, onCode: (String) -> Unit, onGenerated: (String) -> Unit, showGenerate: Boolean = true) {
     val context = LocalContext.current
     var showApps by remember { mutableStateOf(false) }
     var showCodes by remember { mutableStateOf(false) }
     var showGenerator by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.generate_password)) }
+        // The password editor shows Generate beside the password itself, and asks for it here no more.
+        if (showGenerate) OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.generate_password)) }
         OutlinedButton(onClick = { showApps = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.autofill_apps, (linkedAppPackages(apps).size).toString())) }
         Text(stringResource(R.string.only_authorize_apps_you_trust_selecting), style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { showCodes = true }, modifier = Modifier.fillMaxWidth()) {

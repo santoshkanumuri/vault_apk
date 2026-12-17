@@ -150,6 +150,46 @@ class PasswordHistorySyncTest {
         assertEquals(values.getValue("x"), choices.getValue("e2").history)
     }
 
+    @Test fun receivedValuesFollowTheClockRuleOfTheVectors() {
+        assertEquals(PasswordHistorySyncRules.MAX_AHEAD, vectors.get("maxAheadMillis").asLong)
+        vectors.getAsJsonArray("received").map { it.asJsonObject }.forEach { case ->
+            assertEquals(case.get("name").asString, history(case.getAsJsonObject("result")),
+                PasswordHistorySyncRules.received(history(case.getAsJsonObject("value")), case.get("now").asLong))
+        }
+    }
+
+    @Test fun stampsMatchTheVectors() {
+        val stamps = vectors.getAsJsonObject("stamps")
+        stamps.getAsJsonArray("replaced").map { it.asJsonObject }.forEach { case ->
+            assertEquals(case.get("name").asString, case.get("result").asLong,
+                PasswordHistorySyncRules.stampReplaced(case.get("now").asLong, case.get("clearedAt").asLong))
+        }
+        stamps.getAsJsonArray("clear").map { it.asJsonObject }.forEach { case ->
+            assertEquals(case.get("name").asString, case.get("result").asLong, PasswordHistorySyncRules.stampClear(
+                case.get("clearedAt").asLong, case.getAsJsonArray("replacedAt").map { PasswordHistorySyncRules.Previous("p", it.asLong) }))
+        }
+    }
+
+    /** What a device writes is always readable everywhere, so no receiver ever has to set it aside. */
+    @Test fun theWriterLeavesOutWhatReceiversRefuse() {
+        vectors.getAsJsonArray("writable").map { it.asJsonObject }.forEach { case ->
+            val name = case.get("name").asString
+            val written = PasswordHistorySyncRules.writable(history(case.getAsJsonObject("value")))
+            assertEquals(name, history(case.getAsJsonObject("result")), written)
+            val json = PasswordHistorySyncRules.payload("login-1", written).toString(Charsets.UTF_8)
+            assertEquals(name, "login-1" to written, PasswordHistorySyncRules.parseHistory(json))
+        }
+    }
+
+    @Test fun aPasswordFromAPairedDeviceIsKeptOnlyAfterTheClearAndNotTooFarAhead() {
+        val now = 1_700_000_000_000L
+        assertTrue(PasswordHistorySyncRules.keepsReceived(now, now - 1, now))
+        assertFalse("replaced at the clear", PasswordHistorySyncRules.keepsReceived(now - 1, now - 1, now))
+        assertTrue(PasswordHistorySyncRules.keepsReceived(now + PasswordHistorySyncRules.MAX_AHEAD, 0L, now))
+        assertFalse("more than a day ahead", PasswordHistorySyncRules.keepsReceived(now + PasswordHistorySyncRules.MAX_AHEAD + 1, 0L, now))
+        assertEquals(PasswordHistorySyncRules.MAX_TIME, PasswordHistorySyncRules.limit(Long.MAX_VALUE))
+    }
+
     @Test fun theGateNeedsEveryOtherActiveMember() {
         fun member(id: String, status: MemberStatus = MemberStatus.ACTIVE) =
             SyncMembershipEntity("v", id, id, "key", status.name, "me", 1, 1)

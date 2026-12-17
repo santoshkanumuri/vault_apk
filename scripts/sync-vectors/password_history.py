@@ -25,9 +25,20 @@ Protocol (Android PasswordHistorySyncRules.kt, Windows password_history_sync.rs)
 - When a device applies a received entry change that replaces a login's password, it keeps the old password
   with replacedAt = that change's occurredAtUtc (not the time it arrived). A clear written after the change
   then removes it on every device, whatever order they hear them in.
-- A device writes a change only for its own actions (a password it replaced, a Clear, a restore) and once
-  for what it kept before this protocol; never because a change arrived (no echo). It writes only while every
-  other active member announced "password-history-v1".
+- A device writes a change only for its own actions (a password it replaced, a Clear, a restore, a login
+  deleted for good) and once for what it kept before this protocol; never because a change arrived (no echo).
+  It writes only while every other active member announced "password-history-v1". It writes nothing for a
+  login in Recently deleted, and nothing for a login it does not have, except the clear below.
+- Clocks (SPEC-password-history-fixes.md). Writing: a password replaced here is stamped
+  max(now, this login's clearedAt + 1); a Clear is stamped max(clearedAt, newest replacedAt it holds), never
+  the clock, so it removes exactly what the device showed. A login deleted for good gets such a Clear with an
+  empty list. Reading, with L = now + 1 day: a received value is first normalized, then a clearedAt at or
+  after L is ignored (0) and a password replaced after L is left out. So a clear never removes a password
+  replaced on a device that had already received it (clocks within a day), and a device whose clock is far
+  ahead cannot wipe or flood the other devices' lists.
+- The writer leaves out what a receiver would refuse (an empty password, more than 4096 code points, a time
+  outside 0 to 2^53 - 1) and writes at most 10. A receiver keeps an unreadable change in the chain and
+  ignores it, so it never holds back that device's later changes.
 """
 import base64
 import hashlib
@@ -55,6 +66,7 @@ LIMIT = 10
 MAX_PASSWORD_CODE_POINTS = 4096
 MAX_ENTRY_ID_CHARS = 128
 MAX_TIME = 2 ** 53 - 1
+MAX_AHEAD = 86_400_000
 
 
 def entity_id(entry_id: str) -> str:
@@ -88,6 +100,29 @@ def normalize(cleared_at: int, passwords) -> list:
 def merge(a, b):
     cleared = max(a["clearedAt"], b["clearedAt"])
     return {"clearedAt": cleared, "passwords": normalize(cleared, a["passwords"] + b["passwords"])}
+
+
+def received(value, now):
+    """What a device takes from a received value at its clock `now` (Unix ms)."""
+    limit = min(now + MAX_AHEAD, MAX_TIME)
+    passwords = normalize(value["clearedAt"], value["passwords"])
+    cleared = value["clearedAt"] if value["clearedAt"] < limit else 0
+    return {"clearedAt": cleared, "passwords": normalize(cleared, [p for p in passwords if p["replacedAt"] <= limit])}
+
+
+def stamp_replaced(now, cleared_at):
+    return min(max(now, cleared_at + 1), MAX_TIME)
+
+
+def stamp_clear(cleared_at, times):
+    return max([cleared_at] + list(times))
+
+
+def writable(value):
+    """What a device writes of its own list: nothing a receiver would refuse, at most 10."""
+    cleared = min(max(value["clearedAt"], 0), MAX_TIME)
+    keep = [p for p in value["passwords"] if 1 <= len(p["password"]) <= MAX_PASSWORD_CODE_POINTS and 0 <= p["replacedAt"] <= MAX_TIME]
+    return {"clearedAt": cleared, "passwords": normalize(cleared, keep)}
 
 
 def history(cleared, *pairs):
@@ -219,6 +254,80 @@ def main():
             state = merge(state, change["value"])
         assert state == story["converged"], [c["id"] for c in order]
 
+    # Clocks. "now" is the receiving or writing device's clock.
+    now = 1_700_000_000_000
+    day = MAX_AHEAD
+    received_cases = [
+        {"name": "ordinary times are kept", "now": now,
+         "value": history(now - 5, ("a", now - 1), ("b", now - 9)), "result": history(now - 5, ("a", now - 1))},
+        {"name": "a clear less than a day ahead counts", "now": now,
+         "value": history(now + day - 1, ("a", now + day)), "result": history(now + day - 1, ("a", now + day))},
+        {"name": "a clear a day or more ahead is ignored", "now": now,
+         "value": history(now + day, ("a", now + day - 7)), "result": history(0)},
+        {"name": "a far-future clear wipes nothing", "now": now,
+         "value": history(MAX_TIME), "result": history(0)},
+        {"name": "a password replaced more than a day ahead is left out", "now": now,
+         "value": history(0, ("a", MAX_TIME), ("b", now + day + 1), ("c", now + day), ("d", now)),
+         "result": history(0, ("c", now + day), ("d", now))},
+        {"name": "the value's own clear applies first", "now": now,
+         "value": history(now + 3 * day, ("a", now + 2 * day), ("b", now - 1)), "result": history(0)},
+    ]
+    for c in received_cases:
+        assert received(c["value"], c["now"]) == c["result"], c["name"]
+    stamps = {
+        "replaced": [
+            {"name": "now", "now": now, "clearedAt": now - 10, "result": now},
+            {"name": "never cleared", "now": now, "clearedAt": 0, "result": now},
+            {"name": "after a clear stamped ahead of this clock", "now": now, "clearedAt": now + 500, "result": now + 501},
+            {"name": "never beyond the largest time", "now": now, "clearedAt": MAX_TIME, "result": MAX_TIME},
+        ],
+        "clear": [
+            {"name": "the newest password shown", "clearedAt": 0, "replacedAt": [now - 3, now - 9], "result": now - 3},
+            {"name": "even one stamped ahead of this clock", "clearedAt": 0, "replacedAt": [now + 700, now - 9], "result": now + 700},
+            {"name": "never before the last clear", "clearedAt": now + 900, "replacedAt": [], "result": now + 900},
+        ],
+    }
+    for c in stamps["replaced"]:
+        assert stamp_replaced(c["now"], c["clearedAt"]) == c["result"], c["name"]
+    for c in stamps["clear"]:
+        assert stamp_clear(c["clearedAt"], c["replacedAt"]) == c["result"], c["name"]
+    eleven = [(f"pw-{n:02d}", 100 + n) for n in range(11)]
+    writable_cases = [
+        {"name": "a password receivers refuse is left out",
+         "value": history(0, ("x" * (MAX_PASSWORD_CODE_POINTS + 1), 9), ("", 8), ("ok", 7)), "result": history(0, ("ok", 7))},
+        {"name": "the longest password receivers take stays",
+         "value": history(0, ("y" * MAX_PASSWORD_CODE_POINTS, 9)), "result": history(0, ("y" * MAX_PASSWORD_CODE_POINTS, 9))},
+        {"name": "at most ten, the newest",
+         "value": history(0, *eleven), "result": history(0, *reversed(eleven[1:]))},
+        {"name": "times outside the range are left out",
+         "value": history(-4, ("neg", -1), ("big", MAX_TIME + 1), ("ok", 3)), "result": history(0, ("ok", 3))},
+    ]
+    for c in writable_cases:
+        assert writable(c["value"]) == c["result"], c["name"]
+        assert len(c["result"]["passwords"]) <= LIMIT and all(1 <= len(p["password"]) <= MAX_PASSWORD_CODE_POINTS for p in c["result"]["passwords"])
+
+    # The clock rule, replayed with skewed clocks. A replaces p1 and clears; B receives the clear, then replaces
+    # p2; C receives both. "Good" clocks are within 12 hours of real time; A's may be anything.
+    good = [-12 * 3_600_000, -60_000, 0, 60_000, 12 * 3_600_000]
+    for _ in range(5000):
+        a = now + rng.choice(good + [-3 * day, 3 * day, 10 * day])
+        b, c = now + rng.choice(good), now + rng.choice(good)
+        lag = rng.randrange(0, 3_600_000)
+        a_list = history(0, ("p0", a - 90), ("p1", a - 50))
+        clear = {"clearedAt": stamp_clear(0, [p["replacedAt"] for p in a_list["passwords"]]), "passwords": []}
+        a_state = merge(a_list, clear)
+        assert a_state["passwords"] == [], "a clear removes everything the device showed"
+        b_state = received(a_list, b)
+        b_state = merge(b_state, received(clear, b + lag))
+        if any(p["password"] == "p1" for p in received(a_list, b)["passwords"]):
+            assert b_state["passwords"] == [], "and everything another device took from it"
+        b_value = history(b_state["clearedAt"], ("p2", stamp_replaced(b + lag, b_state["clearedAt"])))
+        c_state = merge(merge(received(a_list, c), received(clear, c + 2 * lag)), received(b_value, c + 2 * lag))
+        assert [p["password"] for p in c_state["passwords"]] == ["p2"], (a, b, c, lag)
+        if a - now in good:
+            a_state = merge(a_state, received(b_value, a + 3 * lag))
+            assert [p["password"] for p in a_state["passwords"]] == ["p2"], (a, b, c, lag)
+
     vectors = {
         "format": "nuvori-sync-password-history-vectors",
         "version": 1,
@@ -236,6 +345,10 @@ def main():
         "cases": cases,
         "merges": merges,
         "story": story,
+        "maxAheadMillis": MAX_AHEAD,
+        "received": received_cases,
+        "stamps": stamps,
+        "writable": writable_cases,
     }
     text = json.dumps(vectors, indent=2, ensure_ascii=True) + "\n"
     OUT.parent.mkdir(parents=True, exist_ok=True)

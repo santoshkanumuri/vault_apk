@@ -53,9 +53,13 @@ internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo"
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
     MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE)
 
+/**
+ * [writtenHere]: the change was signed by this device a moment ago ([SyncConflictResolver]), so a password it replaces
+ * is kept as any edit here keeps it, and syncs.
+ */
 internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
     private val photoBlobs: PhotoSyncBlobs? = null, private val context: Context? = null,
-    private val announceRemoteChanges: Boolean = true) {
+    private val announceRemoteChanges: Boolean = true, private val writtenHere: Boolean = false) {
     /**
      * Applies one verified operation. [skipPhotoBlob] records a photo upsert without its image; the
      * caller sets it only when a later operation from the same author removes that image anyway.
@@ -126,14 +130,20 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         var itemUsage: ItemUsageSyncRules.Record? = null
         // A login's previous passwords: its id is an HMAC of the login's id, checked here too. Upserts only.
         var passwordHistory: Pair<String, PasswordHistorySyncRules.History>? = null
+        var passwordHistoryChange = false
         val payload = try {
             if (change.entityType == PasswordHistorySyncRules.ENTITY_TYPE) {
-                require(change.kind == ChangeKind.UPSERT) { "Invalid previous passwords change" }
+                // An unreadable change (a delete, another login's id, a payload the rules refuse) is stored and
+                // ignored, never set aside: setting it aside would hold back every later change of its author here.
+                // Decrypting still waits for a missing epoch key.
                 // From the exact bytes: org.json would read 2.0 as 2.
                 val plaintext = decryptBytes(change, keyring)
                 passwordHistory = try {
-                    PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), change.entityId, contentKey)
+                    if (change.kind != ChangeKind.UPSERT) null
+                    else try { PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), change.entityId, contentKey) }
+                    catch (_: IllegalArgumentException) { null }
                 } finally { plaintext.fill(0) }
+                passwordHistoryChange = true
                 JSONObject()
             } else if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
                 // From the exact bytes, as Windows reads them: org.json would read 2.0 as 2.
@@ -208,7 +218,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             throw MissingPhotoBlobException(photo.ref.hash, photo.id, photo.entryId)
         val groupIds = if (entry != null) payload.optJSONArray("groupIds").let { array ->
             if (array == null) emptySet() else (0 until array.length()).map(array::getString).toSet()
-        } else if (change.kind == ChangeKind.DELETE) {
+        } else if (change.kind == ChangeKind.DELETE && !passwordHistoryChange) {
             require(payload.getBoolean("deleted")) { "Invalid delete payload" }
             emptySet()
         } else emptySet()
@@ -261,10 +271,12 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                     AppearanceStore.applyRemote(appContext, appearance, change.occurredAtUtc, change.deviceId)
                     IncomingResult.APPLIED
                 } else IncomingResult.OBSOLETE
-            } else if (passwordHistory != null) {
+            } else if (passwordHistoryChange) {
                 // Never a conflict to review: the lists merge (PasswordHistorySyncRules.merge), whatever the order.
-                val (entryId, history) = requireNotNull(passwordHistory)
-                PasswordHistorySync.apply(database, change, entryId, history, state, localVersion, relation)
+                // An unreadable change is kept in the history only.
+                passwordHistory?.let { (entryId, history) ->
+                    PasswordHistorySync.apply(database, change, entryId, history, state, localVersion, relation)
+                } ?: IncomingResult.APPLIED
             } else if (change.entityType == SignInMethodSyncRules.ENTITY_TYPE) {
                 // Never a conflict to review (SignInMethodSyncRules.decide). Stored whatever the device's settings:
                 // each method was confirmed by the user on some device.
@@ -306,8 +318,10 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                                 if (previousType == EntryType.AUTHENTICATOR && entry.type != EntryType.AUTHENTICATOR)
                                     database.dao().clearAuthenticatorLinks(entry.id)
                                 // The replaced password is kept at the time of the change, so a clear made later on
-                                // any device removes it everywhere.
-                                database.dao().saveReceivedEntry(resolved.entry, resolved.groupIds,
+                                // any device removes it everywhere. This device's own change (a conflict it resolved)
+                                // keeps it as any edit here does: stamped here, and it waits to be synced.
+                                if (writtenHere) database.dao().saveEntryExact(resolved.entry, resolved.groupIds)
+                                else database.dao().saveReceivedEntry(resolved.entry, resolved.groupIds,
                                     SiteIconSyncRules.millis(change.occurredAtUtc).takeIf { it > 0L } ?: System.currentTimeMillis())
                             }
                         }

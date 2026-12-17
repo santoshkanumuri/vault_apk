@@ -68,8 +68,8 @@ class VaultMigrationTest {
 
         // Version 29: no previous passwords wait to be written; a login's clear is noted and waits.
         assertTrue(database.dao().changedPasswordHistories(10).isEmpty())
-        database.dao().clearPasswordHistory("login-a", 5L)
-        assertEquals(com.privatevault.app.data.PasswordHistorySyncState("login-a", 5L, true),
+        database.dao().clearPasswordHistory("login-a")
+        assertEquals(com.privatevault.app.data.PasswordHistorySyncState("login-a", 0L, true),
             database.dao().passwordHistorySync("login-a"))
 
         // Version 28: Recently deleted for passkeys starts empty; a kept copy saves, lists without its keys, and empties.

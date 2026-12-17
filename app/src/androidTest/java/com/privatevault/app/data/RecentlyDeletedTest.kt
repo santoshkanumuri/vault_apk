@@ -42,7 +42,7 @@ class RecentlyDeletedTest {
         dao.insertEntry(VaultEntry(id = "card-a", type = EntryType.CARD, title = "Travel", secondaryValue = "A Person"))
         dao.insertEntry(VaultEntry(id = "card-a", type = EntryType.CARD, title = "Travel", secondaryValue = "B Person"))
         assertTrue(dao.passwordHistory("card-a").isEmpty())
-        dao.clearPasswordHistory("login-a", System.currentTimeMillis())
+        dao.clearPasswordHistory("login-a")
         assertTrue(dao.passwordHistory("login-a").isEmpty())
     }
 
@@ -55,11 +55,23 @@ class RecentlyDeletedTest {
         dao.updateEntry(login("third"))
         assertEquals(listOf("login-a"), dao.changedPasswordHistories(10).map { it.entryId })
         dao.passwordHistoryWritten("login-a")
-        dao.clearPasswordHistory("login-a", 5_000L)
-        assertEquals(PasswordHistorySyncState("login-a", 5_000L, true), dao.passwordHistorySync("login-a"))
-        // An earlier clear time never moves the last clear back.
-        dao.clearPasswordHistory("login-a", 4_000L)
-        assertEquals(5_000L, dao.passwordHistorySync("login-a")?.clearedAt)
+        val second = dao.passwordHistory("login-a").first().replacedAt
+        // A clear counts at the newest password it removes, never this phone's clock.
+        dao.clearPasswordHistory("login-a")
+        assertEquals(PasswordHistorySyncState("login-a", second, true), dao.passwordHistorySync("login-a"))
+        // A clear with nothing to remove never moves the last clear.
+        dao.clearPasswordHistory("login-a")
+        assertEquals(second, dao.passwordHistorySync("login-a")?.clearedAt)
+        // A password replaced here after the clear counts after it, even when the clear is ahead of this clock.
+        val ahead = System.currentTimeMillis() + 10L * 86_400_000L
+        dao.upsertPasswordHistorySync(PasswordHistorySyncState("login-a", ahead, false))
+        dao.updateEntry(login("fourth"))
+        assertEquals(ahead + 1, dao.passwordHistory("login-a").single().replacedAt)
+        // One from a paired device replaced before the clear, or far ahead of this clock, is not kept.
+        dao.saveReceivedEntry(login("fifth"), emptySet(), 1_000L)
+        dao.upsertPasswordHistorySync(PasswordHistorySyncState("login-a", 0L, false))
+        dao.saveReceivedEntry(login("sixth"), emptySet(), System.currentTimeMillis() + 2L * 86_400_000L)
+        assertEquals(listOf("third"), dao.passwordHistory("login-a").map { it.password })
     }
 
     @Test fun aDeleteKeepsACopyWithItsFoldersAndMarksDeletesFromAnotherDevice() = runBlocking {
@@ -99,13 +111,25 @@ class RecentlyDeletedTest {
         dao.purgeTrash(now + 31L * 86_400_000L)
         assertTrue(dao.trash().isEmpty())
         assertTrue("the history went with it", dao.passwordHistory("login-a").isEmpty())
+        // Only its clear stays, waiting to be written so paired devices drop the passwords too.
+        val kept = dao.passwordHistorySync("login-a")
+        assertEquals(true, kept?.dirty)
+        assertTrue(requireNotNull(kept).clearedAt > 0L)
+        assertEquals(listOf("login-a"), dao.changedPasswordHistories(10).map { it.entryId })
+        assertTrue(!dao.loginOnDevice("login-a"))
+        dao.forgetGonePasswordHistorySync()
+        assertNull(dao.passwordHistorySync("login-a"))
 
         dao.insertEntry(login("again"))
         dao.insertEntry(login("again 2"))
         dao.deleteEntryAndLinks(login("again 2"))
+        // In Recently deleted, nothing is written.
+        assertTrue(dao.loginOnDevice("login-a"))
+        assertTrue(dao.changedPasswordHistories(10).isEmpty())
         dao.forgetTrashed(dao.trash().single().id)
         assertTrue(dao.trash().isEmpty())
         assertTrue(dao.passwordHistory("login-a").isEmpty())
+        assertEquals(listOf("login-a"), dao.changedPasswordHistories(10).map { it.entryId })
         dao.forgetTrashed("missing")
     }
 

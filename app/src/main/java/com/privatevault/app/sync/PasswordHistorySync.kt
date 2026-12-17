@@ -19,7 +19,8 @@ import java.util.UUID
  * This phone keeps each login's list in `password_history` and the time of its last clear in `password_history_sync`,
  * with a flag for a list that changed here and waits to be written. A received value is merged in ([apply]) and never
  * sent back. [flush] writes what waits while every other active member announced the feature: at unlock, when a sync
- * pass starts and after a local change.
+ * pass starts and after a local change. A login deleted for good leaves a row with its clear and no list
+ * ([com.privatevault.app.data.VaultDao.purgeOrphanHistory]); [flush] writes that clear and drops the row.
  */
 internal object PasswordHistorySync {
     private const val FLUSH_LIMIT = 50
@@ -40,39 +41,48 @@ internal object PasswordHistorySync {
 
     /**
      * Applies one verified upsert inside the applier's transaction ([IncomingEntryChangeApplier]). Never a conflict to
-     * review: a change this phone already holds is obsolete; any other merges into the record version and into this
-     * phone's list. A list that waits to be written keeps waiting; a merged one is not written back.
+     * review: a change this phone already holds is obsolete; any other merges into the record version and, when the
+     * login is on this phone (or in Recently deleted), into this phone's list, after [PasswordHistorySyncRules.received].
+     * A list that waits to be written keeps waiting; a merged one is not written back.
      */
     suspend fun apply(database: VaultDatabase, change: SyncChangeRecord, entryId: String,
         incoming: PasswordHistorySyncRules.History, state: SyncRecordStateEntity?, localVersion: RecordVersion,
-        relation: VersionRelation): IncomingResult {
+        relation: VersionRelation, now: Long = System.currentTimeMillis()): IncomingResult {
         if (state != null && relation in setOf(VersionRelation.BEFORE, VersionRelation.EQUAL)) return IncomingResult.OBSOLETE
         val merged = PasswordHistorySyncRules.mergeVersions(localVersion, change.recordVersion)
         database.syncDao().upsertRecordState(SyncRecordStateEntity(change.entityType, change.entityId,
             maxOf(state?.revision ?: 0L, change.baseRevision) + 1L, merged.toJson()))
-        store(database, entryId, PasswordHistorySyncRules.merge(local(database, entryId), incoming), dirty = null)
+        // A login this phone doesn't have (deleted for good, or never here): its passwords are not kept.
+        if (database.dao().loginOnDevice(entryId))
+            store(database, entryId, PasswordHistorySyncRules.merge(local(database, entryId),
+                PasswordHistorySyncRules.received(incoming, now)), dirty = null)
         return IncomingResult.APPLIED
     }
 
     /**
      * A device that joined from a snapshot holds the group's previous-password changes without applying them. It
-     * merges what each login settles on ([PasswordHistorySyncRules.current]) into its own lists. A list that then
-     * differs from the group's waits to be written, so the group gets what only this phone held. Best effort.
+     * merges what each login settles on ([PasswordHistorySyncRules.current], each change read as
+     * [PasswordHistorySyncRules.received]) into its own lists, for the logins it has. A list that then differs from the
+     * group's waits to be written, so the group gets what only this phone held. Best effort.
      */
-    suspend fun adoptFromSnapshot(database: VaultDatabase, state: SnapshotSyncState) {
+    suspend fun adoptFromSnapshot(database: VaultDatabase, state: SnapshotSyncState, now: Long = System.currentTimeMillis()) {
         val keyring = state.keyring()
         val contentKey = Base64.getUrlDecoder().decode(state.contentKey)
         try {
             val choices = PasswordHistorySyncRules.current(state.operations) { operation ->
                 val plaintext = IncomingEntryChangeApplier.decryptBytes(operation.toSyncChange(), keyring)
-                try { PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), operation.entityId, contentKey) }
-                finally { plaintext.fill(0) }
+                try {
+                    PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), operation.entityId, contentKey)
+                        .let { (entryId, history) -> entryId to PasswordHistorySyncRules.received(history, now) }
+                } finally { plaintext.fill(0) }
             }
             database.withTransaction {
                 val dao = database.dao()
                 dao.insertMissingPasswordHistorySync()
                 dao.markAllPasswordHistoriesChanged()
                 choices.forEach { choice ->
+                    // The history of a login this phone doesn't have stays out.
+                    if (!dao.loginOnDevice(choice.entryId)) return@forEach
                     val group = PasswordHistorySyncRules.normalize(choice.history.clearedAt, choice.history.passwords)
                     val merged = PasswordHistorySyncRules.merge(local(database, choice.entryId), group)
                     store(database, choice.entryId, merged, dirty = merged != group)
@@ -83,11 +93,16 @@ internal object PasswordHistorySync {
 
     /**
      * Writes the lists that changed on this phone, while the gate is open ([LockedSyncStore.passwordHistorySyncOpen]).
-     * True when it wrote one; the caller publishes them. Outside a sync group nothing is written and the lists wait.
+     * True when it wrote one; the caller publishes them. Outside a sync group nothing is written and the lists wait;
+     * the clears of logins deleted for good are dropped there, since no device holds their passwords.
      */
     suspend fun flush(database: VaultDatabase, identityStore: AndroidDeviceIdentityStore, store: LockedSyncStore,
         vaultKey: ByteArray, clock: Clock = Clock.systemUTC()): Boolean = writing.withLock {
-        if (database.dao().changedPasswordHistories(1).isEmpty() || !store.passwordHistorySyncOpen()) return@withLock false
+        if (database.dao().changedPasswordHistories(1).isEmpty()) return@withLock false
+        if (!store.passwordHistorySyncOpen()) {
+            if (database.syncDao().vaultState() == null) database.dao().forgetGonePasswordHistorySync()
+            return@withLock false
+        }
         val identity = identityStore.getOrCreate()
         database.withTransaction {
             val vaultId = database.dao().settings()?.vaultId.orEmpty()
@@ -97,9 +112,12 @@ internal object PasswordHistorySync {
             try {
                 var written = false
                 database.dao().changedPasswordHistories(FLUSH_LIMIT).forEach { row ->
-                    written = write(database, identityStore, identity, vaultId, vaultKey, contentKey, row.entryId,
+                    // Not in Recently deleted (the query leaves those out): a login that is gone was deleted for good.
+                    val gone = !database.dao().loginOnDevice(row.entryId)
+                    written = write(database, identityStore, identity, vaultId, vaultKey, contentKey, row.entryId, gone,
                         Instant.now(clock).toString()) || written
-                    database.dao().passwordHistoryWritten(row.entryId)
+                    if (gone) { database.dao().deletePasswordHistory(row.entryId); database.dao().deletePasswordHistorySync(row.entryId) }
+                    else database.dao().passwordHistoryWritten(row.entryId)
                 }
                 written
             } finally { contentKey.fill(0) }
@@ -108,17 +126,20 @@ internal object PasswordHistorySync {
 
     /**
      * Signs an upsert of this phone's list of [entryId] as this device's next link, with the version of the record
-     * state plus one for this device. False when there is nothing to write: an id other devices refuse, or an empty
-     * list that the group never held.
+     * state plus one for this device. Only what every device reads goes out ([PasswordHistorySyncRules.writable]). A
+     * login deleted for good ([gone]) gets its clear with an empty list. False when there is nothing to write: an id
+     * other devices refuse, or a list (or a clear) the group never held.
      */
     private suspend fun write(database: VaultDatabase, identityStore: AndroidDeviceIdentityStore, identity: DeviceIdentity,
-        vaultId: String, vaultKey: ByteArray, contentKey: ByteArray, entryId: String, occurredAt: String): Boolean {
+        vaultId: String, vaultKey: ByteArray, contentKey: ByteArray, entryId: String, gone: Boolean, occurredAt: String): Boolean {
         if (!PasswordHistorySyncRules.validEntryId(entryId)) return false
         val syncDao = database.syncDao()
         val type = PasswordHistorySyncRules.ENTITY_TYPE
         val entityId = PasswordHistorySyncRules.entityId(contentKey, entryId)
         val state = syncDao.recordState(type, entityId)
-        val history = local(database, entryId)
+        val own = PasswordHistorySyncRules.writable(local(database, entryId))
+        val history = if (gone) PasswordHistorySyncRules.History(own.clearedAt) else own
+        if (gone && (state == null || history.clearedAt == 0L)) return false
         if (state == null && history.clearedAt == 0L && history.passwords.isEmpty()) return false
         val head = syncDao.deviceHead(vaultId, identity.deviceId)
         val sequence = (head?.sequence ?: 0L) + 1L

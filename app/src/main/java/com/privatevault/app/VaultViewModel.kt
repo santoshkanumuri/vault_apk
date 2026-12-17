@@ -3136,7 +3136,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         database?.dao()?.passwordChangeTimes().orEmpty().associate { it.entryId to it.replacedAt }
 
     fun clearPasswordHistory(entryId: String, done: () -> Unit = {}) = securedLaunch("Couldn't clear the previous passwords.") {
-        dao().clearPasswordHistory(entryId, System.currentTimeMillis())
+        dao().clearPasswordHistory(entryId)
         // Paired devices forget them too, once every device reads previous passwords.
         publishPasswordHistory()
         done()
@@ -3211,11 +3211,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun forgetTrashed(item: com.privatevault.app.data.TrashedEntry) = securedLaunch("Couldn't delete that item.") {
         dao().forgetTrashed(item.id)
+        // Paired devices drop the previous passwords of a login deleted for good.
+        publishPasswordHistory()
         _trash.value = dao().trash()
     }
 
     fun emptyTrash() = securedLaunch("Couldn't empty Recently deleted.") {
         dao().emptyTrash()
+        publishPasswordHistory()
         _trash.value = emptyList()
         _passkeyTrash.value = emptyList()
         notify("Recently deleted is empty", StatusKind.SUCCESS)
@@ -3976,6 +3979,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.sync.SyncConflictResolver(requireNotNull(database), deviceIdentityStore,
             lockedSyncStore.photoBlobs, getApplication())
             .resolve(id, useIncoming, requireNotNull(sessionKey), expectedVersion, combineNotes)
+        // The password the other version replaced joins this login's previous passwords and syncs.
+        publishPasswordHistory()
         refresh()
         notify("Conflict resolved", StatusKind.SUCCESS)
     }

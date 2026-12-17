@@ -104,7 +104,14 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.clear_previous_passwords)) },
-        text = { Text(stringResource(R.string.forget_previous_passwords_message)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.forget_previous_passwords_message))
+                // Clearing writes a new change; the earlier encrypted changes go when the history is compacted.
+                Text(stringResource(R.string.previous_passwords_copies_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         confirmButton = { TextButton(onClick = { confirmClear = false; viewModel.clearPasswordHistory(entryId) { list = emptyList() } }) { Text(stringResource(R.string.clear)) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } })
 }

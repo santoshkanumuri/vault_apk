@@ -15,12 +15,17 @@ import javax.crypto.spec.SecretKeySpec
  * - Entity type [ENTITY_TYPE], one entity per login. Entity id: [entityId], an HMAC of the login's id under the
  *   group's content key, because entity ids travel in plain text.
  * - Upsert plaintext `{"passwordHistory":{"entryId","clearedAt","passwords":[{"password","replacedAt"}]}}`. There is no
- *   delete: a delete change is invalid and set aside. Every field is checked ([parsePayload]).
+ *   delete. Every field is checked ([parsePayload]); an unreadable change (a delete too) is kept in its author's
+ *   chain and ignored, so it never holds back that device's later changes.
  * - Never a conflict to review. Two values always merge the same way ([merge]): the later clear wins, the lists are
  *   joined, a password replaced at or before the clear goes, each password stays once with its latest time, and the
  *   [LIMIT] newest stay.
- * - A device writes a change only for something done on it (a password replaced there, a clear, a restore, or the
- *   list it kept before this version, once). A received value is merged and never sent back.
+ * - A device writes a change only for something done on it (a password replaced there, a clear, a restore, a login
+ *   deleted for good, or the list it kept before this version, once). A received value is merged and never sent
+ *   back. Nothing is written for a login in Recently deleted; a login deleted for good gets a clear with an empty
+ *   list, so the other devices drop its passwords too. A device keeps no list of a login it does not have.
+ * - Clocks (SPEC-password-history-fixes.md): a replaced password is stamped [stampReplaced], a clear
+ *   [stampClear]; a received value goes through [received] first.
  *
  * Pure functions only, so the shared vector file (`sync-vectors/password-history-v1.json`) tests them on the JVM.
  */
@@ -33,6 +38,8 @@ internal object PasswordHistorySyncRules {
     const val MAX_ENTRY_ID_CHARS = 128
     /** Times are Unix milliseconds that every platform holds exactly: 0 to 2^53 - 1. */
     const val MAX_TIME = (1L shl 53) - 1L
+    /** How far ahead of this device's clock a received time may be: one day. */
+    const val MAX_AHEAD = 86_400_000L
     private val INTEGER = Regex("-?(0|[1-9][0-9]{0,17})")
 
     data class Previous(val password: String, val replacedAt: Long)
@@ -92,6 +99,43 @@ internal object PasswordHistorySyncRules {
         return normalize(clearedAt, a.passwords + b.passwords)
     }
 
+    /** The latest time a received value may hold at this device's clock [now]. */
+    fun limit(now: Long): Long = if (now >= MAX_TIME - MAX_AHEAD) MAX_TIME else maxOf(now, 0L) + MAX_AHEAD
+
+    /**
+     * What this device takes from a received value at its clock [now]: the value's own clear applies first, then a
+     * clear at or after [limit] is ignored and a password replaced after it is left out. So a device whose clock is far
+     * ahead can neither wipe nor flood the other devices' lists.
+     */
+    fun received(history: History, now: Long): History {
+        val limit = limit(now)
+        val own = normalize(history.clearedAt, history.passwords)
+        val clearedAt = if (own.clearedAt < limit) own.clearedAt else 0L
+        return normalize(clearedAt, own.passwords.filter { it.replacedAt <= limit })
+    }
+
+    /** Whether a password a received entry change replaced at [at] stays here ([received]'s rule, and after the clear). */
+    fun keepsReceived(at: Long, clearedAt: Long, now: Long): Boolean = at > clearedAt && at in 0..limit(now)
+
+    /**
+     * When a password replaced on this device at [now] counts as replaced: after this login's clear, even one stamped
+     * ahead of this clock. So a clear never removes a password replaced on a device that had already received it.
+     */
+    fun stampReplaced(now: Long, clearedAt: Long): Long = minOf(maxOf(now, clearedAt + 1L, 0L), MAX_TIME)
+
+    /**
+     * When a clear of [passwords] counts: at the newest of them, never the clock. So it removes exactly what this device
+     * shows, and no password replaced later on another device.
+     */
+    fun stampClear(clearedAt: Long, passwords: List<Previous>): Long =
+        minOf(maxOf(clearedAt, passwords.maxOfOrNull { it.replacedAt } ?: 0L, 0L), MAX_TIME)
+
+    /** What this device writes of its list: only passwords and times every receiver reads ([parseHistory]), the [LIMIT] newest. */
+    fun writable(history: History): History =
+        normalize(history.clearedAt.coerceIn(0L, MAX_TIME), history.passwords.filter {
+            it.password.codePointCount(0, it.password.length) in 1..MAX_PASSWORD_CHARS && it.replacedAt in 0..MAX_TIME
+        })
+
     /** The plaintext of one upsert. */
     fun payload(entryId: String, history: History): ByteArray {
         val list = JsonArray()
@@ -109,7 +153,7 @@ internal object PasswordHistorySyncRules {
     /**
      * The login id and history of a decrypted upsert, as written (not merged). Extra keys are ignored and duplicates
      * are allowed. A missing field, a string or fraction where an integer belongs, a value out of range or more than
-     * [LIMIT] passwords throws [IllegalArgumentException], so the change is set aside.
+     * [LIMIT] passwords throws [IllegalArgumentException]: the change is kept and ignored.
      */
     fun parseHistory(json: String): Pair<String, History> {
         val result = try {

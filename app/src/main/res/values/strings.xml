@@ -174,6 +174,7 @@
     <string name="clear">Clear</string>
     <string name="clear_previous_passwords">Clear previous passwords?</string>
     <string name="forget_previous_passwords_message">This phone and your paired devices forget the earlier passwords of this login. The current password stays.</string>
+    <string name="previous_passwords_copies_note">Older copies stay in your devices\' encrypted sync history until it\'s tidied up.</string>
     <string name="nothing_deleted_recently">Nothing deleted recently.</string>
     <string name="restore">Restore</string>
     <string name="delete_for_good">Delete for good</string>

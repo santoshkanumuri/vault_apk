@@ -285,14 +285,19 @@ interface VaultDao {
     suspend fun updateEntry(entry: VaultEntry) { keepReplacedPassword(entry); updateEntryRow(entry) }
 
     /**
-     * Keeps the login's replaced password, replaced at [now]. A change made on this phone waits to be synced; one from
-     * a paired device ([fromGroup]) passes that change's own time, so a clear made after it on any device removes it,
-     * and is not sent back.
+     * Keeps the login's replaced password. A change made on this phone is stamped after the login's last clear
+     * ([com.privatevault.app.sync.PasswordHistorySyncRules.stampReplaced]) and waits to be synced. One from a paired
+     * device ([fromGroup]) passes that change's own time as [now]: it is kept only after the clear and not too far
+     * ahead ([com.privatevault.app.sync.PasswordHistorySyncRules.keepsReceived]), so a clear made after it on any device
+     * removes it, and is not sent back.
      */
     suspend fun keepReplacedPassword(entry: VaultEntry, now: Long = System.currentTimeMillis(), fromGroup: Boolean = false) {
         val old = entryRow(entry.id) ?: return
         if (old.type != EntryType.PASSWORD || old.secondaryValue.isEmpty() || old.secondaryValue == entry.secondaryValue) return
-        insertPasswordHistory(PasswordHistoryEntry(entryId = entry.id, password = old.secondaryValue, replacedAt = now))
+        val clearedAt = passwordHistorySync(entry.id)?.clearedAt ?: 0L
+        val at = if (!fromGroup) com.privatevault.app.sync.PasswordHistorySyncRules.stampReplaced(now, clearedAt)
+            else now.takeIf { com.privatevault.app.sync.PasswordHistorySyncRules.keepsReceived(it, clearedAt, System.currentTimeMillis()) } ?: return
+        insertPasswordHistory(PasswordHistoryEntry(entryId = entry.id, password = old.secondaryValue, replacedAt = at))
         trimPasswordHistory(entry.id, PasswordHistoryEntry.LIMIT)
         if (!fromGroup) markPasswordHistoryChanged(entry.id)
     }
@@ -315,18 +320,25 @@ interface VaultDao {
     @androidx.room.Upsert
     suspend fun upsertPasswordHistorySync(state: PasswordHistorySyncState)
 
-    /** Logins whose previous passwords changed on this phone, at most [limit]. */
-    @Query("SELECT * FROM password_history_sync WHERE dirty = 1 ORDER BY entryId LIMIT :limit")
+    /**
+     * Logins whose previous passwords changed on this phone, at most [limit]. A login in Recently deleted waits: it is
+     * written if it comes back, or cleared if it is deleted for good.
+     */
+    @Query("SELECT * FROM password_history_sync WHERE dirty = 1 AND entryId NOT IN (SELECT entryId FROM trash) ORDER BY entryId LIMIT :limit")
     suspend fun changedPasswordHistories(limit: Int): List<PasswordHistorySyncState>
+
+    /** Whether a login is on this phone, in the vault or in Recently deleted. */
+    @Query("SELECT EXISTS(SELECT 1 FROM entries WHERE id = :entryId) OR EXISTS(SELECT 1 FROM trash WHERE entryId = :entryId)")
+    suspend fun loginOnDevice(entryId: String): Boolean
 
     @Query("UPDATE password_history_sync SET dirty = 0 WHERE entryId = :entryId")
     suspend fun passwordHistoryWritten(entryId: String)
 
-    /** At a join: every list this phone holds waits to be written, until it proves equal to the group's. */
-    @Query("INSERT OR IGNORE INTO password_history_sync (entryId, clearedAt, dirty) SELECT DISTINCT entryId, 0, 1 FROM password_history")
+    /** At a join: every list of a login in the vault waits to be written, until it proves equal to the group's. */
+    @Query("INSERT OR IGNORE INTO password_history_sync (entryId, clearedAt, dirty) SELECT DISTINCT entryId, 0, 1 FROM password_history WHERE entryId IN (SELECT id FROM entries)")
     suspend fun insertMissingPasswordHistorySync()
 
-    @Query("UPDATE password_history_sync SET dirty = 1")
+    @Query("UPDATE password_history_sync SET dirty = 1 WHERE entryId IN (SELECT id FROM entries)")
     suspend fun markAllPasswordHistoriesChanged()
 
     @Query("DELETE FROM password_history WHERE entryId = :entryId") suspend fun deletePasswordHistory(entryId: String)
@@ -344,13 +356,15 @@ interface VaultDao {
     suspend fun passwordChangeTimes(): List<PasswordChangeTime>
 
     /**
-     * Clears a login's previous passwords at [now]. The clear waits to be synced: a paired device drops every password
-     * replaced at or before it, also one it has not sent yet.
+     * Clears a login's previous passwords, at the newest of them
+     * ([com.privatevault.app.sync.PasswordHistorySyncRules.stampClear]). The clear waits to be synced: a paired device drops
+     * every password replaced at or before it, also one it has not sent yet, and keeps one replaced later.
      */
     @Transaction
-    suspend fun clearPasswordHistory(entryId: String, now: Long) {
+    suspend fun clearPasswordHistory(entryId: String) {
+        val clearedAt = com.privatevault.app.sync.PasswordHistorySyncRules.stampClear(passwordHistorySync(entryId)?.clearedAt ?: 0L,
+            passwordHistory(entryId).map { com.privatevault.app.sync.PasswordHistorySyncRules.Previous(it.password, it.replacedAt) })
         deletePasswordHistory(entryId)
-        val clearedAt = maxOf(passwordHistorySync(entryId)?.clearedAt ?: 0L, now)
         upsertPasswordHistorySync(PasswordHistorySyncState(entryId, clearedAt, dirty = true))
     }
 
@@ -415,14 +429,32 @@ interface VaultDao {
     @Query("DELETE FROM passkey_trash") suspend fun clearPasskeyTrash()
     @Query("DELETE FROM trash") suspend fun clearTrash()
 
-    /** The previous passwords, and their sync notes, of entries that are gone. */
-    suspend fun purgeOrphanHistory() { purgeOrphanHistoryRows(); purgeOrphanHistorySync() }
+    /**
+     * The previous passwords of logins that are gone (deleted for good). A login with passwords here, or with a change
+     * that waits, keeps only its clear ([com.privatevault.app.sync.PasswordHistorySyncRules.stampClear]), which waits: the
+     * next flush writes it with an empty list, so paired devices drop its passwords too, and then forgets the login
+     * ([com.privatevault.app.sync.PasswordHistorySync.flush]). Notes of a login with nothing to clear go now.
+     */
+    suspend fun purgeOrphanHistory() {
+        goneHistoryIds().forEach { entryId ->
+            val rows = passwordHistory(entryId)
+            val state = passwordHistorySync(entryId)
+            if (rows.isNotEmpty()) {
+                val clearedAt = com.privatevault.app.sync.PasswordHistorySyncRules.stampClear(state?.clearedAt ?: 0L,
+                    rows.map { com.privatevault.app.sync.PasswordHistorySyncRules.Previous(it.password, it.replacedAt) })
+                deletePasswordHistory(entryId)
+                upsertPasswordHistorySync(PasswordHistorySyncState(entryId, clearedAt, dirty = true))
+            } else if (state != null && !state.dirty) deletePasswordHistorySync(entryId)
+        }
+    }
 
-    @Query("DELETE FROM password_history WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
-    suspend fun purgeOrphanHistoryRows()
+    @Query("SELECT entryId FROM password_history WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash) " +
+        "UNION SELECT entryId FROM password_history_sync WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
+    suspend fun goneHistoryIds(): List<String>
 
+    /** Outside a sync group: the notes of logins that are gone, clears that wait included. */
     @Query("DELETE FROM password_history_sync WHERE entryId NOT IN (SELECT id FROM entries) AND entryId NOT IN (SELECT entryId FROM trash)")
-    suspend fun purgeOrphanHistorySync()
+    suspend fun forgetGonePasswordHistorySync()
 
     /** Removes trash older than [TrashedEntry.DAYS] days (passkeys too), and the previous passwords of entries that are gone. */
     @Transaction
@@ -775,13 +807,13 @@ abstract class VaultDatabase : RoomDatabase() {
 
     companion object {
         /**
-         * Sync notes of previous passwords (protocol `password-history-v1`). Every list this phone kept before waits to
-         * be written once, so the group gets it.
+         * Sync notes of previous passwords (protocol `password-history-v1`). Every list this phone kept before of a login
+         * in the vault waits to be written once, so the group gets it. Logins in Recently deleted or gone are left out.
          */
         internal val MIGRATION_28_29 = object : Migration(28, 29) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `password_history_sync` (`entryId` TEXT NOT NULL, `clearedAt` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, PRIMARY KEY(`entryId`))")
-                db.execSQL("INSERT OR IGNORE INTO `password_history_sync` (`entryId`, `clearedAt`, `dirty`) SELECT DISTINCT `entryId`, 0, 1 FROM `password_history`")
+                db.execSQL("INSERT OR IGNORE INTO `password_history_sync` (`entryId`, `clearedAt`, `dirty`) SELECT DISTINCT `entryId`, 0, 1 FROM `password_history` WHERE `entryId` IN (SELECT `id` FROM `entries`)")
             }
         }
         /** Recently deleted for passkeys ([TrashedPasskey]), on this device only. */

@@ -17,6 +17,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.privatevault.app.autofill.ProfileField
 import com.privatevault.app.autofill.autofillProfile
+import com.privatevault.app.autofill.fillKey
+import com.privatevault.app.autofill.mergeParts
 import com.privatevault.app.autofill.profileFillPreview
 import com.privatevault.app.autofill.profileFillSummary
 import com.privatevault.app.autofill.profileFillValues
@@ -25,14 +27,23 @@ import com.privatevault.app.data.VaultEntry
 /** A saved contact-details entry and what it fills in this form: the values themselves, the way they are filled. */
 internal class ProfileChoice(val entry: VaultEntry, val summary: String)
 
-/** Entries that fill at least one requested field, in the order given. */
+/**
+ * Entries that fill at least one requested field, in the order given. Entries that would fill this form with the same
+ * values (as the shared rule compares them, SPEC 5) are listed once, as the most complete of them.
+ */
 internal fun profileChoices(entries: List<VaultEntry>, kinds: Collection<ProfileField>): List<ProfileChoice> {
     val requested = kinds.distinct().withIndex().associate { (index, kind) -> index to kind }
-    return entries.mapNotNull { entry ->
+    class Filler(val entry: VaultEntry, val profile: com.privatevault.app.autofill.AutofillProfile, val filled: List<ProfileField>)
+    val fillers = entries.mapNotNull { entry ->
         val profile = entry.autofillProfile() ?: return@mapNotNull null
         val filled = profileFillValues(profile, requested).keys.map(requested::getValue)
-        if (filled.isEmpty()) null else ProfileChoice(entry, profileFillPreview(profile, filled).ifBlank { profileFillSummary(filled) })
+        if (filled.isEmpty()) null else Filler(entry, profile, filled)
     }
+    val kept = com.privatevault.app.autofill.ProfileMerge.uniqueRows(fillers,
+        { filler -> requested.values.flatMap { kind -> if (kind in filler.filled) filler.profile.fillKey(kind) else listOf("") } },
+        { com.privatevault.app.autofill.ProfileMerge.filled(it.profile.mergeParts()) },
+        { filler -> filler.profile.mergeParts().let { parts -> com.privatevault.app.autofill.ProfileMerge.PARTS.map { com.privatevault.app.autofill.ProfileMerge.ownKey(parts, it) } } })
+    return kept.map { ProfileChoice(it.entry, profileFillPreview(it.profile, it.filled).ifBlank { profileFillSummary(it.filled) }) }
 }
 
 /**

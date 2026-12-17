@@ -77,4 +77,18 @@ class SyncWindowsTest {
         assertEquals(SyncWindows.nextJoinedStartMs(vault, now, 0, 4), SyncWindows.nextJoinedStartMs(vault, now, 9, 4))
         assertEquals(SyncWindows.nextStartMs(vault, now), SyncWindows.nextJoinedStartMs(vault, now, 0, 3))
     }
+
+    @Test fun anAlarmIsOnTimeOnlyWhileAWindowItJoinsIsOpen() {
+        val vault = "6f1c8a52-3c1e-4b8e-9a51-0d2f7f0c9e11"
+        val start = SyncWindows.startOf(vault, 400)
+        assertTrue(SyncWindows.alarmOnTime(vault, start, 0))
+        assertTrue(SyncWindows.alarmOnTime(vault, start + SyncWindows.LISTEN_MS - 1, 0))
+        // Delivered after the window closed (an inexact alarm while the phone slept): no miss toward the backoff.
+        assertFalse(SyncWindows.alarmOnTime(vault, start + SyncWindows.LISTEN_MS, 0))
+        assertFalse(SyncWindows.alarmOnTime(vault, start + 10 * 60_000L, 0))
+        // Open, but a window this phone doesn't join: every 30 minutes skips odd windows, the backoff all but every fourth.
+        assertFalse(SyncWindows.alarmOnTime(vault, SyncWindows.startOf(vault, 401), 0, every = 2))
+        assertTrue(SyncWindows.alarmOnTime(vault, SyncWindows.startOf(vault, 402), 0, every = 2))
+        assertFalse(SyncWindows.alarmOnTime(vault, SyncWindows.startOf(vault, 402), SyncWindows.BACKOFF_AFTER))
+    }
 }

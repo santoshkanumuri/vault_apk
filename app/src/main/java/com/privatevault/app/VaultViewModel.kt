@@ -68,7 +68,11 @@ data class MasterPasswordSwitchState(val managerName: String, val epoch: Long)
  * ([com.privatevault.app.sync.SyncScheduleSync]): every [every] 15-minute windows. [waitingOn] names the other devices
  * that need a Nuvori update before the managing device can change it.
  */
-data class SyncScheduleState(val every: Int, val waitingOn: List<String>)
+/**
+ * The vault's background Wi-Fi schedule as this phone shows it. [managerChose]: the current managing device has a choice
+ * of its own stored here; false while [every] is only the value last seen (after a transfer of the managing role).
+ */
+data class SyncScheduleState(val every: Int, val waitingOn: List<String>, val managerChose: Boolean = true)
 
 internal data class DraftPhoto(val id: String, val encryptedFileName: String, val encryptedThumbnailFileName: String)
 
@@ -300,7 +304,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { lockedSyncStore.waitingForKeys() }.getOrDefault(false),
             runCatching { deviceSyncQueueStatus() != null }.getOrDefault(false),
             runCatching { lockedSyncStore.waitingForUpdate() }.getOrDefault(emptyMap()),
-            runCatching { lockedSyncStore.blockedBehindSetAside() }.getOrDefault(emptyMap()))
+            runCatching { lockedSyncStore.blockedBehindSetAside() }.getOrDefault(emptyMap()),
+            autoSync = com.privatevault.app.sync.LanSyncService.autoSyncAvailable)
     }.getOrNull()
 
     fun deviceSyncAddress(deviceId: String): String =
@@ -800,7 +805,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun setSyncSchedule(every: Int) = securedLaunch("Couldn't change how often devices check. Try again.") {
         val db = requireNotNull(database) { "Vault is locked" }
-        if (_syncSchedule.value?.every == every) return@securedLaunch
+        // The same value writes nothing, unless it is only the value last seen: a new managing device confirms it.
+        _syncSchedule.value?.let { if (it.every == every && it.managerChose) return@securedLaunch }
         val key = requireNotNull(sessionKey) { "Vault is locked" }.copyOf()
         try {
             val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -808,9 +814,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             runCatching { com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db) }
             if (database === db && written != null)
-                _syncSchedule.value = SyncScheduleState(written.every, _syncSchedule.value?.waitingOn.orEmpty())
+                _syncSchedule.value = SyncScheduleState(written.every, _syncSchedule.value?.waitingOn.orEmpty(),
+                    written.setAtMs != null)
         } finally { key.fill(0) }
-        notify("Your devices now check every ${scheduleLabel(every)}", StatusKind.SUCCESS)
+        notify("Phones now check in every ${scheduleLabel(every)}", StatusKind.SUCCESS)
     }
 
     private fun scheduleLabel(every: Int): String =
@@ -1101,6 +1108,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             finally { photoUpgradeKey.fill(0) }
         }
         touch()
+        // The sync window alarm comes back on every unlock too (SyncWindowScheduler.rearmOnOpen).
+        com.privatevault.app.sync.SyncWindowScheduler.rearmOnOpen(getApplication())
         incomingSyncJob?.cancel()
         incomingSyncJob = viewModelScope.launch {
             // Finishes a device identity change that a leave started but did not complete.
@@ -3295,7 +3304,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.privatevault.app.sync.SyncScheduleSync.refresh(getApplication(), syncDatabase, key)?.let {
-                        SyncScheduleState(it.every, lockedSyncStore.devicesWithoutSyncSchedule().orEmpty())
+                        SyncScheduleState(it.every, lockedSyncStore.devicesWithoutSyncSchedule().orEmpty(), it.setAtMs != null)
                     }
                 }
             } finally { key.fill(0) }

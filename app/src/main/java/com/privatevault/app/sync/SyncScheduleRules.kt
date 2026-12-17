@@ -6,6 +6,8 @@ import com.google.gson.JsonParser
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * Protocol `sync-schedule-v1` ([FEATURE]), shared with Windows: how often phones without Auto sync check for the
@@ -14,8 +16,9 @@ import com.google.gson.stream.JsonToken
  *
  * Entity type [ENTITY_TYPE], entity ID = the vault ID, always an upsert. Plaintext
  * `{"syncSchedule":{"everyWindows":N,"setAtMs":T}}` with N in [SyncWindows.EVERY_CHOICES] and T the UTC epoch ms the
- * managing device chose it, 0 <= T < 2^53. Extra keys are ignored; anything else makes the change invalid.
- * Applying a change writes nothing else: the value is read from the stored changes ([current]).
+ * managing device chose it, 0 <= T < 2^53. Extra keys are ignored; anything else makes the change invalid, and an
+ * invalid change is stored and ignored (it never counts in [current]). Applying a change writes nothing else: the
+ * value is read from the stored changes ([current]).
  *
  * Pure functions only, so the shared vector file (`sync-vectors/sync-schedule-v1.json`) tests them on the JVM.
  */
@@ -26,6 +29,11 @@ internal object SyncScheduleRules {
     const val DEFAULT_EVERY = 1
     /** Times stay below 2^53, so that every platform reads them exactly. */
     const val MAX_SET_AT_MS = (1L shl 53) - 1
+    /**
+     * The deepest nesting a payload may have, the outer object included: Windows' JSON reader (serde_json) refuses
+     * 128 levels, so 127 is the most both read.
+     */
+    const val MAX_DEPTH = 127
 
     /** One choice of the managing device: wake for every [everyWindows]-th window, chosen at [setAtMs]. */
     data class Schedule(val everyWindows: Int, val setAtMs: Long) {
@@ -42,19 +50,39 @@ internal object SyncScheduleRules {
     }.toString().toByteArray(Charsets.UTF_8)
 
     /**
-     * The schedule in a decrypted payload: one strict JSON object (no comments, single quotes, bare names or
-     * trailing data), whose `syncSchedule` object holds `everyWindows` (1, 2 or 4) and `setAtMs`, both whole numbers
-     * written plainly. Extra keys are ignored. Anything else throws [IllegalArgumentException], so the change is set aside.
+     * The schedule in a decrypted payload, read as Windows reads it: strict UTF-8 (no byte order mark, no invalid
+     * bytes), then one strict JSON object (no comments, single quotes, bare names or trailing data, at most
+     * [MAX_DEPTH] levels deep, no lone surrogate escapes, no number too large for a double, also under ignored keys),
+     * whose `syncSchedule` object holds `everyWindows` (1, 2 or 4) and `setAtMs`, both whole numbers written plainly.
+     * Extra keys are ignored. Anything else throws [IllegalArgumentException]: the change is invalid and ignored.
      */
-    fun parsePayload(json: String): Schedule = try {
-        val body = strictObject(json).get("syncSchedule")
+    fun parsePayload(plaintext: ByteArray): Schedule = invalidUnless {
+        parseText(Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(plaintext)).toString())
+    }
+
+    /** [parsePayload] of text: the same rules, for text that is already decoded (the shared vectors). */
+    fun parsePayload(json: String): Schedule = invalidUnless {
+        require(wellFormed(json))
+        parseText(json)
+    }
+
+    private inline fun invalidUnless(parse: () -> Schedule): Schedule =
+        try { parse() } catch (_: Exception) { throw IllegalArgumentException("Invalid sync schedule change") }
+
+    private fun parseText(json: String): Schedule {
+        // A byte order mark: Gson skips one, serde_json refuses it.
+        require(!json.startsWith('\uFEFF'))
+        val payload = strictObject(json)
+        requireSound(payload)
+        val body = payload.get("syncSchedule")
         require(body != null && body.isJsonObject)
         val schedule = body.asJsonObject
         val every = requireNotNull(number(schedule, "everyWindows"))
         val setAt = requireNotNull(number(schedule, "setAtMs"))
         require(every in SyncWindows.EVERY_CHOICES.map(Int::toLong))
-        Schedule(every.toInt(), setAt)
-    } catch (_: Exception) { throw IllegalArgumentException("Invalid sync schedule change") }
+        return Schedule(every.toInt(), setAt)
+    }
 
     /**
      * The schedule a stored change holds, or null when the change is invalid: a delete, an entity ID other than
@@ -62,6 +90,10 @@ internal object SyncScheduleRules {
      */
     fun read(vaultId: String, entityId: String, upsert: Boolean, json: String): Schedule? =
         if (!upsert || entityId != vaultId) null else runCatching { parsePayload(json) }.getOrNull()
+
+    /** [read] of a decrypted payload's bytes. */
+    fun read(vaultId: String, entityId: String, upsert: Boolean, plaintext: ByteArray): Schedule? =
+        if (!upsert || entityId != vaultId) null else runCatching { parsePayload(plaintext) }.getOrNull()
 
     /** A valid schedule change held here, with its author (the change's device ID) and change hash. */
     data class Candidate(val author: String, val hash: String, val schedule: Schedule)
@@ -98,6 +130,12 @@ internal object SyncScheduleRules {
     fun devicesWithoutFeature(otherActive: List<String>, announced: Map<String, List<String>>): List<String> =
         otherActive.filter { FEATURE !in announced[it].orEmpty() }
 
+    /**
+     * Whether [self] has another active member ([active], by device ID) to write a change for. A lone managing device
+     * writes nothing, as on Windows (`gate_open_for`), so a device on an older build paired later never receives one.
+     */
+    fun hasOtherActive(active: List<String>, self: String): Boolean = active.any { it != self }
+
     /** Minutes between checks for [every] windows. */
     fun minutes(every: Int): Long = every * SyncWindows.PERIOD_MS / 60_000
 
@@ -115,6 +153,7 @@ internal object SyncScheduleRules {
     private fun strictObject(json: String): JsonObject {
         val reader = JsonReader(java.io.StringReader(json))
         reader.setStrictness(Strictness.STRICT)
+        reader.setNestingLimit(MAX_DEPTH)
         val body = JsonParser.parseReader(reader).asJsonObject
         require(reader.peek() == JsonToken.END_DOCUMENT)
         return body
@@ -127,5 +166,40 @@ internal object SyncScheduleRules {
         val text = element.asJsonPrimitive.asNumber.toString()
         if (!text.matches(Regex("0|[1-9][0-9]{0,15}"))) return null
         return text.toLong().takeIf { it <= MAX_SET_AT_MS }
+    }
+
+    /**
+     * What serde_json refuses and Gson reads, anywhere in the payload: a lone surrogate escape (`"\ud800"`) in a name or
+     * a string, and a number outside the range of a double (`1e400`).
+     */
+    private fun requireSound(element: JsonElement) {
+        when {
+            element.isJsonObject -> element.asJsonObject.entrySet().forEach { (name, value) ->
+                require(wellFormed(name))
+                requireSound(value)
+            }
+            element.isJsonArray -> element.asJsonArray.forEach(::requireSound)
+            element.isJsonPrimitive -> {
+                val primitive = element.asJsonPrimitive
+                if (primitive.isString) require(wellFormed(primitive.asString))
+                if (primitive.isNumber) require(primitive.asNumber.toString().toDouble().isFinite())
+            }
+        }
+    }
+
+    /** Text whose every surrogate is part of a pair, so that it is valid UTF-8 once encoded. */
+    private fun wellFormed(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= text.length || !Character.isLowSurrogate(text[i + 1])) return false
+                i += 2
+                continue
+            }
+            if (Character.isLowSurrogate(c)) return false
+            i++
+        }
+        return true
     }
 }

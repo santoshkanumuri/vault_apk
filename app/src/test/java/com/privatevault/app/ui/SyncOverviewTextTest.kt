@@ -110,6 +110,6 @@ class SyncOverviewTextTest {
         assertEquals("Waiting for Pixel 8 to confirm 1 change.", waiting.detail)
         val silent = peerAckText(peer("Tablet", unconfirmed = 2, seenAgo = 6 * day), PeerAck.SILENT, now, words)
         assertEquals(StatusKind.ERROR, silent.kind)
-        assertEquals("Hasn't synced in 6 days. Open Nuvori on it to catch up.", silent.detail)
+        assertEquals("Hasn't synced in 6 days. Open and unlock Nuvori on it to catch up.", silent.detail)
     }
 }

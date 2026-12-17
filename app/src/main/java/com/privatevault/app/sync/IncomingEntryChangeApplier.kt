@@ -124,8 +124,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         var masterPassword: MasterPasswordRules.Record? = null
         // A device's usage record (ItemUsageSyncRules): only the device itself writes it.
         var itemUsage: ItemUsageSyncRules.Record? = null
-        // The vault's background Wi-Fi schedule (SyncScheduleRules.read); which change counts is decided when it is read.
-        var syncSchedule: SyncScheduleRules.Schedule? = null
+        // The vault's background Wi-Fi schedule: stored only. SyncScheduleSync reads it, and ignores an invalid one.
+        var syncSchedule = false
         val payload = try {
             if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
                 // From the exact bytes, as Windows reads them: org.json would read 2.0 as 2.
@@ -137,10 +137,11 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                 requireNotNull(masterPassword) { "Invalid master password change" }
                 JSONObject()
             } else if (change.entityType == SyncScheduleRules.ENTITY_TYPE) {
-                // One record per vault, never deleted: anything else sets the change aside, as for the appearance.
-                require(change.kind == ChangeKind.UPSERT && change.entityId == change.vaultId) { "Invalid sync schedule change" }
-                val plaintext = decryptBytes(change, keyring)
-                syncSchedule = try { SyncScheduleRules.parsePayload(plaintext.toString(Charsets.UTF_8)) } finally { plaintext.fill(0) }
+                // sync-schedule-v1: an invalid change (a delete, another entity ID, a payload SyncScheduleRules refuses)
+                // is stored and ignored, never set aside: setting it aside would hold back every later change of the
+                // managing device here. SyncScheduleSync.read skips it. Decrypting still waits for a missing epoch key.
+                decryptBytes(change, keyring).fill(0)
+                syncSchedule = true
                 JSONObject()
             } else if (change.entityType == ItemUsageSyncRules.ENTITY_TYPE) {
                 require(change.kind == ChangeKind.UPSERT && change.entityId == change.deviceId) { "A device can only share its own uses" }
@@ -237,7 +238,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             val localVersion = state?.let { RecordVersion.parse(it.recordVersionJson) }
                 ?: RecordVersion(emptyMap())
             val relation = ConflictVersions.incomingRelation(change.recordVersion, state?.let { localVersion })
-            val result = if (masterPassword != null || syncSchedule != null) {
+            val result = if (masterPassword != null || syncSchedule) {
                 // Kept in the history only: MasterPasswordSync reads the checks and switches from there, and
                 // SyncScheduleSync the managing device's schedule.
                 IncomingResult.APPLIED

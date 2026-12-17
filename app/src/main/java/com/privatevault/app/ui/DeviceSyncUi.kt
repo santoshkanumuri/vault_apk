@@ -44,6 +44,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -733,6 +736,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     val isManager = localDevice != null && localDevice?.deviceId == managerDeviceId
     val managerName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }?.displayName
         ?: "the managing device"
+    // The managing device's own name, null when unknown or blank (SyncScheduleRows says "your managing device").
+    val managerDisplayName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }
+        ?.displayName?.takeIf { it.isNotBlank() }
     val membershipNotice = rememberMembershipNotice(viewModel)
 
     // A persistent removed/left notice comes before everything else.
@@ -841,8 +847,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
     if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
         description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, " +
-            "and in the background, at times your devices agree on. Google Drive sync below also " +
-            "keeps devices in sync when they aren't on the same Wi-Fi.") {
+            "and in the background, at times your devices agree on. A Windows PC joins only while Nuvori is unlocked " +
+            "on it. Google Drive sync below also keeps devices in sync when they aren't on the same Wi-Fi.") {
         // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
         var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
         SettingsSwitchRow("Sync on Wi-Fi in the background", windowsOn, { on ->
@@ -850,19 +856,18 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
             com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
             viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
                 else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
-        }, description = if (windowsOn) "On. Also while your phone is locked. Checks only hourly when no device has " +
-            "answered for an hour, and as chosen again once you open Nuvori."
+        }, description = if (windowsOn) "On. Checks on Wi-Fi even while your phone is locked. If no device answers for " +
+            "a while, for example when you're away from home, it checks once an hour until you open Nuvori."
             else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
         // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
         // while its own background checks are off: the other phones follow it).
-        if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Check in the background every")
+        if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Phones check in the background every",
+            managerDisplayName, ownChecksOff = !windowsOn)
         val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
-        if (windowsOn && exactAlarmPage != null && !com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) {
-            Text("Android may start these checks a few minutes late, so your devices can miss each other. " +
-                "Allowing alarms for Nuvori keeps them on time.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { runCatching { context.startActivity(exactAlarmPage) } }) { Text("Allow on-time checks") }
-        }
+        val exactAllowed = rememberExactAlarmsAllowed()
+        if (windowsOn && exactAlarmPage != null && !exactAllowed) StatusBanner(kind = StatusKind.WARNING,
+            message = "Background checks may start late and miss your other devices. Turn on Alarms & reminders for Nuvori.",
+            actionLabel = "Open Alarms & reminders", onAction = { runCatching { context.startActivity(exactAlarmPage) } })
         var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
         SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
             syncOnOpen = on
@@ -888,7 +893,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive, also while automatic sync is paused."
             else "Off. Opening Nuvori doesn't start a check.")
         // Phones without Auto sync (the Google Play build) check at shared times; the managing device sets how often.
-        if (isManager) SyncScheduleRows(viewModel, isManager = true, title = "Phones without Auto sync check in the background every")
+        if (isManager) SyncScheduleRows(viewModel, isManager = true,
+            title = "Phones from Google Play check in the background every", managerName = managerDisplayName)
         Text(stringResource(R.string.check_every), style = MaterialTheme.typography.labelLarge)
         LanSyncService.SYNC_INTERVALS.toList().chunked(2).forEach { options ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1428,18 +1434,21 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
 /**
  * How often phones without Auto sync check in the background ([VaultViewModel.syncSchedule]), one setting for the
  * vault. The managing device chooses it, once every other device has a Nuvori version that follows it; the other
- * devices show it.
+ * devices show it, with the managing device's name ([managerName], null when unknown). [ownChecksOff]: this phone's
+ * own background checks are off, which the managing device is told under its choice.
  */
 @Composable
-private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, title: String) {
+private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, title: String, managerName: String?,
+    ownChecksOff: Boolean = false) {
     val schedule by viewModel.syncSchedule.collectAsStateWithLifecycle()
     val current = schedule ?: return
     val choices = listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour")
     if (!isManager) {
         val every = if (current.every >= 4) "Every hour"
             else "Every ${com.privatevault.app.sync.SyncScheduleRules.minutes(current.every)} minutes"
+        val setBy = managerName?.let { "Set by $it, your managing device." } ?: "Set by your managing device."
         Text(title, style = MaterialTheme.typography.labelLarge)
-        Text("$every. Your managing device sets this for every device.", style = MaterialTheme.typography.bodyMedium,
+        Text("$every. $setBy", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -1447,11 +1456,37 @@ private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, titl
     Text(title, style = MaterialTheme.typography.labelLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         choices.forEach { (option, label) ->
-            FilterChip(selected = current.every == option, enabled = waiting.isEmpty(),
-                onClick = { viewModel.setSyncSchedule(option) }, label = { Text(label) })
+            val selected = current.every == option
+            FilterChip(selected = selected, enabled = waiting.isEmpty(),
+                onClick = { viewModel.setSyncSchedule(option) }, label = { Text(label) },
+                leadingIcon = if (selected) {
+                    { Icon(NuvoriIcons.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                } else null)
         }
     }
-    Text(if (waiting.isEmpty()) "Applies to every device in this group."
-        else "To change this, first update Nuvori on ${waiting.joinToString()}.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(when {
+        waiting.isNotEmpty() -> "To change this, first update Nuvori on ${waiting.joinToString()}."
+        ownChecksOff -> "Applies to every phone in this vault. Windows PCs check every 15 minutes. " +
+            "This phone's own background checks are off."
+        else -> "Applies to every phone in this vault. Windows PCs check every 15 minutes."
+    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * True while Android delivers Nuvori's alarms on time ("Alarms & reminders", [com.privatevault.app.sync.SyncWindowScheduler.exactAllowed]).
+ * Checked again each time the screen resumes, so the prompt goes away once the user allowed it.
+ */
+@Composable
+private fun rememberExactAlarmsAllowed(): Boolean {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) allowed = com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return allowed
 }

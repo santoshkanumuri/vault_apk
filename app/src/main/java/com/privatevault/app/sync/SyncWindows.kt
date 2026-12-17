@@ -30,6 +30,14 @@ internal object SyncWindows {
     fun openWindowStartMs(vaultId: String, nowMs: Long): Long? =
         startOf(vaultId, index(vaultId, nowMs)).takeIf { nowMs < it + LISTEN_MS }
 
+    /**
+     * Whether a window alarm that fires at [nowMs] is on time: a window is still open ([LISTEN_MS]) and it is one this
+     * phone joins. An inexact alarm can come long after its window closed; a pass then meets nobody by design, so it
+     * must not count as a miss toward the backoff.
+     */
+    fun alarmOnTime(vaultId: String, nowMs: Long, missedInARow: Int, every: Int = 1): Boolean =
+        openWindowStartMs(vaultId, nowMs) != null && shouldJoin(index(vaultId, nowMs), missedInARow, every)
+
     /** After this many windows in a row that reached no device, this phone wakes for one window in [BACKOFF_EVERY]. */
     const val BACKOFF_AFTER = 4
     const val BACKOFF_EVERY = 4L

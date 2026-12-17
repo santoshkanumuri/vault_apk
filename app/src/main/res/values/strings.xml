@@ -239,7 +239,7 @@
         <item quantity="other">%1$d changes from your other devices haven\'t arrived here yet.</item>
     </plurals>
     <string name="sync_detail_stale_drive">Open Nuvori on your other device so it syncs with Google Drive.</string>
-    <string name="sync_detail_stale_wifi">Open Nuvori on your other device on the same Wi-Fi.</string>
+    <string name="sync_detail_stale_wifi">Open and unlock Nuvori on your other device, and check both are on the same Wi-Fi.</string>
     <string name="sync_detail_not_yet">Waiting for the first sync with your devices.</string>
     <string name="sync_detail_keys">Changes made here stay on this device until they arrive.</string>
     <plurals name="sync_detail_conflicts">
@@ -287,7 +287,7 @@
         <item quantity="one">Waiting for %2$s to confirm %1$d change.</item>
         <item quantity="other">Waiting for %2$s to confirm %1$d changes.</item>
     </plurals>
-    <string name="sync_peer_detail_silent">Hasn\'t synced in %1$d days. Open Nuvori on it to catch up.</string>
+    <string name="sync_peer_detail_silent">Hasn\'t synced in %1$d days. Open and unlock Nuvori on it to catch up.</string>
     <string name="sync_peer_detail_not_checked">Linked to your vault, but it has not synced yet. If pairing did not finish on it, remove it here and pair it again.</string>
     <string name="sync_peer_wifi_failed">Wi-Fi couldn\'t reach it on the last check.</string>
     <string name="use_fingerprint_or_face">Use fingerprint or face</string>

@@ -130,6 +130,15 @@ class SyncOverviewTest {
         assertEquals(3L, reported.waitingChanges)
     }
 
+    @Test fun theGooglePlayBuildIsNeverPaused() {
+        // Without Auto sync, Wi-Fi sync rests between passes (PAUSED): nothing the user paused, so no paused note.
+        fun facts(autoSync: Boolean) = SyncOverviewRules.facts(now, listOf("me" to "This phone", "pc" to "Office PC"), "me",
+            null, emptyMap(), emptyMap(), emptyMap(), DeviceSyncStatus(DeviceSyncPhase.PAUSED, "Paused"),
+            emptyMap(), CloudSyncStatus(), autoSync = autoSync)
+        assertTrue(facts(autoSync = true).paused)
+        assertFalse(facts(autoSync = false).paused)
+    }
+
     @Test fun pausedSyncIsAQuietNote() {
         val result = overview(peer("Pixel 8"), wifi = TransportHealth.OFF) { copy(paused = true) }
         assertEquals(OverallSync.UP_TO_DATE, result.state)

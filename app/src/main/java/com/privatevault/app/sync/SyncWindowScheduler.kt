@@ -88,6 +88,16 @@ internal object SyncWindowScheduler {
         runCatching { arm(context.applicationContext) }
     }
 
+    /**
+     * Whether the alarm that fires now is on time for its window ([SyncWindows.alarmOnTime]). Reads the sync store, so
+     * call it off the main thread.
+     */
+    fun onTime(context: Context): Boolean {
+        val app = context.applicationContext
+        val vaultId = runCatching { LanSyncService.store(app).snapshot()?.vaultId }.getOrNull() ?: return false
+        return SyncWindows.alarmOnTime(vaultId, System.currentTimeMillis(), missed(app), every(app, vaultId))
+    }
+
     private fun missed(context: Context): Int =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(MISSED, 0)
 
@@ -101,6 +111,20 @@ internal object SyncWindowScheduler {
     /** Nuvori opened, or a device was reached some other way: wake for every window again. */
     fun resetBackoff(context: Context) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(MISSED, 0).apply()
+    }
+
+    /**
+     * Nuvori opened or was unlocked: back to full rate, and the alarm set again. Whatever "Sync when Nuvori opens" says,
+     * because a force stop or taking back "Alarms & reminders" cancels the alarm, and opening Nuvori is what brings it
+     * back. On a thread of its own: [arm] reads the sync store.
+     */
+    fun rearmOnOpen(context: Context) {
+        if (!available()) return
+        val app = context.applicationContext
+        Thread {
+            resetBackoff(app)
+            runCatching { arm(app) }
+        }.start()
     }
 
     private fun pendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(context, REQUEST,
@@ -160,10 +184,13 @@ class SyncWindowReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
+                // An alarm Android delivered after its window closed (an inexact one, while the phone slept): the pass
+                // still runs, but finding nobody then is no miss, so it doesn't slow this phone down to hourly checks.
+                val onTime = runCatching { SyncWindowScheduler.onTime(app) }.getOrDefault(false)
                 // The next alarm first, so a window that fails here still leaves the chain armed.
                 runCatching { SyncWindowScheduler.arm(app) }
                 if (SyncWindowScheduler.enabled(app) && SyncWindowScheduler.onLocalNetwork(app))
-                    runCatching { LanSyncService.windowPass(app) }
+                    runCatching { LanSyncService.windowPass(app, countsMiss = onTime) }
             } finally { pending.finish() }
         }.start()
     }

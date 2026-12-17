@@ -36,11 +36,41 @@ class SyncScheduleRulesTest {
             if (case.get("valid").asBoolean) {
                 val schedule = SyncScheduleRules.parsePayload(plaintext)
                 assertEquals(name, SyncScheduleRules.Schedule(case.get("everyWindows").asInt, case.get("setAtMs").asLong), schedule)
+                // The decrypted bytes read the same as the text.
+                assertEquals(name, schedule, SyncScheduleRules.parsePayload(plaintext.toByteArray(Charsets.UTF_8)))
                 // What this build writes reads back the same.
                 assertEquals(name, schedule,
                     SyncScheduleRules.parsePayload(SyncScheduleRules.encodePayload(schedule).toString(Charsets.UTF_8)))
-            } else assertThrows(name, IllegalArgumentException::class.java) { SyncScheduleRules.parsePayload(plaintext) }
+                assertEquals(name, schedule, SyncScheduleRules.parsePayload(SyncScheduleRules.encodePayload(schedule)))
+            } else {
+                assertThrows(name, IllegalArgumentException::class.java) { SyncScheduleRules.parsePayload(plaintext) }
+                assertThrows(name, IllegalArgumentException::class.java) {
+                    SyncScheduleRules.parsePayload(plaintext.toByteArray(Charsets.UTF_8))
+                }
+            }
         }
+    }
+
+    @Test fun parsesTheVectorBytes() {
+        val parsed = cases("parseBytes")
+        assertTrue(parsed.any { it.get("valid").asBoolean } && parsed.count { !it.get("valid").asBoolean } >= 5)
+        parsed.forEach { case ->
+            val name = case.get("name").asString
+            val hex = case.get("plaintextHex").asString
+            val bytes = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+            if (case.get("valid").asBoolean) assertEquals(name,
+                SyncScheduleRules.Schedule(case.get("everyWindows").asInt, case.get("setAtMs").asLong),
+                SyncScheduleRules.parsePayload(bytes))
+            else assertThrows(name, IllegalArgumentException::class.java) { SyncScheduleRules.parsePayload(bytes) }
+        }
+    }
+
+    @Test fun refusesWhatWindowsRefusesInTextThatIsAlreadyDecoded() {
+        // A lone surrogate written as a character (not an escape) can't come from UTF-8 bytes, but text may hold one.
+        assertThrows(IllegalArgumentException::class.java) {
+            SyncScheduleRules.parsePayload("{\"syncSchedule\":{\"everyWindows\":1,\"setAtMs\":1},\"x\":\"\uD800\"}")
+        }
+        assertNull(SyncScheduleRules.read("v", "v", true, "{\"syncSchedule\":{\"everyWindows\":1,\"setAtMs\":1},\"x\":1e400}"))
     }
 
     @Test fun readsOnlyUpsertsOfTheVault() {
@@ -48,7 +78,17 @@ class SyncScheduleRulesTest {
             val schedule = SyncScheduleRules.read(case.get("vaultId").asString, case.get("entityId").asString,
                 case.get("upsert").asBoolean, case.get("plaintext").asString)
             assertEquals(case.get("name").asString, case.get("valid").asBoolean, schedule != null)
+            val fromBytes = SyncScheduleRules.read(case.get("vaultId").asString, case.get("entityId").asString,
+                case.get("upsert").asBoolean, case.get("plaintext").asString.toByteArray(Charsets.UTF_8))
+            assertEquals(case.get("name").asString, schedule, fromBytes)
         }
+    }
+
+    @Test fun aLoneManagingDeviceWritesNothing() {
+        // As on Windows (gate_open_for): at least one other active member, besides the feature gate.
+        assertTrue(!SyncScheduleRules.hasOtherActive(emptyList(), "me"))
+        assertTrue(!SyncScheduleRules.hasOtherActive(listOf("me"), "me"))
+        assertTrue(SyncScheduleRules.hasOtherActive(listOf("me", "pc"), "me"))
     }
 
     @Test fun picksTheManagingDevicesNewestChange() {

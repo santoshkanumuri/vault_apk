@@ -57,9 +57,9 @@ internal object SyncScheduleSync {
                     // A change of an epoch whose key this phone lacks stays unread until the key arrives.
                     val plaintext = runCatching { SyncPayloadCrypto.decrypt(operation.toSyncChange(), keyring) }.getOrNull()
                         ?: return@forEach
+                    // An invalid change was stored all the same (IncomingEntryChangeApplier): it is ignored here.
                     val schedule = try {
-                        SyncScheduleRules.read(vaultId, operation.entityId, operation.kind == "upsert",
-                            plaintext.toString(Charsets.UTF_8))
+                        SyncScheduleRules.read(vaultId, operation.entityId, operation.kind == "upsert", plaintext)
                     } finally { plaintext.fill(0) }
                     if (schedule != null) candidates += SyncScheduleRules.Candidate(operation.deviceId, operation.hash, schedule)
                 }
@@ -73,8 +73,11 @@ internal object SyncScheduleSync {
 
     /**
      * Writes [every] as the vault's schedule: one signed upsert of ([SyncScheduleRules.ENTITY_TYPE], the vault ID) in
-     * this phone's chain. Only the managing device writes one, and only when every other active member announced the
-     * feature (an older build would set the change aside). Then reads the value again ([refresh]). The caller publishes it.
+     * this phone's chain. Only the managing device writes one, only while it has at least one other active member (as
+     * on Windows: a lone device writes nothing, so a device on an older build paired later never gets the change in
+     * its pairing snapshot), and only when every other active member announced the feature (an older build would hold
+     * the change back). Writes the same value again too: a new managing device confirms the value it inherited. Then
+     * reads the value again ([refresh]). The caller publishes it.
      */
     suspend fun write(context: Context, database: VaultDatabase, identityStore: AndroidDeviceIdentityStore,
         store: LockedSyncStore, vaultKey: ByteArray, every: Int, clock: Clock = Clock.systemUTC()): State? = writing.withLock {
@@ -92,6 +95,8 @@ internal object SyncScheduleSync {
             database.requireLocalSyncAuthor(vaultId, identity.deviceId)
             val membership = SyncMembershipManager.verify(dao.membershipEvents(vaultId).map { it.toEvent() })
             require(membership.managerDeviceId == identity.deviceId) { "Only the managing device changes how often devices check" }
+            require(SyncScheduleRules.hasOtherActive(membership.members.filter { it.status == MemberStatus.ACTIVE.name }
+                .map { it.deviceId }, identity.deviceId)) { "Pair another device first" }
             // Later than this phone's current change even when its clock went back, so the new choice counts.
             val previousSetAt = before?.takeIf { it.vaultId == vaultId && it.managerDeviceId == identity.deviceId }?.setAtMs
             val schedule = SyncScheduleRules.Schedule(every, SyncScheduleRules.nextSetAt(clock.millis(), previousSetAt))

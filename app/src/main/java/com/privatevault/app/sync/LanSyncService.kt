@@ -95,6 +95,8 @@ class LanSyncService : Service() {
     @Volatile private var quietAttempt = false
     /** The one-time pass is a sync window ([SyncWindows]): short, quiet, and it starts discovery only when needed. */
     @Volatile private var windowAttempt = false
+    /** The window pass started on time ([SyncWindows.alarmOnTime]): reaching nobody counts as a miss toward the backoff. */
+    @Volatile private var windowCountsMiss = false
     /** A window pass found a device it couldn't reach at its saved address, so it looks on Wi-Fi too. */
     @Volatile private var windowNeedsDiscovery = false
     /** Exchanges in progress whose device proved membership; a window's deadline doesn't cut these. */
@@ -213,7 +215,11 @@ class LanSyncService : Service() {
             // A Sync now during a quiet pass makes it a normal one, with its messages.
             quietAttempt = opened && (!manualAttempt || quietAttempt)
             // A window joins a pass already running without shortening it; any other check makes it a normal pass.
+            val onTimeWindow = window && intent?.getBooleanExtra(EXTRA_WINDOW_LATE, false) != true
+            val joinsWindowPass = manualAttempt && windowAttempt
             windowAttempt = window && (!manualAttempt || windowAttempt)
+            // A late alarm's pass counts no miss, unless an on-time window joins it.
+            windowCountsMiss = windowAttempt && (onTimeWindow || (joinsWindowPass && windowCountsMiss))
             if (windowAttempt) windowNeedsDiscovery = false
             if (!manualAttempt) manualStartedAt = android.os.SystemClock.elapsedRealtime()
             manualAttempt = true
@@ -236,9 +242,10 @@ class LanSyncService : Service() {
                     val reachedAny = lastAuthenticated.values.any { it >= manualStartedAt }
                     if (searching && reachedAny) settleStatus()
                     else if (searching && quietAttempt) {
-                        if (isPaused(this@LanSyncService)) setStatus(DeviceSyncPhase.PAUSED, pausedText())
+                        if (isPaused(this@LanSyncService))
+                            setStatus(DeviceSyncPhase.PAUSED, pausedText(SyncWindowScheduler.enabled(this@LanSyncService)))
                     } else if (searching) setStatus(DeviceSyncPhase.ATTENTION, NO_DEVICE_ANSWERED)
-                    if (windowAttempt) SyncWindowScheduler.recordOutcome(this@LanSyncService, reachedAny)
+                    if (windowAttempt && (reachedAny || windowCountsMiss)) SyncWindowScheduler.recordOutcome(this@LanSyncService, reachedAny)
                     stopSelf()
                     break
                 }
@@ -554,7 +561,7 @@ class LanSyncService : Service() {
         val reached = lastAuthenticated.filterValues { it >= manualStartedAt }.keys
         if (!oneTimePassDone(activePeers, reached)) return
         manualCompleted = true
-        if (windowAttempt) SyncWindowScheduler.recordOutcome(this, reached.isNotEmpty())
+        if (windowAttempt && (reached.isNotEmpty() || windowCountsMiss)) SyncWindowScheduler.recordOutcome(this, reached.isNotEmpty())
         stopSelf()
     }
 
@@ -893,7 +900,8 @@ class LanSyncService : Service() {
 
     companion object {
         /** Wi-Fi could not reach a device. [SyncOverviewRules.isReachFailure] keeps these apart from local problems. */
-        const val NO_DEVICE_ANSWERED = "No paired device answered. Check Wi-Fi on both devices and try again."
+        const val NO_DEVICE_ANSWERED =
+            "No paired device answered. Open and unlock Nuvori on your other device, and check both are on the same Wi-Fi."
         const val CONNECTION_CLOSED = "The connection closed before the check finished. Retrying on Wi-Fi."
         const val PEER_CONNECTION_CLOSED = "Connection closed before the check finished."
         /** L5: this group's Wi-Fi port, in 20000-32767 ([SyncPorts]). */
@@ -944,6 +952,8 @@ class LanSyncService : Service() {
         private const val WINDOW_PASS_MS = 60_000L
         private val sharedPreAuth = PreAuthLimiter()
         private const val EXTRA_FOREGROUND = "com.privatevault.app.SYNC_FOREGROUND"
+        /** On a [SYNC_WINDOW] start: the alarm came after its window closed, so reaching nobody is no miss. */
+        private const val EXTRA_WINDOW_LATE = "com.privatevault.app.SYNC_WINDOW_LATE"
         /** How long a quiet pass (on opening, after an edit) looks for devices before it stops (H3). */
         private const val QUIET_ATTEMPT_MS = 120_000L
         private const val PREFERENCES = "sync-service"
@@ -978,8 +988,9 @@ class LanSyncService : Service() {
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
         /** Starts the service the way [syncRun] says it runs: a one-time pass never becomes a foreground service. */
-        private fun launch(context: Context, action: String? = null) {
+        private fun launch(context: Context, action: String? = null, windowLate: Boolean = false) {
             val intent = Intent(context, LanSyncService::class.java).setAction(action)
+            if (windowLate) intent.putExtra(EXTRA_WINDOW_LATE, true)
             val running = activeInstance
             val autoRunning = running != null && running.foreground && !running.manualAttempt
             val run = syncRun(action, isPaused(context), notificationsOn(context), autoRunning)
@@ -998,9 +1009,12 @@ class LanSyncService : Service() {
          */
         val autoSyncAvailable: Boolean get() = com.privatevault.app.BuildConfig.AUTO_SYNC
 
-        /** What a paused device says it still does. */
-        internal fun pausedText(): String = if (autoSyncAvailable) "Tap Resume to check paired devices again."
-            else "Wi-Fi sync checks your devices when you open Nuvori, save a change or tap Sync now."
+        /** What a paused device says it still does. [backgroundChecks]: sync windows are on ([SyncWindowScheduler]). */
+        internal fun pausedText(backgroundChecks: Boolean = true): String = when {
+            autoSyncAvailable -> "Tap Resume to check paired devices again."
+            backgroundChecks -> "Nuvori checks your devices on Wi-Fi in the background, when you open it, save a change or tap Sync now."
+            else -> "Nuvori checks your devices on Wi-Fi when you open it, save a change or tap Sync now."
+        }
 
         val SYNC_INTERVALS = listOf(30_000L, 60_000L, 300_000L, 900_000L)
         fun syncInterval(context: Context): Long = context.getSharedPreferences(PREFERENCES, MODE_PRIVATE)
@@ -1119,14 +1133,11 @@ class LanSyncService : Service() {
          */
         fun syncOnOpen(context: Context) {
             val app = context.applicationContext
+            // Opening Nuvori sets the window alarm again, at full rate, also when it starts no pass.
+            SyncWindowScheduler.rearmOnOpen(app)
             if (!SyncOnOpen.enabled(app) || !SyncOnOpen.claim(android.os.SystemClock.elapsedRealtime())) return
             CloudSyncRunner.request(app)
             Thread {
-                // Opening Nuvori also sets the window alarm again, at full rate.
-                if (SyncWindowScheduler.available()) {
-                    SyncWindowScheduler.resetBackoff(app)
-                    runCatching { SyncWindowScheduler.arm(app) }
-                }
                 if (!wantsWifiPass(app)) return@Thread
                 val running = activeInstance
                 if (running != null && !isPaused(app)) running.signals.trySend(Unit)
@@ -1154,13 +1165,14 @@ class LanSyncService : Service() {
         /**
          * One sync window ([SyncWindowScheduler]): a short quiet pass started by the window alarm, which Android lets
          * start a service for a few seconds. [SyncWindowJob] keeps it running and online while the phone sleeps.
+         * [countsMiss]: false when the alarm came after its window closed, so a pass that reaches nobody is no miss.
          */
-        internal fun windowPass(context: Context) {
+        internal fun windowPass(context: Context, countsMiss: Boolean = true) {
             val app = context.applicationContext
             if (!wantsWifiPass(app)) return
             val running = activeInstance
             if (running != null) { running.signals.trySend(Unit); return }
-            if (runCatching { launch(app, SYNC_WINDOW) }.isSuccess) SyncWindowJob.hold(app)
+            if (runCatching { launch(app, SYNC_WINDOW, windowLate = !countsMiss) }.isSuccess) SyncWindowJob.hold(app)
         }
 
         /** A one-time pass (open, save, Sync now or a window) is running in this process. */

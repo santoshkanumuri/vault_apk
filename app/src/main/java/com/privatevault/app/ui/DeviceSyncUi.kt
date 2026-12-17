@@ -859,6 +859,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         }, description = if (windowsOn) "On. Checks on Wi-Fi even while your phone is locked. If no device answers for " +
             "a while, for example when you're away from home, it checks once an hour until you open Nuvori."
             else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
+        if (windowsOn) BackgroundCheckStatus(memberships)
         // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
         // while its own background checks are off: the other phones follow it).
         if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Phones check in the background every",
@@ -1470,6 +1471,64 @@ private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, titl
             "This phone's own background checks are off."
         else -> "Applies to every phone in this vault. Windows PCs check every 15 minutes."
     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** What [BackgroundCheckStatus] read, off the main thread. */
+private data class BackgroundCheckFacts(val nextMs: Long?, val last: com.privatevault.app.sync.SyncWindowStatus.LastCheck?,
+    val clockOff: Boolean)
+
+/**
+ * Under "Sync on Wi-Fi in the background" while it is on: when the next background check is, how the last one went,
+ * and a note when the phone's clock isn't set automatically ([com.privatevault.app.sync.SyncWindowStatus]). Worked out
+ * again each minute, just after each check, and when the screen resumes.
+ */
+@Composable
+private fun BackgroundCheckStatus(memberships: List<SyncMembershipEntity>) {
+    val context = LocalContext.current
+    val exact = rememberExactAlarmsAllowed()
+    var resumed by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val facts by produceState<BackgroundCheckFacts?>(null, resumed) {
+        while (true) {
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                BackgroundCheckFacts(com.privatevault.app.sync.SyncWindowStatus.nextCheckMs(context),
+                    com.privatevault.app.sync.SyncWindowStatus.lastCheck(context),
+                    com.privatevault.app.sync.SyncWindowStatus.automaticTimeOff(context))
+            }
+            value = read
+            // Again a moment after the next check starts, and at least once a minute.
+            val untilNext = read.nextMs?.let { it - System.currentTimeMillis() + 2_000 } ?: 60_000L
+            delay(untilNext.coerceIn(1_000L, 60_000L))
+        }
+    }
+    val current = facts ?: return
+    val text = com.privatevault.app.sync.SyncWindowStatusText
+    fun time(ms: Long): String = android.text.format.DateUtils.formatDateTime(context, ms,
+        android.text.format.DateUtils.FORMAT_SHOW_TIME)
+    current.nextMs?.let {
+        Text(text.nextCheck(time(it), exact), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    current.last?.let { last ->
+        val now = System.currentTimeMillis()
+        val at = if (text.sameDay(last.atMs, now, java.time.ZoneId.systemDefault())) time(last.atMs)
+            else android.text.format.DateUtils.formatDateTime(context, last.atMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+        val names = text.reachedNames(last.reachedDeviceIds) { id -> memberships.firstOrNull { it.deviceId == id }?.displayName }
+        Text(text.lastCheck(at, names), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (current.clockOff) {
+        Text(text.CLOCK_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)) }
+        }) { Text(text.CLOCK_ACTION) }
+    }
 }
 
 /**

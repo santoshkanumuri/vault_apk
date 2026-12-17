@@ -98,7 +98,7 @@ internal object SyncWindowScheduler {
         return SyncWindows.alarmOnTime(vaultId, System.currentTimeMillis(), missed(app), every(app, vaultId))
     }
 
-    private fun missed(context: Context): Int =
+    internal fun missed(context: Context): Int =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(MISSED, 0)
 
     /** A window pass ended. [reachedAny]: it exchanged with at least one device ([SyncWindows.shouldJoin]). */

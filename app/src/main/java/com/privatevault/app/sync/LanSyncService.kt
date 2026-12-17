@@ -246,6 +246,7 @@ class LanSyncService : Service() {
                             setStatus(DeviceSyncPhase.PAUSED, pausedText(SyncWindowScheduler.enabled(this@LanSyncService)))
                     } else if (searching) setStatus(DeviceSyncPhase.ATTENTION, NO_DEVICE_ANSWERED)
                     if (windowAttempt && (reachedAny || windowCountsMiss)) SyncWindowScheduler.recordOutcome(this@LanSyncService, reachedAny)
+                    if (windowAttempt) recordWindowCheck(lastAuthenticated.filterValues { it >= manualStartedAt }.keys)
                     stopSelf()
                     break
                 }
@@ -562,7 +563,17 @@ class LanSyncService : Service() {
         if (!oneTimePassDone(activePeers, reached)) return
         manualCompleted = true
         if (windowAttempt && (reached.isNotEmpty() || windowCountsMiss)) SyncWindowScheduler.recordOutcome(this, reached.isNotEmpty())
+        if (windowAttempt) recordWindowCheck(reached)
         stopSelf()
+    }
+
+    /**
+     * A background check ended, late alarms included: the last one the Wi-Fi sync settings show ([SyncWindowStatus]),
+     * with when it started and the devices it reached.
+     */
+    private fun recordWindowCheck(reached: Collection<String>) {
+        val started = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - manualStartedAt)
+        runCatching { SyncWindowStatus.recordCheck(this, started, reached) }
     }
 
     /** The status after a finished exchange: what arrived and waits here, or that the check finished. */

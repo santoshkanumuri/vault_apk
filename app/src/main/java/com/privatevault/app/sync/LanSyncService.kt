@@ -641,6 +641,8 @@ class LanSyncService : Service() {
                     store(this).recordPeerContact(authenticatedId, completed = false)
                     if (!socket.inetAddress.isLinkLocalAddress)
                         runCatching { store(this).recordPeerAddress(authenticatedId, socket.inetAddress.hostAddress!!) }
+                    // A paired device proved itself on this network: background windows may run on it ([KnownSyncNetworks]).
+                    KnownSyncNetworkStore.rememberProved(this, socket.localAddress)
                     // L5: the port this device was reached on. When its usual port was taken it listens on
                     // another one, which only discovery would otherwise find.
                     if (!server) rememberPeerPort(this, authenticatedId, socket.port)

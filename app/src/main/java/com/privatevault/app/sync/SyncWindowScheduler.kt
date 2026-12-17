@@ -174,7 +174,7 @@ internal object SyncWindowScheduler {
         }
     }.getOrDefault(false)
 
-    private val HOTSPOT_NAMES = listOf("ap", "swlan", "softap", "wlan1", "wigig")
+    private val HOTSPOT_NAMES = KnownSyncNetworks.HOTSPOT_NAMES
 }
 
 /** The window alarm ([SyncWindowScheduler]). Not exported: only this app's own PendingIntent reaches it. */
@@ -189,8 +189,14 @@ class SyncWindowReceiver : BroadcastReceiver() {
                 val onTime = runCatching { SyncWindowScheduler.onTime(app) }.getOrDefault(false)
                 // The next alarm first, so a window that fails here still leaves the chain armed.
                 runCatching { SyncWindowScheduler.arm(app) }
-                if (SyncWindowScheduler.enabled(app) && SyncWindowScheduler.onLocalNetwork(app))
-                    runCatching { LanSyncService.windowPass(app, countsMiss = onTime) }
+                if (SyncWindowScheduler.enabled(app)) {
+                    // Only on a network where a paired device proved itself before ([KnownSyncNetworks]): elsewhere
+                    // the pass would show this phone's sync hello to whoever is there. A skipped window is no miss.
+                    val run = KnownSyncNetworkStore.windowRun(app, SyncWindowScheduler.onLocalNetwork(app))
+                    if (run == KnownSyncNetworks.WindowRun.RUN) runCatching {
+                        LanSyncService.windowPass(app, countsMiss = KnownSyncNetworks.countsMiss(run, onTime))
+                    }
+                }
             } finally { pending.finish() }
         }.start()
     }

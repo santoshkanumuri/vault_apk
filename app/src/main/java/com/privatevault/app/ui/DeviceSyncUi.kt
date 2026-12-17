@@ -856,8 +856,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
             com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
             viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
                 else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
-        }, description = if (windowsOn) "On. Checks on Wi-Fi even while your phone is locked. If no device answers for " +
-            "a while, for example when you're away from home, it checks once an hour until you open Nuvori."
+        }, description = if (windowsOn) "On. Background checks run on Wi-Fi where your devices have synced before, " +
+            "even while your phone is locked. On a new Wi-Fi, open Nuvori or tap Sync now there once. If no device " +
+            "answers for a while, it checks once an hour until you open Nuvori."
             else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
         if (windowsOn) BackgroundCheckStatus(memberships)
         // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also

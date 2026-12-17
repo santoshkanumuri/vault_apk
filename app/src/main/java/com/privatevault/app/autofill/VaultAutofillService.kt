@@ -260,6 +260,7 @@ class VaultAutofillService : AutofillService() {
                     lockedCardDataset(structure, browser && !unknownBrowser, destination, identity, inlineRequest, cleanups, unknownBrowser)?.let(datasets::add)
                 val profileForm = if (unknownBrowser) null else profileForm(structure, browser)
                 val profileIds = profileForm?.fields
+                var profileSave: SaveInfo? = null
                 if (profileIds != null) {
                     val copy = store.read()
                     val fromCopy = profileDatasets(this, profileIds, copy, inlineRequest, profileForm.options)
@@ -268,10 +269,18 @@ class VaultAutofillService : AutofillService() {
                     if (fromCopy.isEmpty() && copy.isEmpty() && vault && AutofillPreferences.offerLockedProfiles(this) &&
                         lockedProfileOfferWorthwhile(profileIds.values, loginForm))
                         lockedProfileDataset(structure, browser, destination, identity, inlineRequest, cleanups)?.let(datasets::add)
+                    // Offer to save what is typed here, only where Nuvori can tell what is already saved: with the device
+                    // copy, the save sheet stays away when every value is saved (shared rule, SPEC 3). Never on a form with
+                    // login fields (its login save comes first) or a lone email or phone box (a sign-in or newsletter box).
+                    if (vault && fields == null && store.enabled() && lockedProfileOfferWorthwhile(profileIds.values, loginForm = false))
+                        profileSave = runCatching { profileSaveInfo(profileIds, copy.map { it.second }) }.getOrNull()
                 }
-                if (datasets.isNotEmpty()) {
+                if (datasets.isNotEmpty() || profileSave != null) {
                     cancellationSignal.setOnCancelListener { cleanups.forEach { it() } }
-                    return@runCatching FillResponse.Builder().apply { datasets.forEach { addDataset(it) } }.build()
+                    return@runCatching FillResponse.Builder().apply {
+                        datasets.forEach { addDataset(it) }
+                        profileSave?.let { setSaveInfo(it); setClientState(profileSaveClientState()) }
+                    }.build()
                 }
             }
             if (fields == null || elsewhere) return@runCatching null
@@ -364,6 +373,7 @@ class VaultAutofillService : AutofillService() {
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         // A pick can also show up first here, when the form is submitted. The event key stops a double count.
         countKeyboardPicks()
+        if (request.clientState?.isProfileSave() == true) { saveProfile(request, callback); return }
         var pending: LoginSaveRequest? = null
         var token: String? = null
         try {
@@ -428,6 +438,32 @@ class VaultAutofillService : AutofillService() {
             token?.let(PendingLoginSaves::remove)
             pending?.clear()
             callback.onFailure("Could not prepare this login. Save it manually in Nuvori.")
+        }
+    }
+
+    /**
+     * Submitted contact details: hands them to the review screen, which compares them with the vault after unlock and
+     * offers "Update <profile>" or "Save as new", or says they are already saved. Nothing is written before the user
+     * confirms there.
+     */
+    private fun saveProfile(request: SaveRequest, callback: SaveCallback) {
+        var token: String? = null
+        try {
+            val destination = request.fillContexts.lastOrNull()?.structure?.activityComponent?.packageName ?: error("Missing app")
+            require(destination != packageName)
+            val identity = appSigningIdentity(this, destination) ?: error("Missing identity")
+            val browser = trustedBrowser(destination, identity)
+            val browserIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid"))
+            if (!browser && packageManager.queryIntentActivities(browserIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                    .any { it.activityInfo.packageName == destination }) error("Unsupported browser")
+            val pending = profileSaveRequest(request.fillContexts, destination, identity, browser) ?: error("Nothing to save")
+            token = PendingProfileSaves.put(pending)
+            val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.profile_save.$token").putExtra(PROFILE_SAVE_TOKEN, token)
+            val sender = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE).intentSender
+            callback.onSuccess(sender)
+        } catch (_: Exception) {
+            token?.let(PendingProfileSaves::remove)
+            callback.onFailure("Could not read these details. Add them in Nuvori instead.")
         }
     }
 }

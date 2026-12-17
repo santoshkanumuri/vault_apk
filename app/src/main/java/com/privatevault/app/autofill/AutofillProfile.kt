@@ -100,5 +100,57 @@ internal fun profileFillPreview(profile: AutofillProfile, kinds: Collection<Prof
 internal fun <K> profileFillValues(profile: AutofillProfile, fields: Map<K, ProfileField>): Map<K, String> =
     fields.mapValues { (_, field) -> profile.value(field) }.filterValues { it.isNotBlank() }
 
+/** The ten parts as the shared compare-and-merge rule reads them ([ProfileMerge.PARTS]). */
+internal fun AutofillProfile.mergeParts(): Map<String, String> = mapOf("name" to name, "email" to email, "phone" to phone,
+    "address1" to address1, "address2" to address2, "unit" to unit, "city" to city, "state" to state,
+    "postalCode" to postalCode, "country" to country)
+
+/** What a field captures when its form is saved; a full-address box captures nothing (it can't be split reliably). */
+internal fun ProfileField.captureSlot(): CaptureSlot? = when (this) {
+    ProfileField.NAME -> CaptureSlot.NAME
+    ProfileField.GIVEN_NAME -> CaptureSlot.GIVEN_NAME
+    ProfileField.FAMILY_NAME -> CaptureSlot.FAMILY_NAME
+    ProfileField.EMAIL -> CaptureSlot.EMAIL
+    ProfileField.PHONE -> CaptureSlot.PHONE
+    ProfileField.ADDRESS1 -> CaptureSlot.ADDRESS1
+    ProfileField.ADDRESS2 -> CaptureSlot.ADDRESS2
+    ProfileField.UNIT -> CaptureSlot.UNIT
+    ProfileField.FULL_ADDRESS -> null
+    ProfileField.CITY -> CaptureSlot.CITY
+    ProfileField.STATE -> CaptureSlot.STATE
+    ProfileField.POSTAL_CODE -> CaptureSlot.POSTAL_CODE
+    ProfileField.COUNTRY -> CaptureSlot.COUNTRY
+}
+
+/**
+ * What [field] fills from this profile, as the shared rule compares it (SPEC 5): a name box by the whole name, line 2 by
+ * the address2 or unit it fills, a full-address box by all its parts. Equal keys mean the same suggestion.
+ */
+internal fun AutofillProfile.fillKey(field: ProfileField): List<String> {
+    val parts = mergeParts()
+    fun key(part: String) = ProfileMerge.ownKey(parts, part)
+    return when (field) {
+        ProfileField.NAME, ProfileField.GIVEN_NAME, ProfileField.FAMILY_NAME -> listOf(key("name"))
+        ProfileField.EMAIL -> listOf(key("email"))
+        ProfileField.PHONE -> listOf(key("phone"))
+        ProfileField.ADDRESS1 -> listOf(key("address1"))
+        ProfileField.ADDRESS2 -> listOf(key("address2").ifEmpty { key("unit") })
+        ProfileField.UNIT -> listOf(key("unit"))
+        ProfileField.FULL_ADDRESS -> listOf("address1", "address2", "unit", "city", "state", "postalCode", "country").map(::key)
+        ProfileField.CITY -> listOf(key("city"))
+        ProfileField.STATE -> listOf(key("state"))
+        ProfileField.POSTAL_CODE -> listOf(key("postalCode"))
+        ProfileField.COUNTRY -> listOf(key("country"))
+    }
+}
+
+/**
+ * SPEC 5 for one field: of [items] (each with its profile, in the app's order), the ones to list there, so each value
+ * shows once, from the most complete profile that has it.
+ */
+internal fun <T> uniqueForField(items: List<T>, field: ProfileField, profileOf: (T) -> AutofillProfile): List<T> =
+    ProfileMerge.uniqueRows(items, { profileOf(it).fillKey(field) }, { ProfileMerge.filled(profileOf(it).mergeParts()) },
+        { item -> profileOf(item).mergeParts().let { parts -> ProfileMerge.PARTS.map { ProfileMerge.ownKey(parts, it) } } })
+
 internal fun VaultEntry.autofillProfile(): AutofillProfile? =
     if (type == EntryType.AUTOFILL) AutofillProfile.decode(primaryValue) else null

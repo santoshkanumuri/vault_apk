@@ -197,6 +197,10 @@ internal object ProfileMerge {
     fun valuesOf(json: JSONObject): Map<String, String> =
         PARTS.associateWith { part -> (json.opt(part) as? String).orEmpty() }
 
+    /** A saved profile as the rule reads it: its entry [id] and its `primaryValue` JSON, or null when that isn't JSON. */
+    fun savedOf(id: String, primaryValue: String): Saved? =
+        runCatching { JSONObject(primaryValue) }.getOrNull()?.let { Saved(id, valuesOf(it)) }
+
     private fun Map<String, String>.text(part: String) = this[part].orEmpty()
 
     fun ownKey(values: Map<String, String>, part: String): String = key(part, values.text(part), values.text("country"))

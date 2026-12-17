@@ -159,6 +159,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var profileFill: ProfileFillRequest? = null
     /** Card mode: a payment form's field ids and destination. Only card entries are loaded. */
     private var cardFill: CardFillRequest? = null
+    /** Details review: contact details a form submitted. Only contact-details entries are loaded. */
+    private var profileSave: com.privatevault.app.autofill.ProfileSaveRequest? = null
     /** Whether the picked card's security code is filled too (shown only when the form asks for one). */
     private var includeSecurityCode by mutableStateOf(true)
     /** When this picker was unlocked: a fresh unlock is the consent for the security code for one minute. */
@@ -211,8 +213,14 @@ class VaultCodesActivity : FragmentActivity() {
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         saveMode = intent.hasExtra("login_save_token") || intent.hasExtra("credential_password_create")
         autofillMode = intent.hasExtra("login_fill_token") || saveMode || intent.hasExtra("passkey_create") || intent.hasExtra("credential_password_get") ||
-            intent.hasExtra(PROFILE_FILL_TOKEN) || intent.hasExtra(CARD_FILL_TOKEN)
-        if (intent.hasExtra(CARD_FILL_TOKEN)) {
+            intent.hasExtra(PROFILE_FILL_TOKEN) || intent.hasExtra(CARD_FILL_TOKEN) ||
+            intent.hasExtra(com.privatevault.app.autofill.PROFILE_SAVE_TOKEN)
+        if (intent.hasExtra(com.privatevault.app.autofill.PROFILE_SAVE_TOKEN)) {
+            profileSave = com.privatevault.app.autofill.PendingProfileSaves.take(intent.getStringExtra(com.privatevault.app.autofill.PROFILE_SAVE_TOKEN))
+            val request = profileSave
+            if (request == null) { dismissPicker(); return }
+            handler.postDelayed({ dismissPicker() }, (request.expiresAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        } else if (intent.hasExtra(CARD_FILL_TOKEN)) {
             cardFill = PendingCardFills.take(intent.getStringExtra(CARD_FILL_TOKEN))
             if (cardFill == null) { dismissPicker(); return }
         } else if (intent.hasExtra(PROFILE_FILL_TOKEN)) {
@@ -349,7 +357,7 @@ class VaultCodesActivity : FragmentActivity() {
                         inactivityTimeoutMs = settings?.inactivityTimeoutMs ?: 60_000L
                         if (passkeyOperation != null) { loadedPasskeys = database.dao().allPasskeys(); emptyList() }
                         // Profile mode never reads passwords or authenticator secrets.
-                        else if (profileFill != null) database.dao().autofillProfileEntries()
+                        else if (profileFill != null || profileSave != null) database.dao().autofillProfileEntries()
                         // Card mode never reads passwords or authenticator secrets.
                         else if (cardFill != null) database.dao().cardEntries()
                         // The Quick copy tile: the four categories it shows, nothing else.
@@ -523,6 +531,7 @@ class VaultCodesActivity : FragmentActivity() {
         justFilledLogin = null
         loginFill = null
         profileFill = null
+        profileSave = null
         cardFill = null
         loginSave?.clear()
         loginSave = null
@@ -580,6 +589,7 @@ class VaultCodesActivity : FragmentActivity() {
         loginSave?.let { return destinationFor(it.packageName, it.origin, saveSite) }
         loginFill?.let { return destinationFor(it.packageName, it.origin, claimedHost(it)) }
         profileFill?.let { return destinationFor(it.packageName, it.origin) }
+        profileSave?.let { return destinationFor(it.packageName, it.origin) }
         cardFill?.let { return destinationFor(it.packageName, it.origin) }
         if (Build.VERSION.SDK_INT >= 34) passkeyOperation?.let { operation ->
             return destinationFor(operation.callerPackage, operation.origin.takeIf { it.startsWith("https://") })
@@ -1096,10 +1106,10 @@ class VaultCodesActivity : FragmentActivity() {
     @Composable
     private fun Picker() {
         var password by remember { mutableStateOf("") }
-        val title = if (passkeyOperation != null) "Passkeys" else if (cardFill != null) "Fill a card" else if (profileFill != null) "Fill your details" else if (saveMode) "Save login" else if (passwordCredentialOperation != null) "Sign in" else if (autofillMode) "Nuvori passwords" else "Quick copy"
+        val title = if (passkeyOperation != null) "Passkeys" else if (cardFill != null) "Fill a card" else if (profileFill != null) "Fill your details" else if (profileSave != null) "Save your details" else if (saveMode) "Save login" else if (passwordCredentialOperation != null) "Sign in" else if (autofillMode) "Nuvori passwords" else "Quick copy"
         val destination = remember { pickerDestination() }
         // Short screens hug their content; lists use the full height.
-        val compact = !unlocked || saveMode || profileFill != null || cardFill != null || (Build.VERSION.SDK_INT >= 34 && passkeyOperation?.create == true)
+        val compact = !unlocked || saveMode || profileFill != null || profileSave != null || cardFill != null || (Build.VERSION.SDK_INT >= 34 && passkeyOperation?.create == true)
         val submit: () -> Unit = {
             if (!busy && password.isNotEmpty()) { val value = password.toCharArray(); password = ""; authenticate(value) }
         }
@@ -1120,6 +1130,8 @@ class VaultCodesActivity : FragmentActivity() {
                         CardContent()
                     } else if (unlocked && profileFill != null) {
                         ProfileContent()
+                    } else if (unlocked && profileSave != null) {
+                        ProfileSaveContent()
                     } else if (unlocked && saveMode) {
                         SaveContent()
                     } else if (unlocked && autofillMode) {
@@ -1290,6 +1302,7 @@ class VaultCodesActivity : FragmentActivity() {
                 Text(if (passkeyOperation != null) "Unlock to review this passkey request. Creation and sign-in require your confirmation."
                     else if (cardFill != null) "Unlock to choose a card. Nothing is filled until you pick one."
                     else if (profileFill != null) "Unlock to choose your details. Nothing is filled until you select them."
+                    else if (profileSave != null) "Unlock to review these details. Nothing is saved until you confirm."
                     else if (saveMode) "Unlock to review this login. Nothing is saved until you confirm."
                     else if (autofillMode) "Unlock to choose a login. Nothing is filled until you select an account."
                     else "Unlock to copy passwords, codes, card details or security answers.", style = MaterialTheme.typography.bodyMedium)
@@ -1591,6 +1604,137 @@ class VaultCodesActivity : FragmentActivity() {
                 else OutlinedButton(enabled = !busy && canCreate, onClick = { saveLogin(null, typedUsername, name) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { PickerButtonLabel(stringResource(R.string.save_as_new_login), busy && savingId == "new") }
             }
+        }
+    }
+
+    /**
+     * The details review (shared rule, SPEC 3): already saved (nothing to do), an update of the one matching profile
+     * (adding only what it lacks, or replacing the parts shown here old and new), or new. "Save as new" stays offered.
+     */
+    @Composable
+    private fun ColumnScope.ProfileSaveContent() {
+        val request = profileSave ?: return
+        val saved = remember(entries) { entries.mapNotNull { com.privatevault.app.autofill.ProfileMerge.savedOf(it.id, it.primaryValue) } }
+        val capture = remember(saved) { com.privatevault.app.autofill.ProfileMerge.readLine2(request.capture, saved, request.formHasUnit) }
+        val shown = remember(saved, capture) { com.privatevault.app.autofill.ProfileMerge.classify(capture, saved) }
+        val target = entries.firstOrNull { it.id == shown.target }
+        val current = saved.firstOrNull { it.id == shown.target }?.values.orEmpty()
+        val defaultName = remember(request) { capture["name"].orEmpty().ifBlank { capture["email"].orEmpty() }.ifBlank { "Contact details" }.take(200) }
+        var name by remember(request) { mutableStateOf(defaultName) }
+        val canCreate = name.isNotBlank() && name.length <= 200
+        val update = shown.result == com.privatevault.app.autofill.ProfileMerge.Result.UPDATE ||
+            shown.result == com.privatevault.app.autofill.ProfileMerge.Result.CONFLICT_UPDATE
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.privatevault.app.autofill.ProfileMerge.PARTS.forEach { part ->
+                        capture[part]?.takeIf { it.isNotBlank() }?.let { PickerLabeledValue(profilePartLabel(part), it) }
+                    }
+                }
+            }
+            when {
+                shown.result == com.privatevault.app.autofill.ProfileMerge.Result.ALREADY_SAVED -> {
+                    StatusBanner(StatusKind.SUCCESS, "These details are already saved in Nuvori.")
+                    Button(onClick = ::dismissPicker, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.done)) }
+                }
+                update && target != null -> {
+                    val title = target.title.ifBlank { "Contact details" }
+                    val adds = shown.add.joinToString(", ") { profilePartLabel(it).lowercase() }
+                    StatusBanner(StatusKind.INFO, if (shown.replace.isEmpty()) "Adds the $adds to $title. Nothing saved there changes."
+                        else "These details differ from $title. Updating changes only what is listed below" +
+                            (if (adds.isNotEmpty()) " and adds the $adds." else "."))
+                    shown.replace.forEach { part ->
+                        PickerLabeledValue(profilePartLabel(part), "${current[part].orEmpty().trim()} → ${capture[part].orEmpty().trim()}")
+                    }
+                    Button(enabled = !busy, onClick = { saveProfileDetails(shown, null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        PickerButtonLabel("Update $title", busy && savingId == target.id)
+                    }
+                    OutlinedTextField(name, { name = it.take(200) }, label = { Text(stringResource(R.string.name)) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(enabled = !busy && canCreate, onClick = { saveProfileDetails(shown, name) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { PickerButtonLabel("Save as new", busy && savingId == "new") }
+                }
+                else -> {
+                    OutlinedTextField(name, { name = it.take(200) }, label = { Text(stringResource(R.string.name)) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy && canCreate, onClick = { saveProfileDetails(shown, name) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { PickerButtonLabel("Save to Nuvori", busy && savingId == "new") }
+                }
+            }
+        }
+    }
+
+    private fun profilePartLabel(part: String): String = when (part) {
+        "name" -> "Name"; "email" -> "Email"; "phone" -> "Phone"; "address1" -> "Address"; "address2" -> "Address line 2"
+        "unit" -> "Unit"; "city" -> "City"; "state" -> "State"; "postalCode" -> "Postal code"; "country" -> "Country"
+        else -> part
+    }
+
+    /**
+     * Writes the reviewed details: with [newTitle] null, the update the review showed ([shown]) to its profile, which
+     * keeps its id, title and folders and syncs as an ordinary edit (new modified time); otherwise a new profile named
+     * [newTitle]. An update is written only if the vault, read again here, still gives exactly [shown]; otherwise the
+     * review shows the new comparison and nothing changes.
+     */
+    private fun saveProfileDetails(shown: com.privatevault.app.autofill.ProfileMerge.Classification, newTitle: String?) {
+        val request = profileSave ?: return
+        if (busy || !pickerVisible || !unlocked || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        if (request.expiresAt <= android.os.SystemClock.elapsedRealtime() ||
+            appSigningIdentity(this, request.packageName) != request.identity ||
+            (request.origin != null && !trustedBrowser(request.packageName, request.identity))) {
+            dismissPicker(); return
+        }
+        if (newTitle != null && (newTitle.isBlank() || newTitle.length > 200)) return
+        if (newTitle == null && shown.target == null) return
+        val key = saveKey?.copyOf() ?: return
+        busy = true
+        message = null
+        savingId = if (newTitle == null) shown.target else "new"
+        saving = lifecycleScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    val database = VaultDatabase.open(applicationContext, key)
+                    try {
+                        val written = database.captureEntryUpserts(AndroidDeviceIdentityStore(applicationContext), key) {
+                            val current = autofillProfileEntries()
+                            val saved = current.mapNotNull { com.privatevault.app.autofill.ProfileMerge.savedOf(it.id, it.primaryValue) }
+                            val capture = com.privatevault.app.autofill.ProfileMerge.readLine2(request.capture, saved, request.formHasUnit)
+                            if (newTitle == null) {
+                                val merged = com.privatevault.app.autofill.ProfileMerge.mergedValue(capture,
+                                    current.map { it.id to it.primaryValue }, shown) ?: return@captureEntryUpserts false
+                                val entry = current.first { it.id == shown.target }
+                                updateEntry(entry.copy(primaryValue = merged, updatedAt = System.currentTimeMillis()))
+                            } else {
+                                val profile = com.privatevault.app.autofill.AutofillProfile(capture["name"].orEmpty(), capture["email"].orEmpty(),
+                                    capture["phone"].orEmpty(), capture["address1"].orEmpty(), capture["address2"].orEmpty(),
+                                    capture["unit"].orEmpty(), capture["city"].orEmpty(), capture["state"].orEmpty(),
+                                    capture["postalCode"].orEmpty(), capture["country"].orEmpty())
+                                insertEntry(VaultEntry(type = EntryType.AUTOFILL, title = newTitle.trim(), primaryValue = profile.encode()))
+                            }
+                            true
+                        }
+                        if (written) {
+                            com.privatevault.app.sync.LanSyncService.publishCredentialChanges(applicationContext, database)
+                            // The device copy (when on) offers the new details at once, and its save check knows them.
+                            runCatching {
+                                database.dao().settings()?.vaultId?.takeIf { it.isNotBlank() }?.let { vaultId ->
+                                    com.privatevault.app.autofill.UnlockedProfileStore(applicationContext).publish(vaultId, database.dao().autofillProfileEntries())
+                                }
+                            }
+                            null
+                        } else database.dao().autofillProfileEntries()
+                    } finally { database.close() }
+                }
+                if (outcome == null) {
+                    toast(if (newTitle == null) "Details updated in Nuvori" else "Details saved to Nuvori")
+                    dismissPicker()
+                } else {
+                    entries = outcome
+                    message = "Your saved details changed since this opened. Check the comparison again."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { message = "Couldn't save these details. Cancel and add them in Nuvori." }
+            finally { key.fill(0); busy = false; savingId = null }
         }
     }
 

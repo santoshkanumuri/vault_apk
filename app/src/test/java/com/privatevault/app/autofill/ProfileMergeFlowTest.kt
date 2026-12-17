@@ -56,6 +56,15 @@ class ProfileMergeFlowTest {
         assertNull(ProfileMerge.mergedValue(capture, listOf("a" to json(home)), ProfileMerge.Classification(ProfileMerge.Result.NEW)))
     }
 
+    @Test fun savedProfilesAreReadFromTheirStoredJson() {
+        val saved = requireNotNull(ProfileMerge.savedOf("a", JSONObject(home).put("phone", 5125550100L).put("extra", "x").toString()))
+        assertEquals("a", saved.id)
+        assertEquals(ProfileMerge.PARTS.toSet(), saved.values.keys)
+        assertEquals("", saved.values["phone"])
+        assertEquals("Test Person", saved.values["name"])
+        assertNull(ProfileMerge.savedOf("b", "not json"))
+    }
+
     @Test fun mergeNeverClears() {
         val saved = JSONObject(home)
         assertFalse(ProfileMerge.merge(saved, full(mapOf("name" to "", "email" to "  ")), ProfileMerge.PARTS, ProfileMerge.PARTS))

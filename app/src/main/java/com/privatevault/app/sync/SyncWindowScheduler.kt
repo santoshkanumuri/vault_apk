@@ -59,15 +59,33 @@ internal object SyncWindowScheduler {
             .setData(android.net.Uri.parse("package:" + context.packageName))
 
     private const val EVERY = "sync_windows_every"
+    private const val EVERY_VAULT = "sync_windows_every_vault"
 
-    /** How often this phone wakes, in 15-minute windows ([SyncWindows.EVERY_CHOICES]); 1 by default. */
-    fun every(context: Context): Int = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        .getInt(EVERY, 1).takeIf { it in SyncWindows.EVERY_CHOICES } ?: 1
+    /**
+     * How often this phone wakes, in 15-minute windows ([SyncWindows.EVERY_CHOICES]): the vault's schedule as this
+     * phone last read it with the vault key ([SyncScheduleSync.refresh]), kept here in plain preferences because the
+     * alarm runs while the vault is locked. 1 (every window) until it was read for the group of [vaultId].
+     */
+    fun every(context: Context, vaultId: String?): Int =
+        vaultId?.let { lastSeenEvery(context, it) } ?: SyncScheduleRules.DEFAULT_EVERY
 
-    fun setEvery(context: Context, every: Int) {
+    /** The schedule this phone last read as current for the group of [vaultId], or null when it never read one. */
+    fun lastSeenEvery(context: Context, vaultId: String): Int? {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getString(EVERY_VAULT, null) != vaultId) return null
+        return preferences.getInt(EVERY, 0).takeIf { it in SyncWindows.EVERY_CHOICES }
+    }
+
+    /**
+     * Keeps [every] as the schedule of the group of [vaultId] and, when it changed, sets the next alarm again. Writes
+     * at once and reads the sync store, so call it off the main thread.
+     */
+    fun rememberEvery(context: Context, vaultId: String, every: Int) {
         require(every in SyncWindows.EVERY_CHOICES)
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(EVERY, every).apply()
-        Thread { arm(context.applicationContext) }.start()
+        if (lastSeenEvery(context, vaultId) == every) return
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString(EVERY_VAULT, vaultId).putInt(EVERY, every).commit()
+        runCatching { arm(context.applicationContext) }
     }
 
     private fun missed(context: Context): Int =
@@ -101,7 +119,7 @@ internal object SyncWindowScheduler {
             runCatching { alarms.cancel(pendingIntent(app)) }
             return
         }
-        val at = SyncWindows.nextJoinedStartMs(vaultId, System.currentTimeMillis(), missed(app), every(app))
+        val at = SyncWindows.nextJoinedStartMs(vaultId, System.currentTimeMillis(), missed(app), every(app, vaultId))
         val intent = pendingIntent(app)
         // An exact alarm can be refused when the permission was just taken back; the inexact one still works.
         val exact = exactAllowed(app) && runCatching {

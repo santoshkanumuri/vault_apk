@@ -45,9 +45,10 @@ internal object SyncWindows {
             (missedInARow < BACKOFF_AFTER || Math.floorMod(index, BACKOFF_EVERY) == 0L)
 
     /**
-     * How often this phone wakes, in windows: 1 (every 15 minutes), 2 (30 minutes) or 4 (an hour). Only windows whose
-     * index is a multiple of it, so a phone set to an hour shares its windows with every other device's: one on
-     * 30 minutes or 15 wakes then too, and Nuvori for Windows dials in every window.
+     * How often phones wake, in windows: 1 (every 15 minutes), 2 (30 minutes) or 4 (an hour), one setting for the
+     * vault that the managing device chooses ([SyncScheduleRules]). Only windows whose index is a multiple of it, so a
+     * phone that still keeps another value (an older build keeps every window) shares its windows with every other
+     * device's, and Nuvori for Windows dials in every window.
      */
     val EVERY_CHOICES = listOf(1, 2, 4)
 

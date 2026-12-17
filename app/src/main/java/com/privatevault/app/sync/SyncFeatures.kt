@@ -61,7 +61,14 @@ internal object SyncFeatures {
     /** Each device's use counts, entity type [ItemUsageSyncRules.ENTITY_TYPE] ([ItemUsageSyncRules.gateOpen]). */
     const val ITEM_USAGE = ItemUsageSyncRules.FEATURE
 
+    /**
+     * The vault's background Wi-Fi schedule, set by the managing device, entity type [SyncScheduleRules.ENTITY_TYPE].
+     * The managing device writes it only when every other active member announced it ([SyncScheduleRules.devicesWithoutFeature]).
+     */
+    const val SYNC_SCHEDULE = SyncScheduleRules.FEATURE
+
     /** Everything this build announces, in one list for the handshake. */
     val ANNOUNCED: List<String> = listOf(RemovalCutoff.FEATURE, APPEARANCE, SITE_ICONS, CHECKPOINT_ENROLL, SIGN_IN_METHODS,
-        MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE)
+        MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE,
+        SYNC_SCHEDULE)
 }

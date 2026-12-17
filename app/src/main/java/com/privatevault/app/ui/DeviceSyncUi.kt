@@ -853,19 +853,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         }, description = if (windowsOn) "On. Also while your phone is locked. Checks only hourly when no device has " +
             "answered for an hour, and as chosen again once you open Nuvori."
             else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
-        if (windowsOn) {
-            // Every 15 minutes, 30 minutes or an hour, always at windows the other devices keep too (SyncWindows).
-            var every by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.every(context)) }
-            Text("Check in the background every", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour").forEach { (option, label) ->
-                    FilterChip(selected = every == option, onClick = {
-                        every = option
-                        com.privatevault.app.sync.SyncWindowScheduler.setEvery(context, option)
-                    }, label = { Text(label) })
-                }
-            }
-        }
+        // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
+        // while its own background checks are off: the other phones follow it).
+        if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Check in the background every")
         val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
         if (windowsOn && exactAlarmPage != null && !com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) {
             Text("Android may start these checks a few minutes late, so your devices can miss each other. " +
@@ -897,6 +887,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 StatusKind.SUCCESS)
         }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive, also while automatic sync is paused."
             else "Off. Opening Nuvori doesn't start a check.")
+        // Phones without Auto sync (the Google Play build) check at shared times; the managing device sets how often.
+        if (isManager) SyncScheduleRows(viewModel, isManager = true, title = "Phones without Auto sync check in the background every")
         Text(stringResource(R.string.check_every), style = MaterialTheme.typography.labelLarge)
         LanSyncService.SYNC_INTERVALS.toList().chunked(2).forEach { options ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1431,4 +1423,35 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
             viewModel.disconnectGoogleDrive()
         }) { Text(stringResource(R.string.disconnect)) } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * How often phones without Auto sync check in the background ([VaultViewModel.syncSchedule]), one setting for the
+ * vault. The managing device chooses it, once every other device has a Nuvori version that follows it; the other
+ * devices show it.
+ */
+@Composable
+private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, title: String) {
+    val schedule by viewModel.syncSchedule.collectAsStateWithLifecycle()
+    val current = schedule ?: return
+    val choices = listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour")
+    if (!isManager) {
+        val every = if (current.every >= 4) "Every hour"
+            else "Every ${com.privatevault.app.sync.SyncScheduleRules.minutes(current.every)} minutes"
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Text("$every. Your managing device sets this for every device.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val waiting = current.waitingOn
+    Text(title, style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { (option, label) ->
+            FilterChip(selected = current.every == option, enabled = waiting.isEmpty(),
+                onClick = { viewModel.setSyncSchedule(option) }, label = { Text(label) })
+        }
+    }
+    Text(if (waiting.isEmpty()) "Applies to every device in this group."
+        else "To change this, first update Nuvori on ${waiting.joinToString()}.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

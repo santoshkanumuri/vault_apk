@@ -19,13 +19,19 @@ private val CITY_TOKENS = setOf("addresslevel2", "city", "town", "locality")
 private val STATE_TOKENS = setOf("addresslevel1", "state", "province", "region")
 private val COUNTRY_TOKENS = setOf("country", "countryname")
 private val NAME_TOKENS = setOf("name", "fullname")
+// HTML autocomplete (bday, bday-day…), Android hints (birthDateFull…) and exact field names. "birthday" is a whole
+// date by name; a drop-down named so is told by its entries ([birthPartOfList]).
+private val BIRTH_DATE_TOKENS = setOf("bday", "birthdatefull", "birthdate", "dateofbirth", "dob", "birthday")
+private val BIRTH_DAY_TOKENS = setOf("bdayday", "birthdateday", "dobday", "birthdayday")
+private val BIRTH_MONTH_TOKENS = setOf("bdaymonth", "birthdatemonth", "dobmonth", "birthmonth", "birthdaymonth")
+private val BIRTH_YEAR_TOKENS = setOf("bdayyear", "birthdateyear", "dobyear", "birthyear", "birthdayyear")
 
 // Purposes that are not stored contact details. Card data, credentials, codes and partial phone numbers must never be
 // filled from a profile, whatever the field is called.
 private val OTHER_PURPOSES = setOf("additionalname", "middlename", "honorificprefix", "honorificsuffix", "nickname", "username",
     "newusername", "password", "newpassword", "currentpassword", "onetimecode", "2faappotpcode", "smsotpcode", "emailotpcode",
-    "organization", "organizationtitle", "addresslevel3", "addresslevel4", "countrycode", "phonecountrycode", "bday", "bdayday",
-    "bdaymonth", "bdayyear", "sex", "gender", "url", "photo", "impp", "language")
+    "organization", "organizationtitle", "addresslevel3", "addresslevel4", "countrycode", "phonecountrycode",
+    "sex", "gender", "url", "photo", "impp", "language")
 
 private fun otherPurpose(token: String): Boolean = token in OTHER_PURPOSES || token.startsWith("cc") || token.startsWith("creditcard") ||
     token.startsWith("transaction") || (token.startsWith("tel") && token !in PHONE_TOKENS)
@@ -44,6 +50,10 @@ private fun matchProfile(values: Set<String>, native: Boolean = false): ProfileF
         has(CITY_TOKENS) -> ProfileField.CITY
         has(STATE_TOKENS) -> ProfileField.STATE
         has(COUNTRY_TOKENS) -> ProfileField.COUNTRY
+        has(BIRTH_DAY_TOKENS) -> ProfileField.BIRTH_DAY
+        has(BIRTH_MONTH_TOKENS) -> ProfileField.BIRTH_MONTH
+        has(BIRTH_YEAR_TOKENS) -> ProfileField.BIRTH_YEAR
+        has(BIRTH_DATE_TOKENS) -> ProfileField.BIRTH_DATE
         // Given and family names are checked before the full name, which only the single stored name can answer.
         has(GIVEN_NAME_TOKENS) -> ProfileField.GIVEN_NAME
         has(FAMILY_NAME_TOKENS) -> ProfileField.FAMILY_NAME
@@ -95,17 +105,31 @@ internal fun profileFields(structure: AssistStructure, browser: Boolean): Map<Au
     profileForm(structure, browser)?.fields
 
 /** A contact form's fields and, for its state or country drop-downs, their entries. */
-internal class ProfileForm(val fields: Map<AutofillId, ProfileField>, val options: Map<AutofillId, List<String>>)
+/**
+ * A contact form's fields and, for its drop-downs, their entries. [formats] holds, for each whole-birth-date field, how it
+ * takes a date: [DATE_FIELD] for a date-type field, else the text written on it (placeholder, hint) that may name a pattern.
+ */
+internal class ProfileForm(val fields: Map<AutofillId, ProfileField>, val options: Map<AutofillId, List<String>>,
+    val formats: Map<AutofillId, String> = emptyMap())
 
 internal fun profileForm(structure: AssistStructure, browser: Boolean): ProfileForm? {
     val tree = formTree(structure) ?: return null
     val fields = classifyProfileForm(tree.roots, browser)?.entries?.associate { (index, field) -> tree.ids[index] to field } ?: return null
-    return ProfileForm(fields, tree.listOptions(fields.keys))
+    return ProfileForm(fields, tree.listOptions(fields.keys), tree.dateFormats(fields))
 }
 
-/** What a picked profile puts in each field: text, or the matching drop-down entry. Fields with no fitting entry are left out. */
+/** What a picked profile puts in each field: text, a date, or the matching drop-down entry. Fields with no fitting entry are left out. */
 internal fun profileAutofillValues(profile: AutofillProfile, fields: Map<AutofillId, ProfileField>,
-    options: Map<AutofillId, List<String>>): Map<AutofillId, android.view.autofill.AutofillValue> =
+    options: Map<AutofillId, List<String>>, formats: Map<AutofillId, String> = emptyMap()): Map<AutofillId, android.view.autofill.AutofillValue> =
     profileFillValues(profile, fields).mapNotNull { (id, value) ->
-        profileAutofillValue(fields.getValue(id), value, options[id])?.let { id to it }
+        val field = fields.getValue(id)
+        when {
+            field == ProfileField.BIRTH_DATE && formats[id] == DATE_FIELD -> birthDateMillis(value)?.let(android.view.autofill.AutofillValue::forDate)
+            field == ProfileField.BIRTH_DATE && options[id].isNullOrEmpty() -> birthDateText(value, formats[id]).takeIf(String::isNotEmpty)
+                ?.let(android.view.autofill.AutofillValue::forText)
+            else -> profileAutofillValue(field, value, options[id])
+        }?.let { id to it }
     }.toMap()
+
+/** The [ProfileForm.formats] mark of a field that takes a date value (an Android date field or an HTML date input). */
+internal const val DATE_FIELD = "\u0000date"

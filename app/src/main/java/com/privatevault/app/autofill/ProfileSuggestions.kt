@@ -25,7 +25,7 @@ import com.privatevault.app.R
 @Suppress("DEPRECATION")
 internal fun profileDatasets(context: Context, fields: Map<AutofillId, ProfileField>,
     profiles: List<Pair<String, AutofillProfile>>, inlineRequest: InlineSuggestionsRequest?,
-    options: Map<AutofillId, List<String>> = emptyMap()): List<Dataset> {
+    options: Map<AutofillId, List<String>> = emptyMap(), formats: Map<AutofillId, String> = emptyMap()): List<Dataset> {
     val datasets = ArrayList<Dataset>()
     val slots = if (Build.VERSION.SDK_INT >= 30 && inlineRequest != null)
         inlineRequest.maxSuggestionCount.coerceIn(1, 8) else 8
@@ -35,7 +35,7 @@ internal fun profileDatasets(context: Context, fields: Map<AutofillId, ProfileFi
         val filled: Map<AutofillId, String>)
     val candidates = profiles.mapNotNull { (title, profile) ->
         // A drop-down without an entry for this address is left as it is.
-        val values = profileAutofillValues(profile, fields, options)
+        val values = profileAutofillValues(profile, fields, options, formats)
         val filled = profileFillValues(profile, fields).filterKeys(values::containsKey)
         if (filled.isEmpty()) null else Candidate(title, profile, values, filled)
     }
@@ -52,7 +52,8 @@ internal fun profileDatasets(context: Context, fields: Map<AutofillId, ProfileFi
             filled.keys.forEach { id ->
                 val value = candidate.values.getValue(id)
                 if (candidate !in shown.getValue(id)) { dataset.fillOnly(id, value); return@forEach }
-                val main = filled.getValue(id).trim()
+                // A birth date reads as a date ("Jul 4, 1990"), whichever part the field takes.
+                val main = if (fields.getValue(id).birth) birthDateLabel(profile.birthDate) else filled.getValue(id).trim()
                 val sub = listOf(name, profileFillPreview(profile, kinds, except = main)).filter(String::isNotBlank).joinToString(" · ")
                 val description = "Fill $main from $name"
                 val menu = RemoteViews(context.packageName, R.layout.autofill_suggestion).apply {

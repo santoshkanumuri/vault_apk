@@ -52,7 +52,34 @@ private fun spellings(field: ProfileField, value: String): Set<String> {
             else setOf(norm(code), norm(Locale("", code).getDisplayCountry(Locale.ENGLISH))) +
                 COUNTRY_ALIASES.filterValues { it == code }.keys + (if (code == "US") setOf("usa", "unitedstatesofamerica") else emptySet())
         }
+        // A month is its number or its name, in English or the phone's language: "07", "7", "july", "jul".
+        ProfileField.BIRTH_MONTH -> key.toIntOrNull()?.takeIf { it in 1..12 }?.let { month ->
+            val names = listOf(Locale.ENGLISH, Locale.getDefault()).flatMap { locale ->
+                val symbols = java.text.DateFormatSymbols.getInstance(locale)
+                listOf(symbols.months[month - 1], symbols.shortMonths[month - 1])
+            }
+            setOf("%02d".format(month), month.toString()) + names.map(::norm).filter(String::isNotEmpty)
+        } ?: setOf(key)
+        ProfileField.BIRTH_DAY -> key.toIntOrNull()?.takeIf { it in 1..31 }?.let { setOf("%02d".format(it), it.toString()) } ?: setOf(key)
+        ProfileField.BIRTH_YEAR -> setOf(key)
         else -> setOf(key)
+    }
+}
+
+/**
+ * Which part of a birth date a drop-down holds, by its entries: twelve month names or the numbers 1 to 12, the days 1 to
+ * 31, or four-digit years. Null when the entries say none of these.
+ */
+internal fun birthPartOfList(options: List<String>): ProfileField? {
+    val entries = options.map { it.trim().lowercase(Locale.ROOT) }.filter { entry -> entry.any(Char::isLetterOrDigit) }
+    val numbers = entries.mapNotNull { it.toIntOrNull() }
+    val monthNames = java.text.DateFormatSymbols.getInstance(Locale.ENGLISH).shortMonths.filter(String::isNotEmpty).map { it.lowercase(Locale.ROOT) }
+    return when {
+        entries.count { entry -> monthNames.any { entry.startsWith(it) || entry.contains(" $it") } } >= 12 -> ProfileField.BIRTH_MONTH
+        numbers.size >= 20 && numbers.all { it in 1900..2100 } -> ProfileField.BIRTH_YEAR
+        numbers.size in 28..31 && numbers.all { it in 1..31 } -> ProfileField.BIRTH_DAY
+        numbers.size == 12 && numbers.all { it in 1..12 } -> ProfileField.BIRTH_MONTH
+        else -> null
     }
 }
 

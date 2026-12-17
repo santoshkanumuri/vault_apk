@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
@@ -246,6 +249,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                                     KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrect = false, imeAction = ImeAction.Next)) { profile = profile.copy(email = it) }
                                 ProfileField(profile.phone, R.string.mobile_number, Modifier,
                                     KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next)) { profile = profile.copy(phone = it) }
+                                BirthDateField(profile.birthDate) { profile = profile.copy(birthDate = it) }
                             }
                         }
                         item(key = "address") {
@@ -334,6 +338,47 @@ private fun NameField(value: String, onValue: (String) -> Unit, label: String = 
 }
 
 /** One field of autofill details. */
+/**
+ * A birth date picked from a calendar and kept as "YYYY-MM-DD" (UTC midnight, so no time zone shifts the day), the form
+ * Windows and the browser extension read. The field shows it in the phone's language; Clear removes it.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun BirthDateField(value: String, onValue: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val presses = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    LaunchedEffect(presses) {
+        presses.interactions.collect { if (it is androidx.compose.foundation.interaction.PressInteraction.Release) picking = true }
+    }
+    OutlinedTextField(com.privatevault.app.autofill.birthDateLabel(value), {}, readOnly = true, singleLine = true,
+        label = { Text(stringResource(R.string.birth_date)) }, shape = NuvoriShapes.Control, interactionSource = presses,
+        trailingIcon = if (value.isNotBlank()) {
+            { androidx.compose.material3.TextButton({ onValue("") }) { Text(stringResource(R.string.clear)) } }
+        } else null,
+        modifier = Modifier.fillMaxWidth().semantics { onClick(label = null) { picking = true; true } })
+    if (!picking) return
+    val now = System.currentTimeMillis()
+    val thisYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR)
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = com.privatevault.app.autofill.birthDateMillis(value), yearRange = 1900..thisYear,
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= now
+        })
+    androidx.compose.material3.DatePickerDialog(onDismissRequest = { picking = false },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                state.selectedDateMillis?.let { millis ->
+                    val day = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
+                    onValue("%04d-%02d-%02d".format(java.util.Locale.ROOT, day.get(java.util.Calendar.YEAR),
+                        day.get(java.util.Calendar.MONTH) + 1, day.get(java.util.Calendar.DAY_OF_MONTH)))
+                }
+                picking = false
+            }) { Text(stringResource(R.string.ok)) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ picking = false }) { Text(stringResource(R.string.cancel)) } },
+    ) { androidx.compose.material3.DatePicker(state, title = { Text(stringResource(R.string.choose_birth_date), Modifier.padding(start = 24.dp, top = 16.dp)) }) }
+}
+
 @Composable
 private fun ProfileField(value: String, label: Int, modifier: Modifier, keyboard: KeyboardOptions, onValue: (String) -> Unit) {
     OutlinedTextField(value, onValue, label = { Text(stringResource(label)) }, singleLine = true, shape = NuvoriShapes.Control,

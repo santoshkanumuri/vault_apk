@@ -12,12 +12,15 @@ import java.util.Locale
  *
  * It decides whether submitted details are already saved (no save), can update one saved profile (adding only what it
  * lacks, or replacing the parts the user is shown), or are new; and how the fill suggestions list each value once.
- * Pure functions over a profile's ten parts (an AUTOFILL entry's `primaryValue` JSON): no Android, no vault, no Room,
+ * Pure functions over a profile's eleven parts (an AUTOFILL entry's `primaryValue` JSON): no Android, no vault, no Room,
  * so this file compiles and is tested on a plain JVM. Nothing here changes the saved data format.
  */
 internal object ProfileMerge {
-    /** The ten stored parts of a profile, in their fixed order (the keys of [AutofillProfile.encode]). */
-    val PARTS = listOf("name", "email", "phone", "address1", "address2", "unit", "city", "state", "postalCode", "country")
+    /**
+     * The eleven stored parts of a profile, in their fixed order (the keys of [AutofillProfile.encode]). A birth date
+     * is only filled, never captured from a form: it counts for listing each value once and for "most complete".
+     */
+    val PARTS = listOf("name", "email", "phone", "address1", "address2", "unit", "city", "state", "postalCode", "country", "birthDate")
     private val IDENTITY = setOf("name", "email", "phone", "address1")
 
     // --- Tables (SPEC "tables"; a unit test checks them against the shared vectors file) -------------------------
@@ -189,6 +192,8 @@ internal object ProfileMerge {
             "state" -> compact(typed).let { text -> US_STATES.entries.firstOrNull { it.key == text || compact(it.value) == text }?.key ?: text }
             "country" -> countryKey(typed)
             "address1", "address2", "unit" -> streetTokens(typed).joinToString(" ")
+            // A real day, "YYYY-MM-DD" in 1900-2100, as stored; anything else counts as empty.
+            "birthDate" -> validBirthDate(typed).orEmpty()
             else -> tokens(typed).joinToString(" ")
         }
     }

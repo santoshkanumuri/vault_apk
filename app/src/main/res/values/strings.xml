@@ -358,6 +358,8 @@
     <string name="state_or_region">State or region</string>
     <string name="pin_or_postal_code">PIN or postal code</string>
     <string name="country">Country</string>
+    <string name="birth_date">Birth date</string>
+    <string name="choose_birth_date">Choose a birth date</string>
     <string name="tags">Tags</string>
     <string name="travel_business_banking">Travel, business, banking</string>
     <string name="folder">Folder</string>

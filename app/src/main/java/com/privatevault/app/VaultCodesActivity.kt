@@ -974,7 +974,7 @@ class VaultCodesActivity : FragmentActivity() {
         }
         val profile = entries.firstOrNull { it.id == entry.id }?.autofillProfile() ?: return
         // Text fields get the saved text; a state or country drop-down gets its matching entry, or is left alone.
-        val values = com.privatevault.app.autofill.profileAutofillValues(profile, request.fields, request.options)
+        val values = com.privatevault.app.autofill.profileAutofillValues(profile, request.fields, request.options, request.formats)
         if (values.isEmpty()) { message = "These details have nothing this form asks for."; return }
         val dataset = runCatching {
             Dataset.Builder(RemoteViews(packageName, R.layout.autofill_suggestion)).apply {
@@ -1667,6 +1667,7 @@ class VaultCodesActivity : FragmentActivity() {
     private fun profilePartLabel(part: String): String = when (part) {
         "name" -> "Name"; "email" -> "Email"; "phone" -> "Phone"; "address1" -> "Address"; "address2" -> "Address line 2"
         "unit" -> "Unit"; "city" -> "City"; "state" -> "State"; "postalCode" -> "Postal code"; "country" -> "Country"
+        "birthDate" -> "Birth date"
         else -> part
     }
 

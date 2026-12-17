@@ -1721,7 +1721,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.contact_details)) }
                 if (profile != null) {
                     listOf("Full name" to profile.name, "Email" to profile.email,
-                        "Mobile number" to profile.phone, "Address line 1" to profile.address1,
+                        "Mobile number" to profile.phone, "Birth date" to com.privatevault.app.autofill.birthDateLabel(profile.birthDate),
+                        "Address line 1" to profile.address1,
                         "Address line 2" to profile.address2, "Flat or unit" to profile.unit,
                         "City" to profile.city, "State or region" to profile.state,
                         "PIN or postal code" to profile.postalCode, "Country" to profile.country)
@@ -2116,7 +2117,7 @@ private fun GroupEntryDetails(
                 EntryType.NOTE -> PlainRow(stringResource(R.string.contents), entry.notes)
                 EntryType.AUTOFILL -> entry.autofillProfile()?.let { profile ->
                     listOf("Name" to profile.name, "Email" to profile.email, "Mobile number" to profile.phone,
-                        "Address line 1" to profile.address1, "Address line 2" to profile.address2,
+                        "Birth date" to com.privatevault.app.autofill.birthDateLabel(profile.birthDate), "Address line 1" to profile.address1, "Address line 2" to profile.address2,
                         "Flat or unit" to profile.unit, "City" to profile.city, "State" to profile.state,
                         "PIN or postal code" to profile.postalCode, "Country" to profile.country)
                         .filter { it.second.isNotBlank() }.forEach { (label, value) -> PlainRow(label, value, copy) }

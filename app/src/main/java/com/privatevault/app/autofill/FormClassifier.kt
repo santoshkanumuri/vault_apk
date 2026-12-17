@@ -318,13 +318,22 @@ internal fun classifyProfileForm(roots: List<FormNode>, browser: Boolean): Map<I
     for (item in scan.items) {
         val node = item.node
         if (!item.live) continue
-        // A drop-down counts only as a state or country list with entries to choose from.
+        // A drop-down counts only as a state or country list, or a part of a birth date, with entries to choose from.
         val list = node.autofillType == View.AUTOFILL_TYPE_LIST
-        if (!list && node.autofillType != View.AUTOFILL_TYPE_TEXT) continue
-        val role = if (list) null else roleOf(item, browser)
+        val date = node.autofillType == View.AUTOFILL_TYPE_DATE
+        if (!list && !date && node.autofillType != View.AUTOFILL_TYPE_TEXT) continue
+        val role = if (list || date) null else roleOf(item, browser)
         if (role == FieldRole.PASSWORD || role == FieldRole.NEW_PASSWORD || role == FieldRole.OTP) continue
-        profileKind(item, browser)?.takeIf { !list || (node.options.isNotEmpty() && (it == ProfileField.STATE || it == ProfileField.COUNTRY)) }
-            ?.let { found[item] = it }
+        val kind = profileKind(item, browser)
+        // A list named "birthday" or "dob" holds a day, a month or a year: its entries say which.
+        val listed = if (list && kind?.birth == true && node.options.isNotEmpty()) birthPartOfList(node.options) ?: kind.takeIf { it != ProfileField.BIRTH_DATE } else kind
+        listed?.takeIf {
+            when {
+                date -> it == ProfileField.BIRTH_DATE
+                list -> node.options.isNotEmpty() && (it == ProfileField.STATE || it == ProfileField.COUNTRY || (it.birth && it != ProfileField.BIRTH_DATE))
+                else -> true
+            }
+        }?.let { found[item] = it }
     }
     var chosen: Map<FormItem, ProfileField> = found
     if (scan.forms > 1) {
@@ -396,6 +405,28 @@ internal fun classifyCardForm(roots: List<FormNode>, browser: Boolean, lenient: 
 
 /** Indexes of [ids] are the FormNode ids. */
 internal class FormTree(val roots: List<FormNode>, val ids: List<AutofillId>) {
+    /**
+     * How each whole-birth-date field among [fields] takes a date ([ProfileForm.formats]): [DATE_FIELD] for an Android
+     * date field, "yyyy-mm-dd" for an HTML date input, else the text written on it that may name a pattern.
+     */
+    fun dateFormats(fields: Map<AutofillId, ProfileField>): Map<AutofillId, String> {
+        val wanted = fields.filterValues { it == ProfileField.BIRTH_DATE }.keys
+        if (wanted.isEmpty()) return emptyMap()
+        val found = HashMap<AutofillId, String>()
+        fun visit(node: FormNode) {
+            val id = node.id?.let(ids::getOrNull)
+            if (id != null && id in wanted) found[id] = when {
+                node.autofillType == View.AUTOFILL_TYPE_DATE -> DATE_FIELD
+                node.htmlAttributes["type"].equals("date", ignoreCase = true) -> "yyyy-mm-dd"
+                else -> listOfNotNull(node.htmlAttributes["placeholder"], node.hintText, node.htmlAttributes["aria-label"],
+                    node.htmlAttributes["label"]).joinToString(" ").take(200)
+            }
+            node.children.forEach(::visit)
+        }
+        roots.forEach(::visit)
+        return found
+    }
+
     /** The entries of each drop-down among [fields], by autofill id. */
     fun listOptions(fields: Collection<AutofillId>): Map<AutofillId, List<String>> {
         val wanted = fields.toSet()

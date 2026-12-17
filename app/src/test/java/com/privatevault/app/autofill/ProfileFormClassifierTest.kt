@@ -25,7 +25,7 @@ class ProfileFormClassifierTest {
 
     @Test fun everyProfileFieldHasAValueAccessor() {
         val profile = AutofillProfile(name = "Alex Doe", email = "a@example.invalid", phone = "1", address1 = "2", address2 = "3",
-            unit = "4", city = "5", state = "6", postalCode = "7", country = "8")
+            unit = "4", city = "5", state = "6", postalCode = "7", country = "8", birthDate = "1990-07-04")
         ProfileField.entries.forEach { assertTrue(it.name, profile.value(it).isNotBlank()) }
         assertTrue(profile.hasValue)
         assertFalse(AutofillProfile().hasValue)
@@ -262,7 +262,7 @@ class ProfileFormClassifierTest {
         assertEquals("Address", profileFillSummary(listOf(ProfileField.ADDRESS2, ProfileField.UNIT, ProfileField.FULL_ADDRESS, ProfileField.ADDRESS1)))
         assertEquals("Postal code · Country", profileFillSummary(listOf(ProfileField.COUNTRY, ProfileField.POSTAL_CODE)))
         assertEquals("Autofill details", profileFillSummary(emptyList()))
-        assertEquals("Name · Email · Phone +5", profileFillSummary(ProfileField.entries))
+        assertEquals("Name · Email · Phone +6", profileFillSummary(ProfileField.entries))
     }
 
     // ---- state and country drop-downs ----------------------------------------------------------------------------------

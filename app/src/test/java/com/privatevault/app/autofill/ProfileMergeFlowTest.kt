@@ -157,7 +157,10 @@ class ProfileMergeFlowTest {
             val case = cases.getJSONObject(index)
             val savedArray = case.getJSONArray("saved")
             val saved = (0 until savedArray.length()).map { ProfileMerge.valuesOf(savedArray.getJSONObject(it).optJSONObject("values") ?: JSONObject()) }
+            // What a form on Android can capture: no field captures a birth date.
+            val capturable = CaptureSlot.entries.map { it.part }.toSet()
             val capture = ProfileMerge.valuesOf(case.optJSONObject("capture") ?: JSONObject())
+                .mapValues { (part, value) -> if (part in capturable) value else "" }
             for (missing in listOf(emptySet(), setOf("country"))) {
                 if (skipped(capture, saved, missing))
                     assertEquals(case.getString("note"), ProfileMerge.Result.ALREADY_SAVED, classified(capture, saved, missing))

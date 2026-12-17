@@ -39,7 +39,9 @@ class ProfileFillDedupTest {
 
     @Test fun formFieldsCaptureTheirParts() {
         assertNull(ProfileField.FULL_ADDRESS.captureSlot())
-        ProfileField.entries.filter { it != ProfileField.FULL_ADDRESS }.forEach { field ->
+        // A birth date is only filled, never saved from a form.
+        ProfileField.entries.filter { it.birth }.forEach { assertNull(it.name, it.captureSlot()) }
+        ProfileField.entries.filter { it != ProfileField.FULL_ADDRESS && !it.birth }.forEach { field ->
             val slot = requireNotNull(field.captureSlot())
             assertEquals(field.name, field.name.replace("_", "").lowercase().let { name ->
                 when (name) { "givenname", "familyname" -> "name"; else -> ProfileMerge.PARTS.first { it.lowercase() == name } }

@@ -30,7 +30,7 @@ internal fun profileDestination(roots: List<FormNode>, browser: Boolean): Profil
 }
 
 internal class LockedProfileForm(val fields: Map<AutofillId, ProfileField>, val destination: ProfileDestination,
-    val options: Map<AutofillId, List<String>> = emptyMap())
+    val options: Map<AutofillId, List<String>> = emptyMap(), val formats: Map<AutofillId, String> = emptyMap())
 
 /** Thin adapter for the locked path: the same fields as [profileFields], plus the destination and drop-down entries. */
 internal fun lockedProfileForm(structure: AssistStructure, browser: Boolean): LockedProfileForm? {
@@ -38,5 +38,5 @@ internal fun lockedProfileForm(structure: AssistStructure, browser: Boolean): Lo
     val fields = classifyProfileForm(tree.roots, browser)?.takeIf { it.isNotEmpty() } ?: return null
     val destination = profileDestination(tree.roots, browser) ?: return null
     val ids = fields.entries.associate { (index, field) -> tree.ids[index] to field }
-    return LockedProfileForm(ids, destination, tree.listOptions(ids.keys))
+    return LockedProfileForm(ids, destination, tree.listOptions(ids.keys), tree.dateFormats(ids))
 }

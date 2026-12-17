@@ -128,8 +128,10 @@ internal object PendingLoginFills {
  */
 internal data class ProfileFillRequest(val packageName: String, val identity: String, val origin: String?,
     val fields: Map<AutofillId, ProfileField>, val expiresAt: Long, val embeddedWebView: Boolean = false,
-    /** State or country drop-downs: their entries, to pick the one matching the saved address. */
-    val options: Map<AutofillId, List<String>> = emptyMap())
+    /** State, country and birth date drop-downs: their entries, to pick the one matching the saved address. */
+    val options: Map<AutofillId, List<String>> = emptyMap(),
+    /** How each whole-birth-date field takes a date ([ProfileForm.formats]). Never a value. */
+    val formats: Map<AutofillId, String> = emptyMap())
 
 /** One-use tokens: at most [capacity] waiting requests (oldest dropped first), each taken once and only before it expires. */
 internal open class PendingProfileRequests(private val capacity: Int = 8) {
@@ -263,7 +265,7 @@ class VaultAutofillService : AutofillService() {
                 var profileSave: SaveInfo? = null
                 if (profileIds != null) {
                     val copy = store.read()
-                    val fromCopy = profileDatasets(this, profileIds, copy, inlineRequest, profileForm.options)
+                    val fromCopy = profileDatasets(this, profileIds, copy, inlineRequest, profileForm.options, profileForm.formats)
                     datasets += fromCopy
                     // Fallback only: without a device copy, offer an unlock that leads to the profile picker.
                     if (fromCopy.isEmpty() && copy.isEmpty() && vault && AutofillPreferences.offerLockedProfiles(this) &&
@@ -329,7 +331,7 @@ class VaultAutofillService : AutofillService() {
         inlineRequest: android.view.inputmethod.InlineSuggestionsRequest?, cleanups: MutableList<() -> Unit>): Dataset? {
         val form = lockedProfileForm(structure, browser) ?: return null
         val fill = ProfileFillRequest(destination, identity, form.destination.origin, form.fields,
-            SystemClock.elapsedRealtime() + 120_000, form.destination.embeddedWebView, form.options)
+            SystemClock.elapsedRealtime() + 120_000, form.destination.embeddedWebView, form.options, form.formats)
         val token = PendingProfileFills.put(fill)
         cleanups += { PendingProfileFills.remove(token) }
         val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.profile.$token").putExtra(PROFILE_FILL_TOKEN, token)

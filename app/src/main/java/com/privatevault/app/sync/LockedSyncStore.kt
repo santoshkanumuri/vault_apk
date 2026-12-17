@@ -1056,7 +1056,12 @@ internal class LockedSyncStore(private val context: Context,
         // history just stored, so this comes after it. Changes of their epoch can then apply.
         runCatching { EpochKeyRotation.coverRemovals(database, AndroidDeviceIdentityStore(context), keyStatements()) }
         runCatching { installEpochKeys(database) }
-        val applier = IncomingEntryChangeApplier(database, photoBlobs, context)
+        // photo-hold-v1: an author's queued changes after a photo delete tell whether it goes with its entry.
+        var queued: List<SyncOperationEntity> = emptyList()
+        val applier = IncomingEntryChangeApplier(database, photoBlobs, context, following = { author, after ->
+            queued.filter { it.deviceId == author && it.sequence > after }
+                .map { PhotoHoldRules.Step(it.sequence, it.entityType, it.entityId, it.kind) }
+        })
         // M4: the kinds this version applies are recorded before it first stores one it doesn't.
         if (synchronized(this) { knownEntityTypes() } == null) saveKnownEntityTypes(SUPPORTED_ENTITY_TYPES)
         var applied = 0
@@ -1064,6 +1069,7 @@ internal class LockedSyncStore(private val context: Context,
         do {
             progress = false
             val operations = synchronized(this) { readOperations(incoming).sortedWith(compareBy({ it.deviceId }, { it.sequence })) }
+            queued = operations
             for (operation in operations) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val appliedHead = database.syncDao().deviceHead(operation.vaultId, operation.deviceId)
@@ -1101,6 +1107,11 @@ internal class LockedSyncStore(private val context: Context,
         if (database.syncDao().conflicts().any { it.resolvedAtUtc.isEmpty() && it.entityType in EntryFieldMerge.ENTITY_TYPES })
             runCatching { SyncConflictResolver(database, AndroidDeviceIdentityStore(context), photoBlobs, context).autoMerge(localKey) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        // photo-hold-v1: photos of entries kept against a delete are signed again, sent with the publish
+        // below, so the devices that deleted them get them back. Never stops the pass.
+        runCatching { PhotoRepublisher(database, AndroidDeviceIdentityStore(context), photoBlobs,
+            com.privatevault.app.security.EncryptedPhotoStore(context)).run(localKey, applier.keptEntries.toSet()) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         // M13: every queued photo's image is asked for now, not only the first one each device's chain
         // stops at, so N photos arrive in one session instead of N.
         val queuedPhotos = synchronized(this) { readOperations(incoming) }.filter { it.entityType == "photo" && it.kind == "upsert" }

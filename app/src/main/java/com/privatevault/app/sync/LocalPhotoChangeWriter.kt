@@ -25,23 +25,33 @@ internal class LocalPhotoChangeWriter(private val database: VaultDatabase,
     private val photos: EncryptedPhotoStore?) {
 
     suspend fun save(photo: VaultPhoto, vaultKey: ByteArray) = write(photo, vaultKey, ChangeKind.UPSERT)
-    suspend fun delete(photo: VaultPhoto, vaultKey: ByteArray) = write(photo, vaultKey, ChangeKind.DELETE)
-    /** Signs the delete of a photo whose row is already gone, for example with its entry. */
+    /** [withEntry]: signed as part of deleting its entry ([PhotoHoldRules.WITH_ENTRY]). */
+    suspend fun delete(photo: VaultPhoto, vaultKey: ByteArray, withEntry: Boolean = false) =
+        write(photo, vaultKey, ChangeKind.DELETE, withEntry = withEntry)
+    /** Signs the delete of a photo whose row is already gone, with its entry. */
     suspend fun recordDeleted(photoId: String, entryId: String, vaultKey: ByteArray) =
-        write(VaultPhoto(photoId, entryId, ""), vaultKey, ChangeKind.DELETE, alreadyDeleted = true)
+        write(VaultPhoto(photoId, entryId, ""), vaultKey, ChangeKind.DELETE, alreadyDeleted = true, withEntry = true)
     suspend fun setCover(photo: VaultPhoto, vaultKey: ByteArray) =
         write(photo.copy(isCover = true), vaultKey, ChangeKind.UPSERT, coverOnly = true)
+    /**
+     * Signs a photo of an entry that was kept again ([PhotoHoldRules]): the version counts [keptBy] once
+     * more, as on every device that signs it again, and the payload names [entryVersion].
+     */
+    suspend fun republish(photo: VaultPhoto, vaultKey: ByteArray, keptBy: String, entryVersion: RecordVersion) =
+        write(photo, vaultKey, ChangeKind.UPSERT, kept = Kept(keptBy, entryVersion))
+
+    private data class Kept(val by: String, val entryVersion: RecordVersion)
 
     private suspend fun write(photo: VaultPhoto, vaultKey: ByteArray, kind: ChangeKind,
-        coverOnly: Boolean = false, alreadyDeleted: Boolean = false) {
+        coverOnly: Boolean = false, alreadyDeleted: Boolean = false, withEntry: Boolean = false, kept: Kept? = null) {
         // The blob is sealed before the transaction; new keys that arrive meanwhile seal it again (L4).
-        repeat(3) { if (attempt(photo, vaultKey, kind, coverOnly, alreadyDeleted)) return }
+        repeat(3) { if (attempt(photo, vaultKey, kind, coverOnly, alreadyDeleted, withEntry, kept)) return }
         error("Sync keys changed while saving a photo")
     }
 
     /** False when the keys this device writes with changed after the blob was sealed: nothing was stored. */
     private suspend fun attempt(photo: VaultPhoto, vaultKey: ByteArray, kind: ChangeKind,
-        coverOnly: Boolean, alreadyDeleted: Boolean): Boolean {
+        coverOnly: Boolean, alreadyDeleted: Boolean, withEntry: Boolean, kept: Kept?): Boolean {
         require(vaultKey.size == 32)
         val device = identity.getOrCreate()
         val settings = requireNotNull(database.dao().settings())
@@ -78,19 +88,19 @@ internal class LocalPhotoChangeWriter(private val database: VaultDatabase,
             val entityType = if (coverOnly) "photo_cover" else "photo"
             val entityId = if (coverOnly) photo.entryId else photo.id
             val state = dao.recordState(entityType, entityId)
-            val counters = (state?.let { RecordVersion.parse(it.recordVersionJson).counters }
-                ?: emptyMap()).toMutableMap()
-            counters[device.deviceId] = Math.addExact(counters[device.deviceId] ?: 0L, 1L)
-            val version = RecordVersion(counters)
+            val version = PhotoHoldRules.republishVersion(state?.let { RecordVersion.parse(it.recordVersionJson) },
+                kept?.by ?: device.deviceId)
             val mutation = UUID.randomUUID().toString()
             val plain = JSONObject().apply {
-                if (kind == ChangeKind.DELETE) put("deleted", true)
+                if (kind == ChangeKind.DELETE) put("deleted", true).put(PhotoHoldRules.WITH_ENTRY, withEntry)
                 else if (coverOnly) put("coverPhotoId", photo.id)
                 else put("photo", JSONObject().put("id", savedPhoto.id).put("entryId", savedPhoto.entryId)
                     .put("isCover", savedPhoto.isCover).put("addedAt", savedPhoto.addedAt)
                     .put("blobHash", ref!!.hash).put("blobSize", ref.size)
                     // A blob of epoch N >= 2 is sealed with K(N) ([EpochKeys]); epoch 1 photos say nothing, as before.
-                    .apply { if (ref.keyEpoch > 1L) put("keyEpoch", ref.keyEpoch) })
+                    .apply { if (ref.keyEpoch > 1L) put("keyEpoch", ref.keyEpoch) }
+                    .apply { if (kept != null) put(PhotoHoldRules.ENTRY_VERSION,
+                        JSONObject(PhotoHoldRules.versionJson(kept.entryVersion).toString())) })
             }.toString().toByteArray(Charsets.UTF_8)
             val sealed = try { SyncPayloadCrypto.sealFor(database, vaultKey, entityType, vaultId, mutation, entityId, plain) }
                 finally { plain.fill(0) }

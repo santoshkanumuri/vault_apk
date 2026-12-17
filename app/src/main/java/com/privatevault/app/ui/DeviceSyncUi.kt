@@ -242,6 +242,8 @@ internal fun ConflictReviewSheet(conflict: SyncConflictReview, onDismiss: () -> 
                 style = MaterialTheme.typography.bodySmall)
             if (conflict.current.deleted || conflict.incoming.deleted)
                 StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.a_deleted_version_removes_this_record))
+            // photo-hold-v1: the item's photos are still on this device while its delete is in conflict.
+            conflict.photoNote?.let { StatusBanner(kind = StatusKind.INFO, message = it) }
             if (conflict.type == "passkey")
                 StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.the_incoming_passkey_cannot_replace_anot))
             if (pendingCombine) {

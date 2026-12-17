@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.privatevault.app.data.SyncOperationEntity
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.notes.RichNoteMerge
+import com.privatevault.app.security.EncryptedPhotoStore
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.Base64
@@ -17,9 +18,13 @@ import javax.crypto.spec.SecretKeySpec
 data class SyncConflictSide(val description: String, val device: String, val reportedAtUtc: String,
     val deleted: Boolean)
 
-/** [canCombineNotes]: both sides are notes with different text, so "Keep both edits" is offered. */
+/**
+ * [canCombineNotes]: both sides are notes with different text, so "Keep both edits" is offered.
+ * [photoNote]: an entry deleted on one side whose photos this device still has ([PhotoHoldRules.reviewNote]).
+ */
 data class SyncConflictReview(val id: String, val type: String, val current: SyncConflictSide,
-    val incoming: SyncConflictSide, val currentVersion: String, val canCombineNotes: Boolean = false)
+    val incoming: SyncConflictSide, val currentVersion: String, val canCombineNotes: Boolean = false,
+    val photoNote: String? = null)
 
 /**
  * Version arithmetic shared by conflict detection and resolution. Ordering never uses wall-clock
@@ -76,9 +81,12 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                         ?.takeIf(String::isNotBlank)?.let { "$it · ${operation.deviceId.take(8)}" }
                         ?: operation.deviceId.take(8),
                     operation.occurredAtUtc, operation.kind == "delete")
+                // photo-hold-v1: the photos stay with the entry while its delete is in conflict.
+                val photoNote = if (conflict.entityType == "entry" && (current.kind == "delete" || incoming.kind == "delete"))
+                    PhotoHoldRules.reviewNote(database.dao().entry(conflict.entityId)?.photos?.size ?: 0) else null
                 SyncConflictReview(conflict.conflictId, conflict.entityType, side(current, incoming),
                     side(incoming, current),
-                    currentVersion.recordVersionJson, canCombineNotes(conflict.entityType, current, incoming, key))
+                    currentVersion.recordVersionJson, canCombineNotes(conflict.entityType, current, incoming, key), photoNote)
             }
         } finally { key.wipe() }
     }
@@ -88,7 +96,17 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
      * of both versions combined ([RichNoteMerge]). It is sent like any other resolution.
      */
     suspend fun resolve(id: String, useIncoming: Boolean, localKey: ByteArray,
-        expectedVersion: String? = null, combineNotes: Boolean = false) = database.withTransaction {
+        expectedVersion: String? = null, combineNotes: Boolean = false) {
+        val kept = choose(id, useIncoming, localKey, expectedVersion, combineNotes)
+        // photo-hold-v1: an entry kept against a delete signs its photos again, after the choice is stored.
+        if (kept.isNotEmpty() && photoBlobs != null && context != null)
+            runCatching { PhotoRepublisher(database, identity, photoBlobs, EncryptedPhotoStore(context)).run(localKey, kept) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** Stores the choice; returns the entries it kept against a delete ([IncomingEntryChangeApplier.keptEntries]). */
+    private suspend fun choose(id: String, useIncoming: Boolean, localKey: ByteArray,
+        expectedVersion: String?, combineNotes: Boolean): Set<String> = database.withTransaction {
         require(!(combineNotes && useIncoming)) { "Choose one version or keep both edits" }
         val dao = database.syncDao()
         val conflict = requireNotNull(dao.conflicts().firstOrNull { it.conflictId == id && it.resolvedAtUtc.isEmpty() }) {
@@ -176,9 +194,12 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
         true
     }
 
-    /** Signs [payload] as this device's next change of [selected]'s record, and applies it here. */
+    /**
+     * Signs [payload] as this device's next change of [selected]'s record, and applies it here. Returns
+     * the entries it kept against a delete ([IncomingEntryChangeApplier.keptEntries]).
+     */
     private suspend fun writeChange(selected: SyncOperationEntity, state: com.privatevault.app.data.SyncRecordStateEntity,
-        version: RecordVersion, payload: org.json.JSONObject, kind: ChangeKind, localKey: ByteArray, announce: Boolean) {
+        version: RecordVersion, payload: org.json.JSONObject, kind: ChangeKind, localKey: ByteArray, announce: Boolean): Set<String> {
         val device = identity.getOrCreate()
         val head = database.syncDao().deviceHead(selected.vaultId, device.deviceId)
         val mutation = UUID.randomUUID().toString()
@@ -192,10 +213,12 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
             Math.addExact(head?.sequence ?: 0L, 1L), head?.hash ?: GENESIS_HASH, mutation,
             selected.entityType, selected.entityId, kind,
             state.revision, version, Instant.now().toString(), encrypted.ciphertext, encrypted.nonce, identity::sign)
-        check(IncomingEntryChangeApplier(database, photoBlobs, context, announceRemoteChanges = announce).apply(SyncOperationEntity(change.mutationId, change.formatVersion,
+        val applier = IncomingEntryChangeApplier(database, photoBlobs, context, announceRemoteChanges = announce)
+        check(applier.apply(SyncOperationEntity(change.mutationId, change.formatVersion,
             change.vaultId, change.deviceId, change.sequence, change.previousHash, change.entityType, change.entityId,
             change.kind.name.lowercase(), change.baseRevision, change.recordVersion.toJson(), change.occurredAtUtc,
             change.payloadCiphertext, change.payloadNonce, change.deviceSignature, change.hash), localKey) == IncomingResult.APPLIED)
+        return applier.keptEntries.toSet()
     }
 
     private fun canCombineNotes(entityType: String, current: SyncOperationEntity, incoming: SyncOperationEntity,

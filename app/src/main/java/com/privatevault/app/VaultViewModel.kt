@@ -3946,9 +3946,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resolveSyncConflict(id: String, useIncoming: Boolean, expectedVersion: String, combineNotes: Boolean = false) = securedLaunch {
-        com.privatevault.app.sync.SyncConflictResolver(requireNotNull(database), deviceIdentityStore,
+        val resolver = com.privatevault.app.sync.SyncConflictResolver(requireNotNull(database), deviceIdentityStore,
             lockedSyncStore.photoBlobs, getApplication())
-            .resolve(id, useIncoming, requireNotNull(sessionKey), expectedVersion, combineNotes)
+        val key = requireNotNull(sessionKey)
+        // Keeping an entry against a delete signs its photos again (sealing, file reads, decryption):
+        // off the main thread. The screen updates below stay on the main thread.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            resolver.resolve(id, useIncoming, key, expectedVersion, combineNotes)
+        }
         refresh()
         notify("Conflict resolved", StatusKind.SUCCESS)
     }

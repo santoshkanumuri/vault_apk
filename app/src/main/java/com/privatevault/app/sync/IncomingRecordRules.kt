@@ -22,8 +22,9 @@ internal object SyncEntryCodec {
         return parseEntry(json, id)
     }
 
+    /** [entryVersion]: set on a photo signed again when its entry was kept ([PhotoHoldRules]). */
     internal data class PhotoChange(val id: String, val entryId: String, val isCover: Boolean,
-        val addedAt: Long, val ref: PhotoBlobRef)
+        val addedAt: Long, val ref: PhotoBlobRef, val entryVersion: RecordVersion? = null)
 
     fun parseEntry(json: String, expectedId: String): VaultEntry = try {
         val o = JsonParser.parseString(json).asJsonObject
@@ -67,7 +68,8 @@ internal object SyncEntryCodec {
         val o = JsonParser.parseString(json).asJsonObject
         PhotoChange(requireNotNull(o.text("id")), requireNotNull(o.text("entryId")),
             o.bool("isCover") ?: false, o.long("addedAt") ?: 0L,
-            PhotoBlobRef(requireNotNull(o.text("blobHash")), requireNotNull(o.long("blobSize")), o.long("keyEpoch") ?: 1L)).also {
+            PhotoBlobRef(requireNotNull(o.text("blobHash")), requireNotNull(o.long("blobSize")), o.long("keyEpoch") ?: 1L),
+            PhotoHoldRules.parseVersion(o.get(PhotoHoldRules.ENTRY_VERSION))).also {
             require(it.ref.keyEpoch >= 1L && it.id == expectedId && it.entryId.isNotBlank() && it.entryId.length <= 128 &&
                 it.ref.hash.matches(Regex("[a-f0-9]{64}")) &&
                 it.ref.size in 28..PhotoSyncBlobs.MAX_PHOTO_BYTES + 28)

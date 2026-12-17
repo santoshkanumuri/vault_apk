@@ -53,9 +53,20 @@ internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo"
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
     MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE)
 
+/**
+ * [following]: the stored changes of an author after a sequence, not yet applied, so a photo delete
+ * from a device on an older release can be recognised as part of deleting its entry ([PhotoHoldRules]).
+ */
 internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
     private val photoBlobs: PhotoSyncBlobs? = null, private val context: Context? = null,
-    private val announceRemoteChanges: Boolean = true) {
+    private val announceRemoteChanges: Boolean = true,
+    private val following: ((deviceId: String, sequence: Long) -> List<PhotoHoldRules.Step>)? = null) {
+    /**
+     * Entries that an applied change kept against a delete in conflict ([PhotoHoldRules]): the caller
+     * signs their photos again ([PhotoRepublisher]) so the devices that deleted them get them back.
+     */
+    val keptEntries: MutableSet<String> = linkedSetOf()
+
     /**
      * Applies one verified operation. [skipPhotoBlob] records a photo upsert without its image; the
      * caller sets it only when a later operation from the same author removes that image anyway.
@@ -183,13 +194,24 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             parsePasskey(payload.getJSONObject("passkey"), change.entityId) else null
         val photo = if (change.kind == ChangeKind.UPSERT && change.entityType == "photo")
             SyncEntryCodec.parsePhoto(payload.getJSONObject("photo").toString(), change.entityId) else null
+        // A photo delete signed while deleting its entry says so (photo-hold-v1); older devices say nothing.
+        val photoDeleteWithEntry = if (change.entityType == "photo" && change.kind == ChangeKind.DELETE)
+            payload.opt(PhotoHoldRules.WITH_ENTRY) as? Boolean else null
         val coverPhotoId = if (change.entityType == "photo_cover") {
             require(change.kind == ChangeKind.UPSERT) { "Invalid cover change" }
             payload.getString("coverPhotoId").also { require(it.isNotBlank() && it.length <= 128) }
         } else null
+        // A photo signed again when its entry was kept, while the entry is still deleted here: the
+        // entry change that kept it hasn't applied yet, so the photo waits for it (photo-hold-v1).
+        // Not once that entry change is stored, even as a conflict with a delete made here.
+        val awaitsEntry = photo != null && !skipPhotoBlob && entryDeletedHere(photo.entryId) &&
+            PhotoHoldRules.awaitsEntry(photo.entryVersion, database.syncDao().recordState("entry", photo.entryId)
+                ?.let { RecordVersion.parse(it.recordVersionJson) },
+                keptChangeStored = photo.entryVersion != null && database.syncDao().operationsForEntity("entry", photo.entryId)
+                    .any { RecordVersion.parse(it.recordVersionJson) == photo.entryVersion })
         // The image is not needed when its entry is known to be deleted here, when a later change
         // from the same author replaces or removes it, or when this change is already outdated.
-        val skipPhoto = photo != null && (skipPhotoBlob || entryDeletedHere(photo.entryId) ||
+        val skipPhoto = photo != null && (skipPhotoBlob || (entryDeletedHere(photo.entryId) && !awaitsEntry) ||
             database.syncDao().recordState("photo", change.entityId)?.let {
                 change.recordVersion.relationTo(RecordVersion.parse(it.recordVersionJson)) in
                     setOf(VersionRelation.BEFORE, VersionRelation.EQUAL)
@@ -204,6 +226,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         } else emptySet()
         val retiredPhotos = mutableListOf<VaultPhoto>()
         var photoEntryId: String? = null
+        var keptEntry: String? = null
         val outcome = database.withTransaction {
             val settings = requireNotNull(database.dao().settings()) { "Vault settings are missing" }
             require(settings.vaultId == change.vaultId) { "Wrong vault" }
@@ -309,7 +332,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                     }
                     else if (photo != null && (skipPhoto || database.dao().entry(photo.entryId) == null)) {
                         // Record the version only; the image never reaches this device's photos.
-                        if (!skipPhoto && !entryDeletedHere(photo.entryId)) throw MissingPhotoDependencyException()
+                        if (!skipPhoto && (awaitsEntry || !entryDeletedHere(photo.entryId))) throw MissingPhotoDependencyException()
                     }
                     else if (photo != null) {
                         photoEntryId = photo.entryId
@@ -359,9 +382,19 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                             database.passkeyHistory().deleteOrigin(change.entityId)
                         }
                         else if (change.entityType == "photo") {
-                            database.dao().photo(change.entityId)
-                                ?.let { retiredPhotos += it; photoEntryId = it.entryId; database.dao().deletePhoto(it) }
-                            syncDao.deleteAttachmentManifest(change.entityId)
+                            // Held with its entry (photo-hold-v1): the delete is recorded below, but the photo,
+                            // its image and its transfer data stay until the entry's own delete decides. A
+                            // delete that applies removes them with the entry; one in conflict keeps them.
+                            val held = database.dao().photo(change.entityId)?.let { gone ->
+                                database.dao().entry(gone.entryId) != null && PhotoHoldRules.deletedWithEntry(
+                                    photoDeleteWithEntry, gone.entryId, change.sequence,
+                                    following?.invoke(change.deviceId, change.sequence).orEmpty())
+                            } == true
+                            if (!held) {
+                                database.dao().photo(change.entityId)
+                                    ?.let { retiredPhotos += it; photoEntryId = it.entryId; database.dao().deletePhoto(it) }
+                                syncDao.deleteAttachmentManifest(change.entityId)
+                            }
                         }
                         else database.dao().allGroupsWithEntries().firstOrNull { it.group.id == change.entityId }
                             ?.let { database.dao().deleteGroup(it.group) }
@@ -374,7 +407,13 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                         it.resolvedAtUtc.isEmpty() }.forEach { conflict ->
                         val dominates = ConflictVersions.settles(change.recordVersion,
                             RecordVersion.parse(conflict.localVersionJson), RecordVersion.parse(conflict.remoteVersionJson))
-                        if (dominates) syncDao.resolveConflict(conflict.conflictId, Instant.now().toString())
+                        if (dominates) {
+                            syncDao.resolveConflict(conflict.conflictId, Instant.now().toString())
+                            // An entry kept against a delete: its photos are signed again (photo-hold-v1).
+                            if (entry != null && syncDao.operationsForEntity("entry", change.entityId).any {
+                                    it.kind == "delete" && (it.hash == conflict.localChangeHash || it.hash == conflict.remoteChangeHash)
+                                }) keptEntry = change.entityId
+                        }
                     }
                     IncomingResult.APPLIED
                 }
@@ -405,6 +444,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                 RemoteEntryChanges.record(requireNotNull(photoEntryId), deleted = false, photosOnly = true)
         }
         if (outcome == IncomingResult.APPLIED) siteIcon?.let { SyncedSiteIconCache.put(it.site, it.png) }
+        if (outcome == IncomingResult.APPLIED) keptEntry?.let(keptEntries::add)
         if (outcome == IncomingResult.APPLIED && retiredPhotos.isNotEmpty() && context != null) {
             val photos = EncryptedPhotoStore(context)
             retiredPhotos.forEach {

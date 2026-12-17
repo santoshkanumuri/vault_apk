@@ -121,11 +121,13 @@ class LocalEntryChangeWriter(
     /**
      * Signs a delete for each photo of a deleted entry before the entry's own delete, so every device
      * drops the photos and their transfer data, and a late photo change resolves against a tombstone.
+     * Each says it goes with the entry ([PhotoHoldRules]): a device that edited the entry meanwhile
+     * keeps the photos until the entry's own conflict is decided.
      */
     private suspend fun deletePhotosOf(entryId: String, alreadyDeleted: Boolean, vaultKey: ByteArray) {
         val photoWriter = LocalPhotoChangeWriter(database, identityStore, null, null)
         if (!alreadyDeleted) database.dao().entry(entryId)?.photos.orEmpty()
-            .sortedBy { it.id }.forEach { photoWriter.delete(it, vaultKey) }
+            .sortedBy { it.id }.forEach { photoWriter.delete(it, vaultKey, withEntry = true) }
         else database.syncDao().attachmentsForOwner("entry", entryId).sortedBy { it.attachmentId }.forEach {
             if (database.dao().photo(it.attachmentId) == null) photoWriter.recordDeleted(it.attachmentId, entryId, vaultKey)
         }

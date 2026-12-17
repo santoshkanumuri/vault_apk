@@ -207,10 +207,11 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             throw MissingPhotoBlobException(photo.ref.hash, photo.id, photo.entryId)
         val groupIds = if (entry != null) payload.optJSONArray("groupIds").let { array ->
             if (array == null) emptySet() else (0 until array.length()).map(array::getString).toSet()
-        } else if (change.kind == ChangeKind.DELETE) {
-            require(payload.getBoolean("deleted")) { "Invalid delete payload" }
+        } else {
+            // A sync_schedule delete is stored and applied with no effect (IncomingDeleteRules).
+            IncomingDeleteRules.requireValid(change.entityType, change.kind, payload)
             emptySet()
-        } else emptySet()
+        }
         val retiredPhotos = mutableListOf<VaultPhoto>()
         var photoEntryId: String? = null
         val outcome = database.withTransaction {

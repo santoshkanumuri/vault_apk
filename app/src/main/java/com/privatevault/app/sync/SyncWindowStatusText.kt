@@ -14,6 +14,23 @@ internal object SyncWindowStatusText {
     fun nextCheck(time: String, exact: Boolean): String =
         "Next background check ${if (exact) "at" else "about"} $time, on Wi-Fi."
 
+    /**
+     * Shown in place of [nextCheck] on a Wi-Fi where background windows are skipped: no paired device proved itself
+     * here yet ([KnownSyncNetworks]).
+     */
+    const val UNKNOWN_NETWORK =
+        "Background checks start on this Wi-Fi after your devices sync here once. Open Nuvori near your other device or tap Sync now."
+
+    /**
+     * The line about the next check: [nextCheck] where the window will run or the phone is off Wi-Fi (the line already
+     * says "on Wi-Fi"), [UNKNOWN_NETWORK] on a network where windows are skipped, nothing when no check is set.
+     */
+    fun nextLine(time: String?, exact: Boolean, run: KnownSyncNetworks.WindowRun): String? = when {
+        time == null -> null
+        run == KnownSyncNetworks.WindowRun.UNKNOWN_NETWORK -> UNKNOWN_NETWORK
+        else -> nextCheck(time, exact)
+    }
+
     /** "Last background check 3:32 PM, reached Office PC." or "..., no device answered." */
     fun lastCheck(time: String, reachedNames: List<String>): String =
         "Last background check $time, " +

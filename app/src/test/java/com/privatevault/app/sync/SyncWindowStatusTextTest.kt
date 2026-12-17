@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.privatevault.app.sync.KnownSyncNetworks.WindowRun
 import java.time.ZoneId
 
 class SyncWindowStatusTextTest {
@@ -13,6 +14,16 @@ class SyncWindowStatusTextTest {
         assertEquals("Next background check at 3:47 PM, on Wi-Fi.", text.nextCheck("3:47 PM", exact = true))
         assertEquals("Next background check about 3:47 PM, on Wi-Fi.", text.nextCheck("3:47 PM", exact = false))
         assertEquals("Next background check at 15:47, on Wi-Fi.", text.nextCheck("15:47", exact = true))
+    }
+
+    @Test fun anUnknownWifiSaysWhenChecksStartInsteadOfATime() {
+        assertEquals("Next background check at 3:47 PM, on Wi-Fi.", text.nextLine("3:47 PM", true, WindowRun.RUN))
+        assertEquals("Next background check about 3:47 PM, on Wi-Fi.", text.nextLine("3:47 PM", false, WindowRun.NO_LOCAL_NETWORK))
+        assertEquals("Background checks start on this Wi-Fi after your devices sync here once. " +
+            "Open Nuvori near your other device or tap Sync now.", text.nextLine("3:47 PM", true, WindowRun.UNKNOWN_NETWORK))
+        // No check set (checks off, nothing paired): no line at all, on any network.
+        assertEquals(null, text.nextLine(null, true, WindowRun.UNKNOWN_NETWORK))
+        assertEquals(null, text.nextLine(null, true, WindowRun.RUN))
     }
 
     @Test fun theLastCheckNamesWhatItReached() {

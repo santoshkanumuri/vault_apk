@@ -1476,10 +1476,11 @@ private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, titl
 
 /** What [BackgroundCheckStatus] read, off the main thread. */
 private data class BackgroundCheckFacts(val nextMs: Long?, val last: com.privatevault.app.sync.SyncWindowStatus.LastCheck?,
-    val clockOff: Boolean)
+    val clockOff: Boolean, val network: com.privatevault.app.sync.KnownSyncNetworks.WindowRun)
 
 /**
- * Under "Sync on Wi-Fi in the background" while it is on: when the next background check is, how the last one went,
+ * Under "Sync on Wi-Fi in the background" while it is on: when the next background check is (or that checks wait for a
+ * first sync on this Wi-Fi, [com.privatevault.app.sync.SyncWindowStatusText.nextLine]), how the last one went,
  * and a note when the phone's clock isn't set automatically ([com.privatevault.app.sync.SyncWindowStatus]). Worked out
  * again each minute, just after each check, and when the screen resumes.
  */
@@ -1499,7 +1500,11 @@ private fun BackgroundCheckStatus(memberships: List<SyncMembershipEntity>) {
             val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 BackgroundCheckFacts(com.privatevault.app.sync.SyncWindowStatus.nextCheckMs(context),
                     com.privatevault.app.sync.SyncWindowStatus.lastCheck(context),
-                    com.privatevault.app.sync.SyncWindowStatus.automaticTimeOff(context))
+                    com.privatevault.app.sync.SyncWindowStatus.automaticTimeOff(context),
+                    // Windows are skipped on a network no paired device proved itself on: say so instead of a time.
+                    runCatching { com.privatevault.app.sync.KnownSyncNetworkStore.windowRun(context,
+                        com.privatevault.app.sync.SyncWindowScheduler.onLocalNetwork(context)) }
+                        .getOrDefault(com.privatevault.app.sync.KnownSyncNetworks.WindowRun.RUN))
             }
             value = read
             // Again a moment after the next check starts, and at least once a minute.
@@ -1511,9 +1516,8 @@ private fun BackgroundCheckStatus(memberships: List<SyncMembershipEntity>) {
     val text = com.privatevault.app.sync.SyncWindowStatusText
     fun time(ms: Long): String = android.text.format.DateUtils.formatDateTime(context, ms,
         android.text.format.DateUtils.FORMAT_SHOW_TIME)
-    current.nextMs?.let {
-        Text(text.nextCheck(time(it), exact), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    text.nextLine(current.nextMs?.let(::time), exact, current.network)?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     current.last?.let { last ->
         val now = System.currentTimeMillis()

@@ -179,13 +179,16 @@ internal object SyncOverviewRules {
     /**
      * The facts from what this device holds. [devices] are the active paired devices (ID to name). Peer
      * progress comes only from verified sources: a Wi-Fi exchange or a signed Drive report of an active
-     * member ([CloudSyncPass]); contact times likewise ([LockedSyncStore.recordPeerSeen]).
+     * member ([CloudSyncPass]); contact times likewise ([LockedSyncStore.recordPeerSeen]). [autoSync]: this build has
+     * Auto sync ([LanSyncService.autoSyncAvailable]). Without it Wi-Fi sync always reads as paused between passes,
+     * which is how it works there, not something the user paused, so it adds no paused note.
      */
     fun facts(now: Long, devices: List<Pair<String, String>>, localId: String, local: SyncProgress?,
         peerProgress: Map<String, SyncProgress>, lastContact: Map<String, Long>, lastExchange: Map<String, Long>,
         lan: DeviceSyncStatus, peerStatus: Map<String, DevicePeerStatus>, cloud: CloudSyncStatus,
         conflicts: Int = 0, rejected: Int = 0, waitingForKeys: Boolean = false, queueWaiting: Boolean = false,
-        waitingForUpdate: Map<String, Long> = emptyMap(), blockedBehindSetAside: Map<String, Long> = emptyMap()): SyncFacts {
+        waitingForUpdate: Map<String, Long> = emptyMap(), blockedBehindSetAside: Map<String, Long> = emptyMap(),
+        autoSync: Boolean = true): SyncFacts {
         val reachFailed = lan.phase == DeviceSyncPhase.ATTENTION && isReachFailure(lan.detail)
         val wifi = when {
             reachFailed -> TransportHealth.FAILED
@@ -209,7 +212,7 @@ internal object SyncOverviewRules {
         }
         return SyncFacts(now, peers,
             busy = lan.phase == DeviceSyncPhase.CONNECTING || lan.phase == DeviceSyncPhase.TRANSFERRING,
-            wifi = wifi, drive = drive, paused = lan.phase == DeviceSyncPhase.PAUSED,
+            wifi = wifi, drive = drive, paused = autoSync && lan.phase == DeviceSyncPhase.PAUSED,
             lastDriveSync = if (cloud.connected) cloud.lastSyncAt else 0L,
             localProblem = lan.detail.takeIf { lan.phase == DeviceSyncPhase.ATTENTION && !reachFailed && it.isNotBlank() },
             conflicts = conflicts, rejected = rejected, waitingForKeys = waitingForKeys,

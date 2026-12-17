@@ -163,6 +163,8 @@ internal data class HomeSync(
     /** One status over Wi-Fi and Google Drive ([com.privatevault.app.sync.SyncOverviewRules]); null until read. */
     val overview: com.privatevault.app.sync.SyncOverview? = null,
     val overviewText: SyncOverviewText? = null,
+    /** The Google Play build checks on Wi-Fi in the background at sync windows ([com.privatevault.app.sync.SyncWindowScheduler]). */
+    val backgroundChecks: Boolean = false,
 )
 
 /** Collects what Home needs to know about sync. Disk reads for timestamps happen off the main thread. */
@@ -179,6 +181,7 @@ internal fun rememberHomeSync(viewModel: VaultViewModel): HomeSync {
     val cloud by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
     val active = members.filter { it.status == MemberStatus.ACTIVE.name }
     val ids = active.map { it.deviceId }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { delay(60_000); tick++ } }
     // A Drive pass records signed contact times and progress too, so its state is a key next to the Wi-Fi phase.
@@ -204,6 +207,7 @@ internal fun rememberHomeSync(viewModel: VaultViewModel): HomeSync {
         driveConnected = cloud.connected,
         overview = overview,
         overviewText = if (facts != null && overview != null) syncOverviewText(facts, overview, words) else null,
+        backgroundChecks = com.privatevault.app.sync.SyncWindowScheduler.enabled(context),
     )
 }
 
@@ -249,7 +253,11 @@ private fun calmLine(sync: HomeSync, itemCount: Int, now: Long): CalmLine = when
     sync.phase == DeviceSyncPhase.SEARCHING || sync.phase == DeviceSyncPhase.FOUND ->
         CalmLine(StatusKind.PROGRESS, "Looking for your devices…")
     sync.phase == DeviceSyncPhase.PAUSED -> CalmLine(StatusKind.NEUTRAL,
-        if (com.privatevault.app.sync.LanSyncService.autoSyncAvailable) "Automatic sync is paused" else "Syncs when you open Nuvori")
+        when {
+            com.privatevault.app.sync.LanSyncService.autoSyncAvailable -> "Automatic sync is paused"
+            sync.backgroundChecks -> "Checks on Wi-Fi in the background"
+            else -> "Syncs when you open Nuvori"
+        })
     sync.phase == DeviceSyncPhase.WAITING -> CalmLine(StatusKind.NEUTRAL, "Waiting for Wi-Fi to sync")
     sync.phase == DeviceSyncPhase.OFF -> CalmLine(StatusKind.NEUTRAL, "Device sync is off")
     // A state other than up to date never reads as in sync (H1).

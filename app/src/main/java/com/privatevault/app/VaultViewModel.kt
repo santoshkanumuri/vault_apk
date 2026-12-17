@@ -63,6 +63,17 @@ data class AuthorityTransferState(val targetDeviceId: String, val accepted: Bool
 /** The managing device changed the shared master password and this phone hasn't switched yet ([com.privatevault.app.sync.MasterPasswordSync]). */
 data class MasterPasswordSwitchState(val managerName: String, val epoch: Long)
 
+/**
+ * How often phones without Auto sync check in the background, one setting for the vault
+ * ([com.privatevault.app.sync.SyncScheduleSync]): every [every] 15-minute windows. [waitingOn] names the other devices
+ * that need a Nuvori update before the managing device can change it.
+ */
+/**
+ * The vault's background Wi-Fi schedule as this phone shows it. [managerChose]: the current managing device has a choice
+ * of its own stored here; false while [every] is only the value last seen (after a transfer of the managing role).
+ */
+data class SyncScheduleState(val every: Int, val waitingOn: List<String>, val managerChose: Boolean = true)
+
 internal data class DraftPhoto(val id: String, val encryptedFileName: String, val encryptedThumbnailFileName: String)
 
 sealed interface VaultStatus {
@@ -206,6 +217,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** Why the last switch failed, shown in the switch dialog. */
     val masterPasswordSwitchError = _masterPasswordSwitchError.asStateFlow()
     fun clearMasterPasswordSwitchError() { _masterPasswordSwitchError.value = null }
+    private val _syncSchedule = MutableStateFlow<SyncScheduleState?>(null)
+    /** The vault's background Wi-Fi schedule; null while locked or outside a sync group. */
+    val syncSchedule = _syncSchedule.asStateFlow()
     private val _canHostDevicePairing = MutableStateFlow(false)
     val canHostDevicePairing = _canHostDevicePairing.asStateFlow()
     /** Set after a verified removal by the managing device; stays until [dismissRemovedNotice]. */
@@ -290,7 +304,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { lockedSyncStore.waitingForKeys() }.getOrDefault(false),
             runCatching { deviceSyncQueueStatus() != null }.getOrDefault(false),
             runCatching { lockedSyncStore.waitingForUpdate() }.getOrDefault(emptyMap()),
-            runCatching { lockedSyncStore.blockedBehindSetAside() }.getOrDefault(emptyMap()))
+            runCatching { lockedSyncStore.blockedBehindSetAside() }.getOrDefault(emptyMap()),
+            autoSync = com.privatevault.app.sync.LanSyncService.autoSyncAvailable)
     }.getOrNull()
 
     fun deviceSyncAddress(deviceId: String): String =
@@ -797,6 +812,39 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** A peer's features arrived or a pass started: the devices the schedule waits on may have updated. */
+    private fun refreshSyncScheduleGate() {
+        if (_syncSchedule.value == null) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val waiting = runCatching { lockedSyncStore.devicesWithoutSyncSchedule() }.getOrNull() ?: return@launch
+            _syncSchedule.value = _syncSchedule.value?.copy(waitingOn = waiting)
+        }
+    }
+
+    /**
+     * The managing device sets how often phones check in the background, for every device of the vault
+     * ([com.privatevault.app.sync.SyncScheduleSync.write]): every [every] 15-minute windows (1, 2 or 4).
+     */
+    fun setSyncSchedule(every: Int) = securedLaunch("Couldn't change how often devices check. Try again.") {
+        val db = requireNotNull(database) { "Vault is locked" }
+        // The same value writes nothing, unless it is only the value last seen: a new managing device confirms it.
+        _syncSchedule.value?.let { if (it.every == every && it.managerChose) return@securedLaunch }
+        val key = requireNotNull(sessionKey) { "Vault is locked" }.copyOf()
+        try {
+            val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.sync.SyncScheduleSync.write(getApplication(), db, deviceIdentityStore, lockedSyncStore, key, every)
+            }
+            runCatching { com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db) }
+            if (database === db && written != null)
+                _syncSchedule.value = SyncScheduleState(written.every, _syncSchedule.value?.waitingOn.orEmpty(),
+                    written.setAtMs != null)
+        } finally { key.fill(0) }
+        notify("Phones now check in every ${scheduleLabel(every)}", StatusKind.SUCCESS)
+    }
+
+    private fun scheduleLabel(every: Int): String =
+        if (every >= 4) "hour" else "${com.privatevault.app.sync.SyncScheduleRules.minutes(every)} minutes"
+
     private val _nfcEnabled = MutableStateFlow(preferences.getBoolean("nfc_enabled", false))
     val nfcEnabled = _nfcEnabled.asStateFlow()
     val nfcSupported = application.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC)
@@ -1082,6 +1130,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             finally { photoUpgradeKey.fill(0) }
         }
         touch()
+        // The sync window alarm comes back on every unlock too (SyncWindowScheduler.rearmOnOpen).
+        com.privatevault.app.sync.SyncWindowScheduler.rearmOnOpen(getApplication())
         incomingSyncJob?.cancel()
         incomingSyncJob = viewModelScope.launch {
             // Finishes a device identity change that a leave started but did not complete.
@@ -1157,7 +1207,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         appearanceSyncJob?.cancel()
         appearanceSyncJob = viewModelScope.launch {
             com.privatevault.app.sync.AppearanceSync.requests.collect {
-                if (database === db && _status.value is VaultStatus.Unlocked) publishAppearance()
+                if (database === db && _status.value is VaultStatus.Unlocked) {
+                    publishAppearance()
+                    refreshSyncScheduleGate()
+                }
             }
         }
         // Google Drive backup: checked shortly after unlock, then every few minutes while the vault
@@ -1270,6 +1323,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _authorityTransfer.value = null
         _lastAuthorityTransfer.value = null
         _masterPasswordSwitch.value = null
+        _syncSchedule.value = null
         _canHostDevicePairing.value = false
         _syncConflicts.value = emptyList()
         _rejectedSyncChanges.value = 0
@@ -3274,6 +3328,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val key = requireNotNull(sessionKey).copyOf()
             try { masterPasswordState(syncDatabase, key, self) } finally { key.fill(0) }
         }
+        // The vault's background Wi-Fi schedule (SyncScheduleSync), kept for the window alarm. A failed read leaves it.
+        val scheduleRead = runCatching {
+            val key = requireNotNull(sessionKey).copyOf()
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.privatevault.app.sync.SyncScheduleSync.refresh(getApplication(), syncDatabase, key)?.let {
+                        SyncScheduleState(it.every, lockedSyncStore.devicesWithoutSyncSchedule().orEmpty(), it.setAtMs != null)
+                    }
+                }
+            } finally { key.fill(0) }
+        }
         if (database !== syncDatabase || _status.value !is VaultStatus.Unlocked) return
         _lostManager.value = lostManager
         _passkeys.value = passkeys
@@ -3292,6 +3357,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         _lastAuthorityTransfer.value = membership?.events?.lastOrNull { it.action == com.privatevault.app.sync.MembershipAction.TRANSFER }
             ?.let { com.privatevault.app.sync.ReplaceTransfer(it.issuerDeviceId, it.subjectDeviceId) }
+        scheduleRead.onSuccess { _syncSchedule.value = it }
         masterPassword.onSuccess { state ->
             val pending = state?.pending
             _masterPasswordSwitch.value = pending?.let { MasterPasswordSwitchState(it.managerName, it.epoch) }

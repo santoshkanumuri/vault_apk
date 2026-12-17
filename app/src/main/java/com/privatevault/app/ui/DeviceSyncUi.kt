@@ -44,6 +44,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -735,6 +738,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     val isManager = localDevice != null && localDevice?.deviceId == managerDeviceId
     val managerName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }?.displayName
         ?: "the managing device"
+    // The managing device's own name, null when unknown or blank (SyncScheduleRows says "your managing device").
+    val managerDisplayName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }
+        ?.displayName?.takeIf { it.isNotBlank() }
     val membershipNotice = rememberMembershipNotice(viewModel)
 
     // A persistent removed/left notice comes before everything else.
@@ -842,8 +848,30 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
 
     // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
     if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
-        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now. " +
-            "To keep devices in sync while Nuvori is closed, turn on Google Drive sync below.") {
+        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, " +
+            "and in the background, at times your devices agree on. A Windows PC joins only while Nuvori is unlocked " +
+            "on it. Google Drive sync below also keeps devices in sync when they aren't on the same Wi-Fi.") {
+        // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
+        var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
+        SettingsSwitchRow("Sync on Wi-Fi in the background", windowsOn, { on ->
+            windowsOn = on
+            com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
+            viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
+                else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
+        }, description = if (windowsOn) "On. Background checks run on Wi-Fi where your devices have synced before, " +
+            "even while your phone is locked. On a new Wi-Fi, open Nuvori or tap Sync now there once. If no device " +
+            "answers for a while, it checks once an hour until you open Nuvori."
+            else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
+        if (windowsOn) BackgroundCheckStatus(memberships)
+        // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
+        // while its own background checks are off: the other phones follow it).
+        if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Phones check in the background every",
+            managerDisplayName, ownChecksOff = !windowsOn)
+        val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
+        val exactAllowed = rememberExactAlarmsAllowed()
+        if (windowsOn && exactAlarmPage != null && !exactAllowed) StatusBanner(kind = StatusKind.WARNING,
+            message = "Background checks may start late and miss your other devices. Turn on Alarms & reminders for Nuvori.",
+            actionLabel = "Open Alarms & reminders", onAction = { runCatching { context.startActivity(exactAlarmPage) } })
         var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
         SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
             syncOnOpen = on
@@ -868,6 +896,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 StatusKind.SUCCESS)
         }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive, also while automatic sync is paused."
             else "Off. Opening Nuvori doesn't start a check.")
+        // Phones without Auto sync (the Google Play build) check at shared times; the managing device sets how often.
+        if (isManager) SyncScheduleRows(viewModel, isManager = true,
+            title = "Phones from Google Play check in the background every", managerName = managerDisplayName)
         Text(stringResource(R.string.check_every), style = MaterialTheme.typography.labelLarge)
         LanSyncService.SYNC_INTERVALS.toList().chunked(2).forEach { options ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1402,4 +1433,126 @@ internal fun CloudSyncCard(viewModel: VaultViewModel) {
             viewModel.disconnectGoogleDrive()
         }) { Text(stringResource(R.string.disconnect)) } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * How often phones without Auto sync check in the background ([VaultViewModel.syncSchedule]), one setting for the
+ * vault. The managing device chooses it, once every other device has a Nuvori version that follows it; the other
+ * devices show it, with the managing device's name ([managerName], null when unknown). [ownChecksOff]: this phone's
+ * own background checks are off, which the managing device is told under its choice.
+ */
+@Composable
+private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, title: String, managerName: String?,
+    ownChecksOff: Boolean = false) {
+    val schedule by viewModel.syncSchedule.collectAsStateWithLifecycle()
+    val current = schedule ?: return
+    val choices = listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour")
+    if (!isManager) {
+        val every = if (current.every >= 4) "Every hour"
+            else "Every ${com.privatevault.app.sync.SyncScheduleRules.minutes(current.every)} minutes"
+        val setBy = managerName?.let { "Set by $it, your managing device." } ?: "Set by your managing device."
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Text("$every. $setBy", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val waiting = current.waitingOn
+    Text(title, style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { (option, label) ->
+            val selected = current.every == option
+            FilterChip(selected = selected, enabled = waiting.isEmpty(),
+                onClick = { viewModel.setSyncSchedule(option) }, label = { Text(label) },
+                leadingIcon = if (selected) {
+                    { Icon(NuvoriIcons.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                } else null)
+        }
+    }
+    Text(when {
+        waiting.isNotEmpty() -> "To change this, first update Nuvori on ${waiting.joinToString()}."
+        ownChecksOff -> "Applies to every phone in this vault. Windows PCs check every 15 minutes. " +
+            "This phone's own background checks are off."
+        else -> "Applies to every phone in this vault. Windows PCs check every 15 minutes."
+    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** What [BackgroundCheckStatus] read, off the main thread. */
+private data class BackgroundCheckFacts(val nextMs: Long?, val last: com.privatevault.app.sync.SyncWindowStatus.LastCheck?,
+    val clockOff: Boolean, val network: com.privatevault.app.sync.KnownSyncNetworks.WindowRun)
+
+/**
+ * Under "Sync on Wi-Fi in the background" while it is on: when the next background check is (or that checks wait for a
+ * first sync on this Wi-Fi, [com.privatevault.app.sync.SyncWindowStatusText.nextLine]), how the last one went,
+ * and a note when the phone's clock isn't set automatically ([com.privatevault.app.sync.SyncWindowStatus]). Worked out
+ * again each minute, just after each check, and when the screen resumes.
+ */
+@Composable
+private fun BackgroundCheckStatus(memberships: List<SyncMembershipEntity>) {
+    val context = LocalContext.current
+    val exact = rememberExactAlarmsAllowed()
+    var resumed by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val facts by produceState<BackgroundCheckFacts?>(null, resumed) {
+        while (true) {
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                BackgroundCheckFacts(com.privatevault.app.sync.SyncWindowStatus.nextCheckMs(context),
+                    com.privatevault.app.sync.SyncWindowStatus.lastCheck(context),
+                    com.privatevault.app.sync.SyncWindowStatus.automaticTimeOff(context),
+                    // Windows are skipped on a network no paired device proved itself on: say so instead of a time.
+                    runCatching { com.privatevault.app.sync.KnownSyncNetworkStore.windowRun(context,
+                        com.privatevault.app.sync.SyncWindowScheduler.onLocalNetwork(context)) }
+                        .getOrDefault(com.privatevault.app.sync.KnownSyncNetworks.WindowRun.RUN))
+            }
+            value = read
+            // Again a moment after the next check starts, and at least once a minute.
+            val untilNext = read.nextMs?.let { it - System.currentTimeMillis() + 2_000 } ?: 60_000L
+            delay(untilNext.coerceIn(1_000L, 60_000L))
+        }
+    }
+    val current = facts ?: return
+    val text = com.privatevault.app.sync.SyncWindowStatusText
+    fun time(ms: Long): String = android.text.format.DateUtils.formatDateTime(context, ms,
+        android.text.format.DateUtils.FORMAT_SHOW_TIME)
+    text.nextLine(current.nextMs?.let(::time), exact, current.network)?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    current.last?.let { last ->
+        val now = System.currentTimeMillis()
+        val at = if (text.sameDay(last.atMs, now, java.time.ZoneId.systemDefault())) time(last.atMs)
+            else android.text.format.DateUtils.formatDateTime(context, last.atMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+        val names = text.reachedNames(last.reachedDeviceIds) { id -> memberships.firstOrNull { it.deviceId == id }?.displayName }
+        Text(text.lastCheck(at, names), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (current.clockOff) {
+        Text(text.CLOCK_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)) }
+        }) { Text(text.CLOCK_ACTION) }
+    }
+}
+
+/**
+ * True while Android delivers Nuvori's alarms on time ("Alarms & reminders", [com.privatevault.app.sync.SyncWindowScheduler.exactAllowed]).
+ * Checked again each time the screen resumes, so the prompt goes away once the user allowed it.
+ */
+@Composable
+private fun rememberExactAlarmsAllowed(): Boolean {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) allowed = com.privatevault.app.sync.SyncWindowScheduler.exactAllowed(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return allowed
 }

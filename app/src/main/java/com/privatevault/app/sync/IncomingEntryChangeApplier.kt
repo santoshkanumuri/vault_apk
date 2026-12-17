@@ -51,7 +51,8 @@ internal class UnsupportedSyncEntityException(val entityType: String) : Exceptio
  */
 internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo", "photo_cover", "device_name",
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
-    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE)
+    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE,
+    SyncScheduleRules.ENTITY_TYPE)
 
 /**
  * [following]: the stored changes of an author after a sequence, not yet applied, so a photo delete
@@ -141,6 +142,8 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         // A login's previous passwords: its id is an HMAC of the login's id, checked here too. Upserts only.
         var passwordHistory: Pair<String, PasswordHistorySyncRules.History>? = null
         var passwordHistoryChange = false
+        // The vault's background Wi-Fi schedule: stored only. SyncScheduleSync reads it, and ignores an invalid one.
+        var syncSchedule = false
         val payload = try {
             if (change.entityType == PasswordHistorySyncRules.ENTITY_TYPE) {
                 // An unreadable change (a delete, another login's id, a payload the rules refuse) is stored and
@@ -163,6 +166,13 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                         change.kind == ChangeKind.UPSERT, plaintext.toString(Charsets.UTF_8))
                 } finally { plaintext.fill(0) }
                 requireNotNull(masterPassword) { "Invalid master password change" }
+                JSONObject()
+            } else if (change.entityType == SyncScheduleRules.ENTITY_TYPE) {
+                // sync-schedule-v1: an invalid change (a delete, another entity ID, a payload SyncScheduleRules refuses)
+                // is stored and ignored, never set aside: setting it aside would hold back every later change of the
+                // managing device here. SyncScheduleSync.read skips it. Decrypting still waits for a missing epoch key.
+                decryptBytes(change, keyring).fill(0)
+                syncSchedule = true
                 JSONObject()
             } else if (change.entityType == ItemUsageSyncRules.ENTITY_TYPE) {
                 require(change.kind == ChangeKind.UPSERT && change.entityId == change.deviceId) { "A device can only share its own uses" }
@@ -239,10 +249,11 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             throw MissingPhotoBlobException(photo.ref.hash, photo.id, photo.entryId)
         val groupIds = if (entry != null) payload.optJSONArray("groupIds").let { array ->
             if (array == null) emptySet() else (0 until array.length()).map(array::getString).toSet()
-        } else if (change.kind == ChangeKind.DELETE && !passwordHistoryChange) {
-            require(payload.getBoolean("deleted")) { "Invalid delete payload" }
+        } else {
+            // A sync_schedule or password_history delete is stored and applied with no effect (IncomingDeleteRules).
+            IncomingDeleteRules.requireValid(change.entityType, change.kind, payload)
             emptySet()
-        } else emptySet()
+        }
         val retiredPhotos = mutableListOf<VaultPhoto>()
         var photoEntryId: String? = null
         var keptEntry: String? = null
@@ -271,8 +282,9 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             val localVersion = state?.let { RecordVersion.parse(it.recordVersionJson) }
                 ?: RecordVersion(emptyMap())
             val relation = ConflictVersions.incomingRelation(change.recordVersion, state?.let { localVersion })
-            val result = if (masterPassword != null) {
-                // Kept in the history only: MasterPasswordSync reads the checks and switches from there.
+            val result = if (masterPassword != null || syncSchedule) {
+                // Kept in the history only: MasterPasswordSync reads the checks and switches from there, and
+                // SyncScheduleSync the managing device's schedule.
                 IncomingResult.APPLIED
             } else if (itemUsage != null) {
                 // Never a conflict to review (ItemUsageSyncRules.decide), never an echo.

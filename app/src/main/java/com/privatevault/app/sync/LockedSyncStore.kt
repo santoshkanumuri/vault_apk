@@ -1125,6 +1125,10 @@ internal class LockedSyncStore(private val context: Context,
             val hash = runCatching { applier.photoBlobHash(operation, localKey) }.getOrNull() ?: continue
             if (photoBlobs.file(hash) == null) runCatching { requestPhoto(hash) }
         }
+        // The vault's background Wi-Fi schedule, read now that changes and membership events applied, and kept for the
+        // window alarm, which runs while the vault is locked. Never stops the pass.
+        runCatching { SyncScheduleSync.refresh(context, database, localKey) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         publish(database)
         return applied
     }
@@ -1282,6 +1286,18 @@ internal class LockedSyncStore(private val context: Context,
         val mirror = snapshot() ?: return null
         val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
         val missing = MasterPasswordRules.devicesWithoutFeature(others.map { it.deviceId }, mirror.peerFeatures)
+        return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "A paired device" } }
+    }
+
+    /**
+     * The other active members that did not announce [SyncFeatures.SYNC_SCHEDULE] (Wi-Fi handshake or Drive progress
+     * file), by name: the managing device changes the vault's background schedule only when none is left, because an
+     * older build would set the change aside. Null when this phone has no sync mirror to tell.
+     */
+    @Synchronized fun devicesWithoutSyncSchedule(): List<String>? {
+        val mirror = snapshot() ?: return null
+        val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
+        val missing = SyncScheduleRules.devicesWithoutFeature(others.map { it.deviceId }, mirror.peerFeatures)
         return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "A paired device" } }
     }
 

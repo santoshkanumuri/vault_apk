@@ -99,8 +99,10 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
         expectedVersion: String? = null, combineNotes: Boolean = false) {
         val kept = choose(id, useIncoming, localKey, expectedVersion, combineNotes)
         // photo-hold-v1: an entry kept against a delete signs its photos again, after the choice is stored.
-        if (kept.isNotEmpty() && photoBlobs != null && context != null)
-            runCatching { PhotoRepublisher(database, identity, photoBlobs, EncryptedPhotoStore(context)).run(localKey, kept) }
+        val blobs = photoBlobs
+        val appContext = context
+        if (kept.isNotEmpty() && blobs != null && appContext != null)
+            runCatching { PhotoRepublisher(database, identity, blobs, EncryptedPhotoStore(appContext)).run(localKey, kept) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 

@@ -47,12 +47,23 @@ class PhotoHoldRulesTest {
     @Test fun aPhotoSignedAgainWaitsOnlyForAnEntryChangeNotAppliedYet() {
         val delete = v("A" to 2L)
         val kept = v("A" to 2L, "B" to 2L)
-        assertTrue(PhotoHoldRules.awaitsEntry(kept, delete))
-        assertFalse(PhotoHoldRules.awaitsEntry(kept, kept))
+        assertTrue(PhotoHoldRules.awaitsEntry(kept, delete, keptChangeStored = false))
+        assertFalse(PhotoHoldRules.awaitsEntry(kept, kept, keptChangeStored = true))
         // Deleted again after it was kept: the photo is recorded only, as before.
-        assertFalse(PhotoHoldRules.awaitsEntry(kept, v("A" to 3L, "B" to 2L)))
-        assertFalse(PhotoHoldRules.awaitsEntry(null, delete))
-        assertFalse(PhotoHoldRules.awaitsEntry(kept, null))
+        assertFalse(PhotoHoldRules.awaitsEntry(kept, v("A" to 3L, "B" to 2L), keptChangeStored = true))
+        assertFalse(PhotoHoldRules.awaitsEntry(null, delete, keptChangeStored = false))
+        assertFalse(PhotoHoldRules.awaitsEntry(kept, null, keptChangeStored = false))
+        // Deleted here a second time, concurrently: the kept change is stored as a conflict. Nothing to wait for.
+        assertTrue(PhotoHoldRules.awaitsEntry(kept, v("A" to 1L, "C" to 1L), keptChangeStored = false))
+        assertFalse(PhotoHoldRules.awaitsEntry(kept, v("A" to 1L, "C" to 1L), keptChangeStored = true))
+    }
+
+    @Test fun theKeepingDeviceIsTheSmallestIdAmongUpsertsWithExactlyTheKeptVersion() {
+        val kept = v("A" to 2L, "B" to 2L)
+        assertEquals("B", PhotoHoldRules.keptBy(listOf("C" to v("A" to 1L), "B" to kept, "D" to kept), kept, "Z"))
+        assertEquals("B", PhotoHoldRules.keptBy(listOf("D" to kept, "B" to kept), kept, "Z"))
+        // None stored with that version: this device.
+        assertEquals("Z", PhotoHoldRules.keptBy(listOf("A" to v("A" to 2L)), kept, "Z"))
     }
 
     @Test fun theEntryVersionTravelsAsCountersAndBadValuesAreIgnored() {
@@ -101,7 +112,6 @@ class PhotoHoldRulesTest {
     private inner class Device(val id: String) {
         val entries = linkedMapOf<String, Boolean>()           // entry id -> exists here
         val entryVersion = linkedMapOf<String, RecordVersion>()
-        val entryAuthor = linkedMapOf<String, String>()         // author of the change that set the version
         val entryDeleted = hashSetOf<String>()                  // delete tombstone known
         val photos = linkedMapOf<String, String>()              // photo rows: id -> entry id
         val photoVersion = linkedMapOf<String, RecordVersion>()
@@ -134,7 +144,7 @@ class PhotoHoldRulesTest {
                 VersionRelation.AFTER -> {
                     if (op.kind == "upsert") { entries[op.id] = true; entryDeleted.remove(op.id) }
                     else { entries[op.id] = false; entryDeleted += op.id; photos.values.removeAll { it == op.id } }
-                    entryVersion[op.id] = op.version; entryAuthor[op.id] = op.author
+                    entryVersion[op.id] = op.version
                     conflicts[op.id]?.let { conflict ->
                         if (listOf(conflict.local, conflict.remote).all { op.version.relationTo(it) in
                                 setOf(VersionRelation.AFTER, VersionRelation.EQUAL) }) {
@@ -158,7 +168,8 @@ class PhotoHoldRulesTest {
             if (relation != VersionRelation.AFTER) return Outcome.OBSOLETE
             if (op.kind == "upsert") {
                 val deletedHere = entries[op.entryId] != true && op.entryId in entryDeleted
-                val awaits = deletedHere && PhotoHoldRules.awaitsEntry(op.entryVersion, entryVersion[op.entryId])
+                val stored = applied.values.any { it.type == "entry" && it.id == op.entryId && it.version == op.entryVersion }
+                val awaits = deletedHere && PhotoHoldRules.awaitsEntry(op.entryVersion, entryVersion[op.entryId], stored)
                 if (entries[op.entryId] != true) {
                     if (awaits || !deletedHere) return Outcome.WAIT
                 } else photos[op.id] = op.entryId
@@ -187,7 +198,8 @@ class PhotoHoldRulesTest {
             kept.clear()
             for (entry in targets) {
                 if (entries[entry] != true || entry in conflicts) continue
-                val keptBy = entryAuthor.getValue(entry)
+                val keptBy = PhotoHoldRules.keptBy(applied.values.filter { it.type == "entry" && it.id == entry && it.kind == "upsert" }
+                    .map { it.author to it.version }, entryVersion.getValue(entry), id)
                 for (photo in photos.filterValues { it == entry }.keys.sorted()) {
                     val current = applied.values.firstOrNull { it.type == "photo" && it.id == photo && it.version == photoVersion[photo] }
                     if (PhotoHoldRules.alreadySigned(current?.entryVersion, entryVersion.getValue(entry))) continue
@@ -396,6 +408,37 @@ class PhotoHoldRulesTest {
             assertEquals(device.id, setOf("p1", "p2"), device.photosOf("e"))
             assertTrue(device.id, device.conflicts.isEmpty())
             assertEquals(device.id, b.photoVersion, device.photoVersion)
+        }
+    }
+
+    @Test fun aSecondDeleteHereDoesNotHoldBackTheKeepingDevicesLaterChanges() {
+        val (a, b, c) = listOf(Device("A"), Device("B"), Device("C"))
+        // Entry e reaches C before its photos do.
+        a.write("entry", "e", "upsert", v("A" to 1L))
+        sync(a, b); sync(a, c)
+        a.write("photo", "p1", "upsert", v("A" to 1L), entryId = "e")
+        a.write("photo", "p2", "upsert", v("A" to 1L), entryId = "e")
+        sync(a, b)
+        c.deleteEntry("e")                              // a second, independent delete
+        a.deleteEntry("e")
+        b.edit("e")
+        sync(a, b)
+        b.resolve("e", useIncoming = false)             // B keeps its edit and signs the photos again
+        b.write("entry", "f", "upsert", v("B" to 1L))   // a later change of B's
+        sync(a, c); sync(b, c)
+        // On C the kept entry change is a conflict with C's own delete: the signed photos are recorded,
+        // not left waiting, and B's later change applies.
+        assertEquals(false, c.entries["e"])
+        assertTrue(c.conflicts.containsKey("e"))
+        assertTrue(c.applied.values.any { it.author == "B" && it.type == "photo" })
+        assertEquals(true, c.entries["f"])
+        // C keeps the edited version too: B signs the photos again for C's choice, and every device has them.
+        c.resolve("e", useIncoming = true)
+        sync(c, b); sync(b, c); sync(b, a); sync(c, a); sync(a, b); sync(a, c); sync(b, c); sync(c, b)
+        for (device in listOf(a, b, c)) {
+            assertEquals(device.id, true, device.entries["e"])
+            assertEquals(device.id, setOf("p1", "p2"), device.photosOf("e"))
+            assertTrue(device.id, device.conflicts.isEmpty())
         }
     }
 }

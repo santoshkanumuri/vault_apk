@@ -203,9 +203,12 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         } else null
         // A photo signed again when its entry was kept, while the entry is still deleted here: the
         // entry change that kept it hasn't applied yet, so the photo waits for it (photo-hold-v1).
+        // Not once that entry change is stored, even as a conflict with a delete made here.
         val awaitsEntry = photo != null && !skipPhotoBlob && entryDeletedHere(photo.entryId) &&
             PhotoHoldRules.awaitsEntry(photo.entryVersion, database.syncDao().recordState("entry", photo.entryId)
-                ?.let { RecordVersion.parse(it.recordVersionJson) })
+                ?.let { RecordVersion.parse(it.recordVersionJson) },
+                keptChangeStored = photo.entryVersion != null && database.syncDao().operationsForEntity("entry", photo.entryId)
+                    .any { RecordVersion.parse(it.recordVersionJson) == photo.entryVersion })
         // The image is not needed when its entry is known to be deleted here, when a later change
         // from the same author replaces or removes it, or when this change is already outdated.
         val skipPhoto = photo != null && (skipPhotoBlob || (entryDeletedHere(photo.entryId) && !awaitsEntry) ||

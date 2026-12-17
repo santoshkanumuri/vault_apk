@@ -28,9 +28,9 @@ internal class PhotoRepublisher(private val database: VaultDatabase, private val
             val version = RecordVersion.parse(state.recordVersionJson)
             // The device whose change kept the entry: every device that signs these photos again
             // counts the same device, so they write equal versions and never a photo conflict.
-            val keptBy = syncDao.operationsForEntity("entry", entryId)
-                .firstOrNull { RecordVersion.parse(it.recordVersionJson) == version }?.deviceId
-                ?: identity.getOrCreate().deviceId
+            val keptBy = PhotoHoldRules.keptBy(syncDao.operationsForEntity("entry", entryId)
+                .filter { it.kind == "upsert" }.map { it.deviceId to RecordVersion.parse(it.recordVersionJson) },
+                version, identity.getOrCreate().deviceId)
             for (photo in stored.photos.sortedBy { it.id }) {
                 if (PhotoHoldRules.alreadySigned(signedWith(photo.id, vaultKey), version)) continue
                 val done = runCatching { writer.republish(photo, vaultKey, keptBy, version) }

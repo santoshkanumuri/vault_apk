@@ -62,11 +62,24 @@ internal object PhotoHoldRules {
     /**
      * True when a photo signed again with [entryVersion] arrives while its entry is deleted here at
      * [localEntry]: the author kept the entry with a change this device hasn't applied yet, so the
-     * photo waits for it. Once that change applied the entry either exists or was deleted later.
+     * photo waits for it. [keptChangeStored] is whether an entry change with exactly [entryVersion] is
+     * already stored here (applied, or recorded as a conflict with a second delete made here). Then
+     * there is nothing left to wait for: the photo is recorded as for any deleted entry, and comes
+     * back signed again if that conflict keeps the entry. Waiting would hold back every later change
+     * of its author for good.
      */
-    fun awaitsEntry(entryVersion: RecordVersion?, localEntry: RecordVersion?): Boolean =
-        entryVersion != null && localEntry != null &&
+    fun awaitsEntry(entryVersion: RecordVersion?, localEntry: RecordVersion?, keptChangeStored: Boolean): Boolean =
+        entryVersion != null && localEntry != null && !keptChangeStored &&
             entryVersion.relationTo(localEntry).let { it == VersionRelation.AFTER || it == VersionRelation.CONCURRENT }
+
+    /**
+     * The device whose change kept the entry at [version], which every device signing its photos
+     * again counts once more: among the stored entry [upserts] with exactly that version, the smallest
+     * device id (ids are ASCII, so every platform orders them the same way). [fallback] (this device)
+     * when none is stored. Shared with Windows (`kept_by`).
+     */
+    fun keptBy(upserts: List<Pair<String, RecordVersion>>, version: RecordVersion, fallback: String): String =
+        upserts.filter { it.second == version }.minOfOrNull { it.first } ?: fallback
 
     /**
      * A photo whose current version was already signed again for this entry version or a later one

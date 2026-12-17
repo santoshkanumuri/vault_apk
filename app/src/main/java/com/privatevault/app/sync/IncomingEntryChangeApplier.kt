@@ -51,16 +51,19 @@ internal class UnsupportedSyncEntityException(val entityType: String) : Exceptio
  */
 internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo", "photo_cover", "device_name",
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
-    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE)
+    MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE)
 
 /**
  * [following]: the stored changes of an author after a sequence, not yet applied, so a photo delete
  * from a device on an older release can be recognised as part of deleting its entry ([PhotoHoldRules]).
+ * [writtenHere]: the change was signed by this device a moment ago ([SyncConflictResolver]), so a password it replaces
+ * is kept as any edit here keeps it, and syncs.
  */
 internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
     private val photoBlobs: PhotoSyncBlobs? = null, private val context: Context? = null,
     private val announceRemoteChanges: Boolean = true,
-    private val following: ((deviceId: String, sequence: Long) -> List<PhotoHoldRules.Step>)? = null) {
+    private val following: ((deviceId: String, sequence: Long) -> List<PhotoHoldRules.Step>)? = null,
+    private val writtenHere: Boolean = false) {
     /**
      * Entries that an applied change kept against a delete in conflict ([PhotoHoldRules]): the caller
      * signs their photos again ([PhotoRepublisher]) so the devices that deleted them get them back.
@@ -135,8 +138,24 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         var masterPassword: MasterPasswordRules.Record? = null
         // A device's usage record (ItemUsageSyncRules): only the device itself writes it.
         var itemUsage: ItemUsageSyncRules.Record? = null
+        // A login's previous passwords: its id is an HMAC of the login's id, checked here too. Upserts only.
+        var passwordHistory: Pair<String, PasswordHistorySyncRules.History>? = null
+        var passwordHistoryChange = false
         val payload = try {
-            if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
+            if (change.entityType == PasswordHistorySyncRules.ENTITY_TYPE) {
+                // An unreadable change (a delete, another login's id, a payload the rules refuse) is stored and
+                // ignored, never set aside: setting it aside would hold back every later change of its author here.
+                // Decrypting still waits for a missing epoch key.
+                // From the exact bytes: org.json would read 2.0 as 2.
+                val plaintext = decryptBytes(change, keyring)
+                passwordHistory = try {
+                    if (change.kind != ChangeKind.UPSERT) null
+                    else try { PasswordHistorySyncRules.parsePayload(plaintext.toString(Charsets.UTF_8), change.entityId, contentKey) }
+                    catch (_: IllegalArgumentException) { null }
+                } finally { plaintext.fill(0) }
+                passwordHistoryChange = true
+                JSONObject()
+            } else if (change.entityType == MasterPasswordRules.ENTITY_TYPE) {
                 // From the exact bytes, as Windows reads them: org.json would read 2.0 as 2.
                 val plaintext = decryptBytes(change, keyring)
                 masterPassword = try {
@@ -220,7 +239,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             throw MissingPhotoBlobException(photo.ref.hash, photo.id, photo.entryId)
         val groupIds = if (entry != null) payload.optJSONArray("groupIds").let { array ->
             if (array == null) emptySet() else (0 until array.length()).map(array::getString).toSet()
-        } else if (change.kind == ChangeKind.DELETE) {
+        } else if (change.kind == ChangeKind.DELETE && !passwordHistoryChange) {
             require(payload.getBoolean("deleted")) { "Invalid delete payload" }
             emptySet()
         } else emptySet()
@@ -274,6 +293,12 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                     AppearanceStore.applyRemote(appContext, appearance, change.occurredAtUtc, change.deviceId)
                     IncomingResult.APPLIED
                 } else IncomingResult.OBSOLETE
+            } else if (passwordHistoryChange) {
+                // Never a conflict to review: the lists merge (PasswordHistorySyncRules.merge), whatever the order.
+                // An unreadable change is kept in the history only.
+                passwordHistory?.let { (entryId, history) ->
+                    PasswordHistorySync.apply(database, change, entryId, history, state, localVersion, relation)
+                } ?: IncomingResult.APPLIED
             } else if (change.entityType == SignInMethodSyncRules.ENTITY_TYPE) {
                 // Never a conflict to review (SignInMethodSyncRules.decide). Stored whatever the device's settings:
                 // each method was confirmed by the user on some device.
@@ -314,7 +339,12 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                                 // Logins linked to it lose the link here, as they do when it is deleted.
                                 if (previousType == EntryType.AUTHENTICATOR && entry.type != EntryType.AUTHENTICATOR)
                                     database.dao().clearAuthenticatorLinks(entry.id)
-                                database.dao().saveEntryExact(resolved.entry, resolved.groupIds)
+                                // The replaced password is kept at the time of the change, so a clear made later on
+                                // any device removes it everywhere. This device's own change (a conflict it resolved)
+                                // keeps it as any edit here does: stamped here, and it waits to be synced.
+                                if (writtenHere) database.dao().saveEntryExact(resolved.entry, resolved.groupIds)
+                                else database.dao().saveReceivedEntry(resolved.entry, resolved.groupIds,
+                                    SiteIconSyncRules.millis(change.occurredAtUtc).takeIf { it > 0L } ?: System.currentTimeMillis())
                             }
                         }
                     }

@@ -213,7 +213,8 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
             Math.addExact(head?.sequence ?: 0L, 1L), head?.hash ?: GENESIS_HASH, mutation,
             selected.entityType, selected.entityId, kind,
             state.revision, version, Instant.now().toString(), encrypted.ciphertext, encrypted.nonce, identity::sign)
-        val applier = IncomingEntryChangeApplier(database, photoBlobs, context, announceRemoteChanges = announce)
+        val applier = IncomingEntryChangeApplier(database, photoBlobs, context, announceRemoteChanges = announce,
+            writtenHere = true)
         check(applier.apply(SyncOperationEntity(change.mutationId, change.formatVersion,
             change.vaultId, change.deviceId, change.sequence, change.previousHash, change.entityType, change.entityId,
             change.kind.name.lowercase(), change.baseRevision, change.recordVersion.toJson(), change.occurredAtUtc,

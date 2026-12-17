@@ -197,7 +197,7 @@ internal object KeepSet {
     val ORDINARY = setOf("entry", "group", "passkey", "photo", "photo_cover")
     val LAST_WRITER_WINS = setOf(AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE)
     /** Merged, never a conflict: every change that no other change of the entity includes, upserts and deletes. */
-    val MERGED = setOf(SignInMethodSyncRules.ENTITY_TYPE)
+    val MERGED = setOf(SignInMethodSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE)
     const val DEVICE_NAME = "device_name"
 
     fun of(operation: SyncOperationEntity) = Change(operation.deviceId, operation.sequence, operation.hash,

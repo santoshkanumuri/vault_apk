@@ -61,7 +61,14 @@ internal object SyncFeatures {
     /** Each device's use counts, entity type [ItemUsageSyncRules.ENTITY_TYPE] ([ItemUsageSyncRules.gateOpen]). */
     const val ITEM_USAGE = ItemUsageSyncRules.FEATURE
 
+    /**
+     * Previous passwords of logins, entity type [PasswordHistorySyncRules.ENTITY_TYPE]. This phone writes them only
+     * while every other active member announced it ([PasswordHistorySyncRules.gateOpen]); until then they stay here.
+     */
+    const val PASSWORD_HISTORY = "password-history-v1"
+
     /** Everything this build announces, in one list for the handshake. */
     val ANNOUNCED: List<String> = listOf(RemovalCutoff.FEATURE, APPEARANCE, SITE_ICONS, CHECKPOINT_ENROLL, SIGN_IN_METHODS,
-        MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE)
+        MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE,
+        PASSWORD_HISTORY)
 }

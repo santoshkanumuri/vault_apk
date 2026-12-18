@@ -156,31 +156,36 @@ private fun ReplaceStepRow(number: Int, status: ReplaceStepStatus, plan: Replace
             else stringResource(R.string.replace_step_leave_here)
     }
     val done = status.state == ReplaceStepState.DONE
-    val detail = when {
-        !status.onThisPhone && status.step != ReplaceStep.LEAVE -> stringResource(R.string.replace_on_other, otherName)
+    // A to-do with several taps to it shows one short line; the full instructions are behind (i).
+    val (detail, more) = when {
+        !status.onThisPhone && status.step != ReplaceStep.LEAVE -> stringResource(R.string.replace_on_other, otherName) to null
         status.step == ReplaceStep.PAIR -> when {
-            newPhone -> stringResource(R.string.replace_pair_done_here)
-            !done -> stringResource(R.string.devices_layout_replace_pair_todo)
+            newPhone -> stringResource(R.string.replace_pair_done_here) to null
+            !done -> stringResource(R.string.p2m_replace_pair_todo) to stringResource(R.string.devices_layout_replace_pair_todo)
             // Before any offer the new phone is a guess: the newest phone or tablet in the group.
-            plan.handoff == ReplaceHandoff.NOT_OFFERED -> stringResource(R.string.replace_pair_newest, otherName)
-            else -> stringResource(R.string.replace_pair_done, otherName)
+            plan.handoff == ReplaceHandoff.NOT_OFFERED -> stringResource(R.string.replace_pair_newest, otherName) to null
+            else -> stringResource(R.string.replace_pair_done, otherName) to null
         }
         status.step == ReplaceStep.MANAGE -> when (plan.handoff) {
-            ReplaceHandoff.NOT_OFFERED -> if (plan.otherPhone == null) stringResource(R.string.devices_layout_replace_manage_offer_unpaired)
-                else stringResource(R.string.devices_layout_replace_manage_offer, otherName)
-            ReplaceHandoff.OFFERED -> if (newPhone) stringResource(R.string.devices_layout_replace_manage_offered_new)
-                else stringResource(R.string.devices_layout_replace_manage_offered_old, otherName)
-            ReplaceHandoff.ACCEPTED -> if (newPhone) stringResource(R.string.replace_manage_accepted_new, otherName)
-                else stringResource(R.string.devices_layout_replace_manage_accepted_old, otherName)
-            ReplaceHandoff.DONE -> if (newPhone) stringResource(R.string.replace_manage_done_here)
-                else stringResource(R.string.replace_manage_done_other, otherName)
+            ReplaceHandoff.NOT_OFFERED -> if (plan.otherPhone == null) stringResource(R.string.p2m_replace_manage_offer_unpaired) to
+                stringResource(R.string.devices_layout_replace_manage_offer_unpaired)
+                else stringResource(R.string.devices_layout_replace_manage_offer, otherName) to null
+            ReplaceHandoff.OFFERED -> if (newPhone) stringResource(R.string.devices_layout_replace_manage_offered_new) to null
+                else stringResource(R.string.p2m_replace_manage_offered_old, otherName) to
+                    stringResource(R.string.devices_layout_replace_manage_offered_old, otherName)
+            ReplaceHandoff.ACCEPTED -> if (newPhone) stringResource(R.string.replace_manage_accepted_new, otherName) to null
+                else stringResource(R.string.devices_layout_replace_manage_accepted_old, otherName) to null
+            ReplaceHandoff.DONE -> if (newPhone) stringResource(R.string.replace_manage_done_here) to null
+                else stringResource(R.string.replace_manage_done_other, otherName) to null
         }
-        status.step == ReplaceStep.DRIVE_SYNC -> stringResource(if (done) R.string.replace_drive_sync_done else R.string.devices_layout_replace_drive_sync_todo)
-        status.step == ReplaceStep.DRIVE_BACKUP -> stringResource(if (done) R.string.replace_backup_done else R.string.devices_layout_replace_backup_todo)
-        status.step == ReplaceStep.WATCH -> stringResource(if (done) R.string.replace_watch_done else R.string.devices_layout_replace_watch_todo)
-        newPhone -> stringResource(R.string.devices_layout_replace_leave_old, otherName)
-        plan.handoff == ReplaceHandoff.DONE -> stringResource(R.string.devices_layout_replace_leave_here)
-        else -> stringResource(R.string.devices_layout_replace_leave_here_last)
+        status.step == ReplaceStep.DRIVE_SYNC -> if (done) stringResource(R.string.replace_drive_sync_done) to null
+            else stringResource(R.string.p2m_replace_drive_sync_todo) to stringResource(R.string.devices_layout_replace_drive_sync_todo)
+        status.step == ReplaceStep.DRIVE_BACKUP -> stringResource(if (done) R.string.replace_backup_done else R.string.devices_layout_replace_backup_todo) to null
+        status.step == ReplaceStep.WATCH -> stringResource(if (done) R.string.replace_watch_done else R.string.devices_layout_replace_watch_todo) to null
+        newPhone -> stringResource(R.string.p2m_replace_leave_old, otherName) to stringResource(R.string.devices_layout_replace_leave_old, otherName)
+        plan.handoff == ReplaceHandoff.DONE -> stringResource(R.string.p2m_replace_leave_here) to
+            stringResource(R.string.devices_layout_replace_leave_here)
+        else -> stringResource(R.string.p2m_replace_leave_here_last) to stringResource(R.string.devices_layout_replace_leave_here_last)
     }
     val stateLabel = when (status.state) {
         ReplaceStepState.DONE -> stringResource(R.string.replace_state_done)
@@ -208,5 +213,6 @@ private fun ReplaceStepRow(number: Int, status: ReplaceStepStatus, plan: Replace
                 color = if (done) scheme.primary else scheme.onSurfaceVariant)
             Text(detail, style = MaterialTheme.typography.bodySmall)
         }
+        if (more != null) InfoButton(SettingsInfo(title, more), Modifier.align(Alignment.Top))
     }
 }

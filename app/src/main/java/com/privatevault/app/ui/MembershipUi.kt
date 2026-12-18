@@ -114,11 +114,13 @@ internal fun MembershipNoticeBanner(notice: MembershipNotice, onDismiss: () -> U
         append("This device left the sync group")
         if (date != null) append(" on ").append(date)
         append(". Your items stay on this device and no longer sync.")
-        if (notice.pendingLeave) append(" The managing device is told the next time it can be reached.")
     }
-    // Both actions sit inside the banner: Open Devices & sync (on Home), then Dismiss.
+    val title = if (removed) "Removed from sync" else "Left the sync group"
+    // Both actions sit inside the banner: Open Devices & sync (on Home), then Dismiss. When the managing device
+    // hasn't heard yet, that is behind (i).
     StatusBanner(kind = if (removed) StatusKind.WARNING else StatusKind.INFO, modifier = modifier,
-        title = if (removed) "Removed from sync" else "Left the sync group", message = message,
+        title = title, message = message,
+        info = if (!removed && notice.pendingLeave) SettingsInfo(title, stringResource(R.string.p2m_left_pending)) else null,
         actionLabel = if (onOpenDevices != null) stringResource(R.string.open_devices_sync) else stringResource(R.string.dismiss),
         onAction = onOpenDevices ?: onDismiss,
         secondaryActionLabel = if (onOpenDevices != null) stringResource(R.string.dismiss) else null,

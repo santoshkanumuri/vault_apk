@@ -105,9 +105,11 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (state) {
                 BackupCheckState.Idle -> {
-                    Text(stringResource(R.string.check_backup_intro))
+                    // One line each; what the check does with the download and which password opens an older backup are behind (i).
+                    TextWithInfo(stringResource(R.string.p2m_check_intro), SettingsInfo(stringResource(R.string.check_backup_title),
+                        stringResource(R.string.check_backup_intro) + "\n\n" + stringResource(R.string.check_backup_password_hint)))
                     SecretField(stringResource(R.string.check_backup_password), password,
-                        supporting = stringResource(R.string.check_backup_password_hint), onDone = check) { password = it }
+                        supporting = stringResource(R.string.p2m_check_password_hint), onDone = check) { password = it }
                 }
                 BackupCheckState.Downloading, BackupCheckState.Opening -> {
                     Text(stringResource(if (state == BackupCheckState.Downloading) R.string.check_backup_downloading

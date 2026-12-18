@@ -505,7 +505,7 @@ private fun PairingStep(number: Int, title: String, detail: String) {
 
 @Composable
 internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) -> Unit,
-    joiningExisting: Boolean = false) {
+    joiningExisting: Boolean = false, setBack: ((() -> Unit)?) -> Unit = {}) {
     val state by viewModel.devicePairingState.collectAsStateWithLifecycle()
     // A screen timeout locks the vault, and locking cancels pairing while the other device connects.
     val pairingView = LocalView.current
@@ -644,6 +644,12 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     }
     LaunchedEffect(subShown) { if (!subShown) sub = null }
     BackHandler(enabled = sub != null) { sub = null }
+    // The Settings top bar's back arrow goes up one level too while a sub-page is open.
+    val subOpen = sub != null
+    DisposableEffect(subOpen) {
+        setBack(if (subOpen) ({ sub = null }) else null)
+        onDispose { setBack(null) }
+    }
     val page = sub.takeIf { subShown }
     val closeSub: () -> Unit = { sub = null }
     // Settings keeps one scroll for the page: a sub-page starts at its header, and Back shows the row it came from.

@@ -2176,6 +2176,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     var confirmRemoveWatchCodes by remember { mutableStateOf(false) }
     // A page opened from a link on another page (Import > Restore a backup) goes back to that page.
     var returnTo by remember { mutableStateOf<String?>(null) }
+    // Set by a page that has its own sub-pages (Devices & sync), so the top bar's arrow closes the sub-page first.
+    var innerBack by remember { mutableStateOf<(() -> Unit)?>(null) }
     var authenticatorPages by remember { mutableStateOf<Map<Int, com.privatevault.app.security.AuthenticatorTransferPage>>(emptyMap()) }
     var authenticatorBatchId by remember { mutableIntStateOf(0) }
     var authenticatorScanner by remember { mutableStateOf(false) }
@@ -2360,7 +2362,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     // Back goes one level up: a sub-page to its page, a page to the Settings list. A page that
     // Settings was opened on (from Home, search or a banner) closes Settings again.
     val back: () -> Unit = {
-        if (page == null || page == startPage && startPage != null) close()
+        val inner = innerBack
+        if (inner != null) inner()
+        else if (page == null || page == startPage && startPage != null) close()
         else {
             val up = SettingsPages.parent(page)
             page = up ?: returnTo
@@ -2425,7 +2429,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             if (page == SettingsPages.SIGN_INS) SignInMethodsPage(viewModel)
             if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
-                joiningExisting = initialImportChoice == FirstRunChoice.JOIN)
+                joiningExisting = initialImportChoice == FirstRunChoice.JOIN, setBack = { innerBack = it })
             if (page == SettingsPages.HELP) HelpPage { destination ->
                 if (destination == "Vault") close() else page = SettingsPages.canonical(destination)
             }

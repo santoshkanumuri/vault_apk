@@ -167,7 +167,7 @@ internal fun UseCountsSettings(onUsageCleared: () -> Unit = {}) {
         title = { Text(stringResource(R.string.pages_reset_use_counts_title)) },
         text = { Text(stringResource(R.string.pages_reset_use_counts_message)) },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = {
+            DangerConfirmButton(stringResource(R.string.pages_reset), onClick = {
                 confirmReset = false
                 usageScope.launch {
                     val reset = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -175,7 +175,7 @@ internal fun UseCountsSettings(onUsageCleared: () -> Unit = {}) {
                     }
                     if (reset) onUsageCleared()
                 }
-            }) { Text(stringResource(R.string.pages_reset), color = MaterialTheme.colorScheme.error) }
+            })
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
 }

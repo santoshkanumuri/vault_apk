@@ -219,9 +219,9 @@ internal fun CloudSyncPage(viewModel: VaultViewModel) {
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false },
         title = { Text(stringResource(R.string.disconnect_google_drive_on_this_device)) },
         text = { Text(stringResource(R.string.this_device_stops_syncing_through_google)) },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { DangerConfirmButton(stringResource(R.string.disconnect), onClick = {
             confirmDisconnect = false
             viewModel.disconnectGoogleDrive()
-        }) { Text(stringResource(R.string.disconnect)) } },
+        }) },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.cancel)) } })
 }

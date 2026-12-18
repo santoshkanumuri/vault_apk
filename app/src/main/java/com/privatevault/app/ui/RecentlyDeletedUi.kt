@@ -96,7 +96,7 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.previous_passwords_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.clear)) }
+                    DangerTextButton(stringResource(R.string.clear), onClick = { confirmClear = true })
                 }
             }
         }
@@ -111,7 +111,8 @@ internal fun PreviousPasswords(viewModel: VaultViewModel, entryId: String, updat
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { confirmClear = false; viewModel.clearPasswordHistory(entryId) { list = emptyList() } }) { Text(stringResource(R.string.clear)) } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.clear),
+            onClick = { confirmClear = false; viewModel.clearPasswordHistory(entryId) { list = emptyList() } }) },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
@@ -153,14 +154,14 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
         AlertDialog(onDismissRequest = { forget = null },
             title = { Text("Delete ${item.title.ifBlank { "this entry" }} for good?") },
             text = { Text(stringResource(R.string.this_phone_forgets_its_copy_you_can_t_un)) },
-            confirmButton = { TextButton(onClick = { forget = null; viewModel.forgetTrashed(item) }) { Text(stringResource(R.string.delete_for_good), color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { DangerConfirmButton(stringResource(R.string.delete_for_good), onClick = { forget = null; viewModel.forgetTrashed(item) }) },
             dismissButton = { TextButton(onClick = { forget = null }) { Text(stringResource(R.string.cancel)) } })
     }
     if (confirmEmpty) AlertDialog(onDismissRequest = { confirmEmpty = false },
         title = { Text(stringResource(R.string.empty_recently_deleted)) },
         text = { Text(LocalContext.current.resources.getQuantityString(R.plurals.passkey_trash_empty_message,
             items.size + passkeys.size, items.size + passkeys.size)) },
-        confirmButton = { TextButton(onClick = { confirmEmpty = false; viewModel.emptyTrash() }) { Text(stringResource(R.string.empty), color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.empty), onClick = { confirmEmpty = false; viewModel.emptyTrash() }) },
         dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(R.string.cancel)) } })
 }
 

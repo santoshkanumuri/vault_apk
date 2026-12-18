@@ -46,9 +46,7 @@ internal fun RecentlyDeletedPasskeys(viewModel: VaultViewModel, items: List<Tras
             title = { Text(stringResource(R.string.passkey_trash_forget_title, item.rpId)) },
             text = { Text(stringResource(R.string.passkey_trash_forget_message, item.rpId, item.username)) },
             confirmButton = {
-                TextButton(onClick = { forget = null; viewModel.forgetTrashedPasskey(item) }) {
-                    Text(stringResource(R.string.delete_for_good), color = MaterialTheme.colorScheme.error)
-                }
+                DangerConfirmButton(stringResource(R.string.delete_for_good), onClick = { forget = null; viewModel.forgetTrashedPasskey(item) })
             },
             dismissButton = { TextButton(onClick = { forget = null }) { Text(stringResource(R.string.cancel)) } })
     }

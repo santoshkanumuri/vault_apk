@@ -218,14 +218,10 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
 
+/** A dialog's delete confirm: the shared [DangerConfirmButton]. */
 @Composable
-private fun DeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = "Delete") {
-    Button(onClick = onClick, modifier = modifier, enabled = enabled,
-        // The theme's danger colour, the same one the Settings delete actions use.
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
-        Text(label)
-    }
-}
+private fun DeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = "Delete") =
+    DangerConfirmButton(label, onClick = onClick, modifier = modifier, enabled = enabled)
 
 internal enum class VaultTab(val label: String, val type: EntryType?) {
     HOME("Home", null),
@@ -1420,10 +1416,12 @@ internal fun CategoryCollection(
                         folderMenuExpanded = false
                         onEditFolder(selectedFolder)
                     }, leadingIcon = { Icon(NuvoriIcons.Edit, null, Modifier.size(18.dp)) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = {
+                    // Red like the item menu's Delete, so it stands apart from Rename.
+                    val danger = MaterialTheme.colorScheme.error
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = danger) }, onClick = {
                         folderMenuExpanded = false
                         onDeleteFolder(selectedFolder)
-                    }, leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp)) })
+                    }, leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp), tint = danger) })
                 }
             }
         }
@@ -2876,9 +2874,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     if (confirmRemoveWatchCodes) AlertDialog(onDismissRequest = { confirmRemoveWatchCodes = false },
         title = { Text(stringResource(R.string.pages_watch_remove_title)) },
         text = { Text(stringResource(R.string.a_disconnected_watch_keeps_its_current_c)) },
-        confirmButton = { TextButton(onClick = { confirmRemoveWatchCodes = false; viewModel.removeWatchCodes() }) {
-            Text(stringResource(R.string.pages_remove), color = MaterialTheme.colorScheme.error)
-        } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.pages_remove),
+            onClick = { confirmRemoveWatchCodes = false; viewModel.removeWatchCodes() }) },
         dismissButton = { TextButton(onClick = { confirmRemoveWatchCodes = false }) { Text(stringResource(R.string.cancel)) } })
     // Asking for the master password only once a week: the same two warnings as before, and nothing changes until Confirm.
     pendingInterval?.let { interval ->

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -297,7 +298,9 @@ private fun RecoveryKitFlowDialog(viewModel: VaultViewModel, flow: RecoveryKitFl
                 KitStep.INTRO -> Button(onClick = { step = KitStep.PASSWORD }) {
                     Text(stringResource(if (flow == RecoveryKitFlow.REPLACE) R.string.recovery_kit_make_new else R.string.recovery_kit_make))
                 }
-                KitStep.PASSWORD, KitStep.REMOVE -> Button(onClick = submitPassword, enabled = password.isNotEmpty() && !busy) {
+                // Removing the kit is destructive, so that confirm is red like every other destructive confirm.
+                KitStep.PASSWORD, KitStep.REMOVE -> Button(onClick = submitPassword, enabled = password.isNotEmpty() && !busy,
+                    colors = if (flow == RecoveryKitFlow.REMOVE) dangerButtonColors() else ButtonDefaults.buttonColors()) {
                     if (busy) PasswordCheckProgress(stringResource(R.string.recovery_kit_checking))
                     else Text(stringResource(if (flow == RecoveryKitFlow.REMOVE) R.string.recovery_kit_remove else R.string.continue_action))
                 }

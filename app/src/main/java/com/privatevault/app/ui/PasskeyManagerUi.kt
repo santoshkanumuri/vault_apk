@@ -1,7 +1,6 @@
 package com.privatevault.app
 
 import androidx.compose.ui.res.stringResource
-import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import android.graphics.BitmapFactory
@@ -249,7 +248,7 @@ internal fun PasskeyHistorySection(history: List<PasskeyHistoryEvent>, onClear: 
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.clear_passkey_history)) },
         text = { Text(stringResource(R.string.this_removes_the_history_list_on_this_de)) },
-        confirmButton = { Button(onClick = { confirm = false; onClear() }) { Text(stringResource(R.string.clear_history)) } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.clear_history), onClick = { confirm = false; onClear() }) },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }
 

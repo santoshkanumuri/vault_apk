@@ -138,9 +138,9 @@ internal fun PasswordImportReviewPage(preview: PasswordImportPreview, viewModel:
                             StatusBanner(kind = StatusKind.WARNING, message = warning, modifier = Modifier.padding(top = 8.dp))
                         }
                         if (preview.conflictCount > 0) item(key = "changed") {
-                            val heading = stringResource(R.string.p2s_import_changed_heading)
-                            SettingsGroup(heading, Modifier.padding(top = 16.dp),
-                                info = SettingsInfo(heading, stringResource(R.string.sc_import_changed))) {
+                            val changedTitle = stringResource(R.string.p2s_import_changed_heading)
+                            SettingsGroup(changedTitle, Modifier.padding(top = 16.dp),
+                                info = SettingsInfo(changedTitle, stringResource(R.string.sc_import_changed))) {
                                 SettingsRow(stringResource(R.string.keep_all_saved),
                                     { viewModel.setAllPasswordImportDecisions(PasswordImportDecision.KEEP_SAVED) },
                                     icon = NuvoriIcons.Check, end = RowEnd.Action)

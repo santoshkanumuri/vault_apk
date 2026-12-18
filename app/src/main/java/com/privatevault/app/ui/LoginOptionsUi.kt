@@ -189,14 +189,24 @@ internal fun LoginOptions(apps: String, signatures: String, authenticatorId: Str
     var showGenerator by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // The password editor shows Generate beside the password itself, and asks for it here no more.
-        if (showGenerate) OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.generate_password)) }
-        OutlinedButton(onClick = { showApps = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.autofill_apps, (linkedAppPackages(apps).size).toString())) }
-        Text(stringResource(R.string.only_authorize_apps_you_trust_selecting), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { showCodes = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(codes.find { it.id == authenticatorId }?.let { "Authenticator: ${it.title} · ${it.primaryValue}" } ?: "Link an authenticator")
+        // The password editor shows Generate in the password field itself, and asks for it here no more.
+        if (showGenerate) OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.generate_password)) }
+        // Two rows, each opening its picker: the apps this login fills in, and its linked authenticator code.
+        val linkedCode = codes.find { it.id == authenticatorId }
+        val appsTitle = stringResource(R.string.linked_apps)
+        SettingsGroup(null) {
+            // Kept in view: only apps the user trusts should get this login. The rest of the rule is behind (i).
+            SettingsRow(appsTitle, { showApps = true }, icon = NuvoriIcons.Phone,
+                supporting = stringResource(R.string.p2e_linked_apps_supporting),
+                end = RowEnd.Value(linkedAppPackages(apps).size.toString(), chevron = false),
+                info = SettingsInfo(appsTitle, stringResource(R.string.only_authorize_apps_you_trust_selecting)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.linked_code), { showCodes = true }, icon = NuvoriIcons.Code,
+                supporting = linkedCode?.let { "${it.title} · ${it.primaryValue}" },
+                end = if (linkedCode == null) RowEnd.Value(stringResource(R.string.none), chevron = false) else RowEnd.Action)
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 4.dp)) }
     }
     if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false }) { onGenerated(it); showGenerator = false }
     if (showApps) CodeAppLinksPicker(apps, { showApps = false }) { selected ->

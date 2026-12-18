@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +30,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,29 +50,39 @@ import com.privatevault.app.data.VaultGroup
 
 /*
  * The pieces every add and edit screen is built from (cards, passwords, codes, security questions, autofill details
- * and notes), so they all read the same way: a top bar with back, the title and Save; titled sections of fields;
- * a row that folds the extras away under More details; and a full-width Save button at the end.
+ * and notes), so they all read the same way: a top bar with back, the title and Save; titled sections of fields,
+ * each with an optional (i); and a row that folds the extras away under More details.
  */
 
-/** Back, the screen's title read as a heading, and Save. */
+/**
+ * Back, the screen's title read as a heading, and Save: the screen's one main action, always in reach (also above
+ * the keyboard and a note's formatting bar). [saveLabel] is what TalkBack reads, such as "Save password".
+ */
 @Composable
 internal fun EditorTopBar(title: String, saveLabel: String, saveEnabled: Boolean, onSave: () -> Unit, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         BackIcon(onBack)
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconButton(onClick = onSave, enabled = saveEnabled, modifier = Modifier.size(48.dp)) {
-            Icon(NuvoriIcons.Check, contentDescription = saveLabel)
+        Button(onClick = onSave, enabled = saveEnabled, contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = saveLabel }) {
+            Icon(NuvoriIcons.Check, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.save), maxLines = 1)
         }
     }
 }
 
-/** A titled group of fields, its title read as a heading. */
+/** A titled group of fields, its title read as a heading. [info] puts an (i) beside the title for the longer text. */
 @Composable
-internal fun EditorSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun EditorSection(title: String, modifier: Modifier = Modifier, info: SettingsInfo? = null,
+    content: @Composable ColumnScope.() -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (info != null) 48.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary)
+            if (info != null) InfoButton(info)
+        }
         content()
     }
 }
@@ -112,7 +123,7 @@ internal fun MoreDetails(open: Boolean, hint: String, reduceMotion: Boolean, onT
     }
 }
 
-/** The Save button at the end of the form, the same action as the check in the top bar. */
+/** A full-width Save button for the end of a form, the same action as Save in the top bar. */
 @Composable
 internal fun EditorSaveButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {

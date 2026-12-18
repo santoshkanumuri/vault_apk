@@ -127,19 +127,28 @@ internal fun StatusBanner(
     title: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    // A second action after the first (such as Dismiss), and an (i) for the longer explanation.
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+    info: SettingsInfo? = null,
 ) {
     val colors = statusColors(kind)
     Surface(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = colors.container, contentColor = colors.content, shape = NuvoriShapes.Card) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = if (info != null) 2.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusIcon(kind, colors.accent)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 title?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
                 Text(message, style = MaterialTheme.typography.bodySmall)
-                if (actionLabel != null && onAction != null) TextButton(onClick = onAction) {
-                    Text(actionLabel, color = colors.accent)
+                val primary = actionLabel != null && onAction != null
+                val secondary = secondaryActionLabel != null && onSecondaryAction != null
+                if (primary || secondary) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (primary) TextButton(onClick = onAction!!) { Text(actionLabel!!, color = colors.accent) }
+                    if (secondary) TextButton(onClick = onSecondaryAction!!) { Text(secondaryActionLabel!!, color = colors.accent) }
                 }
             }
+            if (info != null) InfoButton(info, Modifier.align(Alignment.Top))
         }
     }
 }

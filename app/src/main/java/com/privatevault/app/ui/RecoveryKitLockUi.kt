@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -74,7 +73,7 @@ private fun RecoveryKitUnlockDialog(viewModel: VaultViewModel, onClose: () -> Un
         onDismissRequest = close,
         title = { Text(stringResource(R.string.recovery_kit_use)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.recovery_kit_unlock_body))
+            Text(stringResource(R.string.sc_kit_unlock_body))
             RecoveryKitKeyField(text, { text = it; error = null }, error = error, onDone = submit)
         } },
         confirmButton = { Button(onClick = submit, enabled = ready && !checking) {
@@ -119,7 +118,7 @@ private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitRes
                     onDone = { save() }) { confirm = it }
                 StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.forgot_password_warning))
                 view.error?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
-                Button(onClick = { save() }, enabled = valid && !view.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = { save() }, enabled = valid && !view.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     if (view.busy) PasswordCheckProgress(stringResource(R.string.recovery_kit_saving))
                     else Text(stringResource(R.string.forgot_password_set_action))
                 }
@@ -132,27 +131,28 @@ private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitRes
                         switchPassword = ""
                     }
                 }
-                Text(stringResource(R.string.master_password_switch_body, manager))
+                Text(stringResource(R.string.sc_switch_body, manager))
                 SecretField(stringResource(R.string.master_password_switch_field), switchPassword, error = view.error, onDone = use) {
                     switchPassword = it
                 }
-                Button(onClick = use, enabled = switchPassword.isNotEmpty() && !view.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = use, enabled = switchPassword.isNotEmpty() && !view.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     if (view.busy) PasswordCheckProgress(stringResource(R.string.master_password_switch_checking))
                     else Text(stringResource(R.string.master_password_switch_confirm))
                 }
             }
             KitResetStage.NOT_MANAGING -> {
-                Text(if (view.name.isNotBlank()) stringResource(R.string.recovery_kit_reset_not_managing, view.name)
-                    else stringResource(R.string.recovery_kit_reset_not_managing_unnamed))
-                Text(stringResource(R.string.recovery_kit_reset_not_managing_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text(if (view.name.isNotBlank()) stringResource(R.string.sc_kit_not_managing, view.name)
+                    else stringResource(R.string.sc_kit_not_managing_unnamed))
+                // Where to set it on the managing device, one tap away.
+                TextWithInfo(stringResource(R.string.recovery_kit_reset_not_managing_note), SettingsInfo(
+                    stringResource(R.string.sc_kit_where_title), stringResource(R.string.sc_kit_where_text)))
+                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.recovery_kit_reset_try_again))
                 }
             }
             KitResetStage.WAITING -> {
                 Text(view.reason)
-                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.recovery_kit_reset_try_again))
                 }
             }

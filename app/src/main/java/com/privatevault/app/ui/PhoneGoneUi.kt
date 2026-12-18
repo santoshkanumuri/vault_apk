@@ -4,12 +4,16 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -51,7 +56,7 @@ private fun PhoneGoneNext.firstRunChoice() = when (this) {
 internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> Unit) {
     var survivor by rememberSaveable { mutableStateOf(PhoneGoneSurvivor.PHONE_OR_TABLET) }
     BackHandler(onBack = onBack)
-    CenteredAuthCard(stringResource(R.string.phone_gone_title), stringResource(R.string.phone_gone_text), onBack = onBack) {
+    CenteredAuthCard(stringResource(R.string.phone_gone_title), stringResource(R.string.sc_phone_gone_text), onBack = onBack) {
         Text(stringResource(R.string.phone_gone_ask), style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() })
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -72,33 +77,51 @@ internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> U
         }
         Text(stringResource(R.string.phone_gone_steps), style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.semantics { heading() })
+        // One short line per step; a step with more to it has the full text behind (i).
         val (steps, note) = when (survivor) {
-            PhoneGoneSurvivor.PHONE_OR_TABLET -> listOf(R.string.phone_gone_device_step_1, R.string.phone_gone_device_step_2,
-                R.string.phone_gone_device_step_3) to R.string.phone_gone_device_note
-            PhoneGoneSurvivor.PC_ONLY -> listOf(R.string.phone_gone_pc_step_1, R.string.phone_gone_pc_step_2,
-                R.string.phone_gone_pc_step_3) to R.string.phone_gone_pc_note
-            PhoneGoneSurvivor.NOTHING -> listOf(R.string.phone_gone_nothing_step_1, R.string.phone_gone_nothing_step_2,
-                R.string.phone_gone_nothing_step_3) to R.string.phone_gone_nothing_note
+            PhoneGoneSurvivor.PHONE_OR_TABLET -> listOf(R.string.phone_gone_device_step_1 to null,
+                R.string.p2m_gone_device_step_2 to R.string.phone_gone_device_step_2,
+                R.string.p2m_gone_device_step_3 to R.string.phone_gone_device_step_3) to R.string.phone_gone_device_note
+            PhoneGoneSurvivor.PC_ONLY -> listOf(R.string.phone_gone_pc_step_1 to null,
+                R.string.p2m_gone_pc_step_2 to R.string.phone_gone_pc_step_2,
+                R.string.p2m_gone_pc_step_3 to R.string.phone_gone_pc_step_3) to R.string.phone_gone_pc_note
+            PhoneGoneSurvivor.NOTHING -> listOf(R.string.phone_gone_nothing_step_1 to null,
+                R.string.p2m_gone_nothing_step_2 to R.string.phone_gone_nothing_step_2,
+                R.string.p2m_gone_nothing_step_3 to R.string.phone_gone_nothing_step_3) to R.string.phone_gone_nothing_note
         }
-        steps.forEachIndexed { index, step ->
-            Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(step), style = MaterialTheme.typography.bodyMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.forEachIndexed { index, (step, more) ->
+                PhoneGoneStep(index + 1, stringResource(step), more?.let { stringResource(it) })
             }
         }
         Text(stringResource(note), style = MaterialTheme.typography.bodySmall)
         Button(onClick = { onChoose(PhoneGoneRules.next(survivor).firstRunChoice()) },
-            modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(R.string.phone_gone_continue))
         }
+    }
+}
+
+/** A numbered step: the number in a circle, one short line, and an (i) with the full step when there is more. */
+@Composable
+private fun PhoneGoneStep(number: Int, text: String, more: String?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        if (more != null) InfoButton(SettingsInfo(text, more))
     }
 }
 
 /** Devices & sync right after "Only a Windows PC": the PC's side of pairing. */
 @Composable
 internal fun PairPcAfterPhoneGone() {
+    // One line in the banner; the steps are behind (i).
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.phone_gone_pair_pc_title),
-        message = stringResource(R.string.phone_gone_pair_pc))
+        message = stringResource(R.string.sc_pair_pc_short),
+        info = SettingsInfo(stringResource(R.string.phone_gone_pair_pc_title), stringResource(R.string.sc_pair_pc_steps)))
 }
 
 /** Devices & sync after a restore, until it is dismissed or a device pairs ([PhoneGoneRules.showReconnect]). */
@@ -112,8 +135,10 @@ internal fun RestoreReconnectNotice(pairedDevices: Int) {
         if (state.loaded && state.pending && pairedDevices > 0) RestoreReconnectStore.done(context.applicationContext)
     }
     if (!state.loaded || !PhoneGoneRules.showReconnect(state.pending, pairedDevices)) return
+    // One line in the banner; the steps for each kind of device are behind (i).
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.restore_reconnect_title),
-        message = stringResource(R.string.restore_reconnect_text),
+        message = stringResource(R.string.sc_reconnect_short),
+        info = SettingsInfo(stringResource(R.string.restore_reconnect_title), stringResource(R.string.sc_reconnect_steps)),
         actionLabel = stringResource(R.string.restore_reconnect_done),
         onAction = { RestoreReconnectStore.done(context.applicationContext) })
 }
@@ -123,7 +148,7 @@ internal fun RestoreReconnectNotice(pairedDevices: Int) {
 internal fun PairingHotspotHint() {
     val context = LocalContext.current
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.pairing_hotspot_title),
-        message = stringResource(R.string.pairing_hotspot_text),
+        message = stringResource(R.string.sc_hotspot_text),
         actionLabel = stringResource(R.string.pairing_hotspot_open), onAction = { openHotspotSettings(context) })
 }
 

@@ -25,7 +25,8 @@ internal fun LoginUpdateMessage(entry: VaultEntry, destination: String, origin: 
     val links = remember(entry, origin) { origin != null && browserUpdateLinks(entry, origin) }
     val savedFor = remember(entry, origin) { origin?.let { sameSiteSavedWebsite(entry, it) }?.let(::websiteLabel) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.login_update_replace, entry.primaryValue, destination, entry.title))
+        // The question and where the old password goes. Groups, photos and the linked code don't change, so that line is cut.
+        Text(stringResource(R.string.p2m_login_update_replace, entry.primaryValue, destination, entry.title))
         if (origin != null && links) {
             val here = websiteLabel(origin)
             Text(if (savedFor != null) stringResource(R.string.login_update_links_same_site, savedFor, here)

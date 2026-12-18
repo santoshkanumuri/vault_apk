@@ -287,7 +287,7 @@ internal fun HomeHeader(itemCount: Int, onLock: () -> Unit, modifier: Modifier =
         Column(Modifier.weight(1f)) {
             Text(greeting(hour), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            Text("$itemCount ${if (itemCount == 1) "item" else "items"} in your vault",
+            Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.sc_home_item_count, itemCount, itemCount),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {
@@ -426,7 +426,8 @@ private fun AttentionRow(item: AttentionItem) {
     val colors = statusColors(item.kind)
     Surface(Modifier.fillMaxWidth().clip(NuvoriShapes.Card).tappable(onClick = item.onClick),
         color = colors.container, contentColor = colors.content, shape = NuvoriShapes.Card) {
-        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        // The same row heights as everywhere: 56 dp for one line, 72 dp with a detail line.
+        Row(Modifier.heightIn(min = if (item.detail == null) 56.dp else 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusIcon(item.kind, colors.accent)
             Column(Modifier.weight(1f)) {
@@ -556,7 +557,7 @@ private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String,
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline)
         .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = onClick)
-        .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        .heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TintedIcon(icon, tint, size = 36.dp)
         Column(Modifier.weight(1f)) {

@@ -1,7 +1,6 @@
 package com.privatevault.app
 
 import androidx.compose.ui.res.stringResource
-import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
@@ -128,29 +127,23 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
     var forget by remember { mutableStateOf<TrashedEntry?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.loadTrash() }
-    SettingsSection(stringResource(R.string.recently_deleted),
-        description = stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS)) {
-        if (items.isEmpty() && passkeys.isEmpty()) Text(stringResource(R.string.nothing_deleted_recently), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val title = stringResource(R.string.recently_deleted)
+    SettingsSection(title,
+        description = LocalContext.current.resources.getQuantityString(R.plurals.pages_trash_kept_days, TrashedEntry.DAYS, TrashedEntry.DAYS),
+        info = SettingsInfo(title, stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS))) {
+        // Empty: an icon and one line.
+        if (items.isEmpty() && passkeys.isEmpty()) EmptyState(NuvoriIcons.Delete, stringResource(R.string.nothing_deleted_recently), null,
+            Modifier.fillMaxWidth())
         items.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
             val now = System.currentTimeMillis()
             val days = ((item.expiresAt - now + 86_399_999L) / 86_400_000L).coerceAtLeast(0)
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${item.type.trashLabel()} · deleted ${if (item.deletedElsewhere) "on another device " else ""}${ago(item.deletedAt, now)} · " +
-                        if (days <= 1) "deleted for good tomorrow" else "$days days left",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.restoreTrashed(item) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.restore)) }
-                    TextButton(onClick = { forget = item }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.delete_for_good), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
+            val name = item.title.ifBlank { "Untitled" }
+            TrashItemRow(name,
+                "${item.type.trashLabel()} · deleted ${if (item.deletedElsewhere) "on another device " else ""}${ago(item.deletedAt, now)} · " +
+                    if (days <= 1) "deleted for good tomorrow" else "$days days left",
+                restoreLabel = stringResource(R.string.p2m_restore_item, name), deleteLabel = stringResource(R.string.p2m_delete_item, name),
+                onRestore = { viewModel.restoreTrashed(item) }, onDelete = { forget = item })
         }
         RecentlyDeletedPasskeys(viewModel, passkeys, dividerFirst = items.isNotEmpty())
         if (items.isNotEmpty() || passkeys.isNotEmpty())
@@ -169,4 +162,28 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
             items.size + passkeys.size, items.size + passkeys.size)) },
         confirmButton = { TextButton(onClick = { confirmEmpty = false; viewModel.emptyTrash() }) { Text(stringResource(R.string.empty), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * One item in Recently deleted: its name and what it is, then Restore and a red delete icon (which asks first, in the
+ * caller's dialog). [restoreLabel] and [deleteLabel] name the item for screen readers.
+ */
+@Composable
+internal fun TrashItemRow(title: String, detail: String, restoreLabel: String, deleteLabel: String, onRestore: () -> Unit,
+    onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onRestore, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = restoreLabel }) {
+            Text(stringResource(R.string.restore))
+        }
+        IconButton(onClick = onDelete) {
+            Icon(NuvoriIcons.Delete, contentDescription = deleteLabel, tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp))
+        }
+    }
 }

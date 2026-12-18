@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices & sync split into sub-pages (ui/DeviceSyncUi.kt, ui/DeviceSyncPages.kt, ui/ReplacePhoneUi.kt). -->
+<resources>
+    <!-- Sub-pages -->
+    <string name="devices_layout_back">Back to Devices &amp; sync</string>
+    <string name="devices_layout_sync_options">Sync options</string>
+    <string name="devices_layout_drive_sync">Google Drive sync</string>
+    <string name="devices_layout_in_progress">In progress</string>
+
+    <!-- Devices list -->
+    <string name="devices_layout_manages_group">%1$s manages the group.</string>
+    <string name="devices_layout_the_managing_device">the managing device</string>
+    <string name="devices_layout_show_details">Show connection details</string>
+    <string name="devices_layout_hide_details">Hide connection details</string>
+    <plurals name="devices_layout_nearby">
+        <item quantity="one">%d nearby Nuvori service found on Wi-Fi. Nearby doesn\'t mean paired.</item>
+        <item quantity="other">%d nearby Nuvori services found on Wi-Fi. Nearby doesn\'t mean paired.</item>
+    </plurals>
+    <string name="devices_layout_lost_marked_next">Marked as lost. Next, tap Make this the managing device below, or open Add a device and scan the QR of the device that now manages your devices.</string>
+
+    <!-- Add a device -->
+    <string name="devices_layout_add_intro">Connect another Android device or a Windows PC to sync over Wi-Fi.</string>
+    <string name="devices_layout_join_intro">Scan the QR code from the device that manages your vault.</string>
+    <string name="devices_layout_step_one_detail">Open Devices &amp; sync there, tap Add a device, then Create QR.</string>
+    <string name="devices_layout_keep_unlocked">Keep both devices unlocked.</string>
+    <string name="devices_layout_during_setup">During setup</string>
+    <string name="devices_layout_pairing_help">Pairing with Windows or a phone</string>
+    <string name="devices_layout_connecting">Connecting to the new device</string>
+    <string name="devices_layout_copying">3. Copying the vault</string>
+    <string name="devices_layout_start_from">To add a device, start pairing from %1$s.</string>
+    <string name="devices_layout_start_on_manager">Start pairing on the managing device, then scan its QR here.</string>
+    <string name="devices_layout_create_qr">Create QR</string>
+    <string name="devices_layout_reconnect">Reconnect</string>
+    <string name="devices_layout_create_qr_supporting">Show a code for the new device to scan</string>
+    <string name="devices_layout_scan_qr_supporting">Scan the code on the managing device</string>
+    <string name="devices_layout_scan_windows">Scan a Windows QR</string>
+    <string name="devices_layout_scan_windows_supporting">If the PC can\'t reach this phone</string>
+    <string name="devices_layout_setup_link">Use a setup link instead</string>
+    <string name="devices_layout_hide_setup_link">Hide setup link</string>
+
+    <!-- Sync options -->
+    <string name="devices_layout_options_auto_every">Automatic sync every %1$s</string>
+    <string name="devices_layout_options_auto_paused">Automatic sync paused</string>
+    <string name="devices_layout_options_background">Background checks on Wi-Fi</string>
+    <string name="devices_layout_options_while_open">Checks only while Nuvori is open</string>
+    <string name="devices_layout_15_s">15 s</string>
+    <string name="devices_layout_30_s">30 s</string>
+    <string name="devices_layout_1_min">1 min</string>
+    <string name="devices_layout_5_min">5 min</string>
+    <string name="devices_layout_15_min">15 min</string>
+    <string name="devices_layout_30_min">30 min</string>
+    <string name="devices_layout_1_hour">1 hour</string>
+    <string name="devices_layout_n_min">%1$d min</string>
+    <string name="devices_layout_wifi_sync">Wi-Fi sync</string>
+    <string name="devices_layout_wifi_sync_info">Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, and in the background, at times your devices agree on. A Windows PC joins only while Nuvori is unlocked on it.\n\nGoogle Drive sync also keeps devices in sync when they aren\'t on the same Wi-Fi.</string>
+    <string name="devices_layout_background_switch">Sync on Wi-Fi in the background</string>
+    <string name="devices_layout_background_on">Runs on Wi-Fi your devices used before</string>
+    <string name="devices_layout_background_info">Background checks run on Wi-Fi where your devices have synced before, even while your phone is locked. On a new Wi-Fi, open Nuvori or tap Sync now there once. If no device answers for a while, it checks once an hour until you open Nuvori.\n\nWhen this is off, Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.</string>
+    <string name="devices_layout_alarms_warning">Background checks may start late and miss your other devices. Turn on Alarms &amp; reminders for Nuvori.</string>
+    <string name="devices_layout_alarms_action">Open Alarms &amp; reminders</string>
+    <string name="devices_layout_sync_on_open_supporting">Checks Wi-Fi and Drive</string>
+    <string name="devices_layout_phones_check">Phones check every</string>
+    <string name="devices_layout_play_phones_check">Google Play phones check every</string>
+    <string name="devices_layout_schedule_set_by">Set by %1$s, your managing device.</string>
+    <string name="devices_layout_schedule_set_by_unknown">Set by your managing device.</string>
+    <string name="devices_layout_schedule_update_first">To change this, first update Nuvori on %1$s.</string>
+    <string name="devices_layout_schedule_own_off">This phone\'s own background checks are off.</string>
+    <string name="devices_layout_schedule_note">Applies to every phone in this vault. Windows PCs check every 15 minutes.</string>
+    <string name="devices_layout_auto_paused">Paused. Saving a change or Sync now still checks once.</string>
+    <string name="devices_layout_auto_info">Nuvori checks your paired devices while it can reach them on Wi-Fi.\n\nWhile it\'s paused, saving a change or tapping Sync now still checks once. Keep it on for one device, or use Google Drive, so changes always reach your other devices.</string>
+    <string name="devices_layout_notification_info">Android shows a notification while Auto sync is on. To hide it, turn off the Auto sync notification. Sync keeps running, and the Auto sync tile still shows On or Paused.</string>
+
+    <!-- Google Drive sync -->
+    <string name="devices_layout_drive_apart">Sync when your devices are apart</string>
+    <string name="devices_layout_drive_optional">Uses your own Google Drive, not a Nuvori server.</string>
+    <string name="devices_layout_drive_point">%1$s. %2$s</string>
+    <string name="devices_layout_drive_info_title">How Google Drive sync works</string>
+    <string name="devices_layout_waiting_google">Waiting for Google…</string>
+    <string name="devices_layout_connect_drive">Connect Google Drive</string>
+    <string name="devices_layout_sign_in_again">Sign in again</string>
+    <string name="devices_layout_chip_syncing">Syncing</string>
+    <string name="devices_layout_chip_attention">Needs attention</string>
+    <string name="devices_layout_last_drive_sync">Last Drive sync: %1$s</string>
+    <string name="devices_layout_not_yet">not yet</string>
+    <string name="devices_layout_sync_now_only">Sync now only</string>
+    <string name="devices_layout_drive_manual">When you open or unlock Nuvori, and when you tap Sync now</string>
+    <string name="devices_layout_drive_auto">While Nuvori is open, and about every 15 minutes in the background</string>
+    <string name="devices_layout_drive_interval_note">Shorter means other devices\' changes arrive sooner. This phone\'s own changes upload right away.</string>
+
+    <!-- Managing role -->
+    <string name="devices_layout_role_choose">Choose the device to take over.</string>
+    <string name="devices_layout_role_offered_to">Offered to %1$s</string>
+    <string name="devices_layout_role_accepted_by">%1$s accepted</string>
+    <string name="devices_layout_role_decline_on">To decline or cancel, use Cancel transfer on %1$s.</string>
+    <string name="devices_layout_role_in_progress">Handoff in progress</string>
+    <string name="devices_layout_role_offered">Managing role offered</string>
+    <string name="devices_layout_role_in_progress_message">%1$s accepted. %2$s completes the handoff.</string>
+    <string name="devices_layout_role_offered_message">%1$s offered the managing role to %2$s. Waiting for it to accept.</string>
+    <string name="devices_layout_other_device">the other device</string>
+
+    <!-- Leave the group -->
+    <string name="devices_layout_lost_next">This device no longer takes changes from it. Make this device the managing device of a new group, or open Add a device and scan the QR of a device that already did.</string>
+
+    <!-- Replace this phone: the steps name the sub-pages now, not "below" -->
+    <string name="devices_layout_replace_intro">Moving to a new phone? Follow the steps.</string>
+    <string name="devices_layout_replace_pair_todo">On the new phone, choose Join an existing vault and enter this vault\'s master password. Then open Add a device, tap Create QR here and Scan QR there.</string>
+    <string name="devices_layout_replace_manage_offer_unpaired">Once the new phone is paired, open Managing role and tap Offer to the new phone.</string>
+    <string name="devices_layout_replace_manage_offer">Open Managing role and tap Offer to %1$s.</string>
+    <string name="devices_layout_replace_manage_offered_old">Waiting for %1$s to accept. On it, open Devices &amp; sync, then Managing role, and tap Accept managing role.</string>
+    <string name="devices_layout_replace_manage_offered_new">Open Managing role and tap Accept managing role.</string>
+    <string name="devices_layout_replace_manage_accepted_old">%1$s accepted. Let both phones sync, then open Managing role and tap Complete transfer.</string>
+    <string name="devices_layout_replace_drive_sync_todo">If you use it, open Google Drive sync and tap Connect Google Drive with the same Google account as your other devices.</string>
+    <string name="devices_layout_replace_backup_todo">In Settings, open Backup &amp; restore and turn on Google Drive backup.</string>
+    <string name="devices_layout_replace_watch_todo">If you use one, open Watch in Settings and connect it.</string>
+    <string name="devices_layout_replace_leave_here_last">Last, once the new phone manages your devices. Then tap Leave the group and choose Leave and empty this device.</string>
+    <string name="devices_layout_replace_leave_here">Tap Leave the group, choose Leave and empty this device, then Leave and empty. If it asks you to sync first, tap Sync now and try again.</string>
+    <string name="devices_layout_replace_leave_old">On %1$s, open Devices &amp; sync, tap Leave the group and choose Leave and empty this device.</string>
+</resources>

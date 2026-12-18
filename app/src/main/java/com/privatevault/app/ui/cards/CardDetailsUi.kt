@@ -328,7 +328,7 @@ internal fun CardWalletDetails(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.cw_delete_title, entry.title)) },
-        text = { Text(stringResource(R.string.this_removes_the_item_from_this_phone_an)) },
+        text = { Text(stringResource(R.string.sc_delete_item_text)) },
         confirmButton = {
             Button(onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
@@ -364,8 +364,8 @@ private fun StatusBlock(
     val undo = stringResource(R.string.cw_undo)
     when {
         group == CardGroup.EXPIRED && renewed != null -> HairlineCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     WalletMiniFace(renewed.entry.faceInfo(), Modifier.width(88.dp), showText = false)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
@@ -377,29 +377,29 @@ private fun StatusBlock(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { openEntry(renewed.entry.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.cw_open_new_card))
-                    }
-                    TextButton(onClick = {
-                        val oldId = entry.id
-                        val newId = renewed.entry.id
-                        prefs.markNotReplacement(oldId, newId, true)
-                        viewModel.notify(unlinkedNote, StatusKind.INFO, undo) { prefs.markNotReplacement(oldId, newId, false) }
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cw_not_the_replacement)) }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+                // The actions are rows of the card, not buttons between its lines; delete stays last and red.
+                SettingsRowDivider(inset = false)
+                SettingsRow(stringResource(R.string.cw_open_new_card), { openEntry(renewed.entry.id) }, icon = NuvoriIcons.Card)
+                SettingsRowDivider()
+                SettingsRow(stringResource(R.string.cw_not_the_replacement), {
+                    val oldId = entry.id
+                    val newId = renewed.entry.id
+                    prefs.markNotReplacement(oldId, newId, true)
+                    viewModel.notify(unlinkedNote, StatusKind.INFO, undo) { prefs.markNotReplacement(oldId, newId, false) }
+                }, icon = NuvoriIcons.Close, end = RowEnd.Action)
+                SettingsRowDivider()
                 KeepRow(entry.id, kept, prefs, viewModel, keptNote, undo, delete)
             }
         }
         group == CardGroup.EXPIRED -> {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatusBanner(StatusKind.ERROR, stringResource(R.string.cw_expired_note),
-                    title = month?.let { stringResource(R.string.cw_expired_title, monthName(it, today, always = true)) })
-                RenewForm(item, today, viewModel, prefs, edit)
-                HairlineCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) { KeepRow(entry.id, kept, prefs, viewModel, keptNote, undo, delete) }
-                }
+                // One banner with Update card; the form opens under it, as it does for a card that expires soon.
+                StatusBanner(StatusKind.ERROR, stringResource(R.string.sc_card_expired_note),
+                    title = month?.let { stringResource(R.string.cw_expired_title, monthName(it, today, always = true)) },
+                    actionLabel = if (renewOpen) null else stringResource(R.string.sc_card_update),
+                    onAction = { renewOpen = true })
+                if (renewOpen) RenewForm(item, today, viewModel, prefs, edit)
+                HairlineCard(Modifier.fillMaxWidth()) { Column { KeepRow(entry.id, kept, prefs, viewModel, keptNote, undo, delete) } }
             }
         }
         group == CardGroup.EXPIRING_SOON && renewed != null -> StatusBanner(StatusKind.SUCCESS,
@@ -420,32 +420,25 @@ private fun StatusBlock(
 private fun monthName(month: YearMonth, today: LocalDate, always: Boolean): String =
     month.format(DateTimeFormatter.ofPattern(if (always || month.year != today.year) "MMMM yyyy" else "MMMM", Locale.getDefault()))
 
-/** Keep an old card for records, or delete it. Kept cards sit apart under Expired, on this phone only. */
+/**
+ * Keep an old card for records, or delete it, as rows of the card around it. Kept cards sit apart under Expired, on
+ * this phone only. Why keep one (refunds, disputes) is behind the Keep row's (i); Delete old card is last and red.
+ */
 @Composable
 private fun KeepRow(cardId: String, kept: Boolean, prefs: CardWalletPrefs, viewModel: VaultViewModel, keptNote: String,
     undo: String, delete: () -> Unit) {
     if (kept) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusIcon(StatusKind.NEUTRAL, MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.cw_kept_here), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { prefs.keepForRecords(cardId, false) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.cw_stop_keeping))
-            }
-        }
-    } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.cw_keep_question), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                prefs.keepForRecords(cardId, true)
-                viewModel.notify(keptNote, StatusKind.SUCCESS, undo) { prefs.keepForRecords(cardId, false) }
-            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cw_keep_for_records)) }
-            TextButton(onClick = delete, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Text(stringResource(R.string.cw_delete_old_card))
-            }
-        }
+        SettingsRow(stringResource(R.string.cw_stop_keeping), { prefs.keepForRecords(cardId, false) }, icon = NuvoriIcons.History,
+            supporting = stringResource(R.string.cw_kept_here), end = RowEnd.Action)
+    } else {
+        val keepTitle = stringResource(R.string.cw_keep_for_records)
+        SettingsRow(keepTitle, {
+            prefs.keepForRecords(cardId, true)
+            viewModel.notify(keptNote, StatusKind.SUCCESS, undo) { prefs.keepForRecords(cardId, false) }
+        }, icon = NuvoriIcons.History, end = RowEnd.Action,
+            info = SettingsInfo(keepTitle, stringResource(R.string.sc_card_keep_question)))
+        SettingsRowDivider()
+        SettingsRow(stringResource(R.string.cw_delete_old_card), delete, icon = NuvoriIcons.Delete, end = RowEnd.Action, danger = true)
     }
 }
 
@@ -467,8 +460,6 @@ private fun RenewForm(item: EntryWithDetails, today: LocalDate, viewModel: Vault
     HairlineCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cw_got_new_card), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.cw_renew_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(expiryDigits, { expiryDigits = it.filter(Char::isDigit).take(4) },
                 label = { Text(stringResource(R.string.cw_new_expiry)) }, placeholder = { Text(stringResource(R.string.cw_expiry_placeholder)) },
                 isError = error != null, supportingText = if (error != null) {{ Text(error) }} else null, singleLine = true,

@@ -105,9 +105,12 @@ internal fun ColumnScope.VaultQuickAccessContent(
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
         modifier = Modifier.fillMaxWidth())
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // One short line; what happens to the other fields, and how to link a login, are behind its (i).
         if (category == QuickCategory.PASSWORDS || category == QuickCategory.CARDS) item(key = "hint") {
-            PickerHint(if (notificationsOn) "Tap a field to copy it. The other fields stay in your notifications for 2 minutes, so you don't need to open this again."
-                else "Tap a field to copy it. Turn on Nuvori notifications to copy the other fields from your notifications without opening this again.")
+            val more = listOfNotNull(stringResource(if (notificationsOn) R.string.sc_quick_hint_notifications else R.string.sc_quick_hint),
+                if (category == QuickCategory.PASSWORDS && accounts.isNotEmpty()) stringResource(R.string.sc_quick_link_hint) else null)
+            TextWithInfo(stringResource(R.string.p2s_quick_hint),
+                SettingsInfo(stringResource(R.string.p2s_quick_info_title), more.joinToString("\n\n")))
         }
         if (suggested.isNotEmpty() && search.isBlank()) item(key = "suggested") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -129,9 +132,6 @@ internal fun ColumnScope.VaultQuickAccessContent(
                 QuickCategory.CARDS -> CardCopyCard(entry, copy)
                 QuickCategory.QUESTIONS -> QuestionCopyCard(entry, copy)
             }
-        }
-        if (category == QuickCategory.PASSWORDS && accounts.isNotEmpty()) item(key = "autofill-hint") {
-            PickerHint(stringResource(R.string.to_fill_and_link_a_login_instead_return))
         }
     }
 }

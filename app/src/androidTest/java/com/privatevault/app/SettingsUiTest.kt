@@ -30,12 +30,15 @@ class SettingsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("Autofill and passkeys").assertExists()
+        compose.onNodeWithText("Autofill & passkeys").assertExists()
         compose.onNodeWithText("3 saved").assertExists()
-        // Devices & sync lives on the More page only.
-        compose.onNodeWithText("Devices & sync").assertDoesNotExist()
-        compose.onNodeWithText("Watch codes").performScrollTo().performClick()
+        compose.onNodeWithText("Locks in 10 s").assertExists()
+        // Devices & sync is a row on the Settings list too.
+        compose.onNodeWithText("Devices & sync").assertExists()
+        compose.onNodeWithText("Watch").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("Watch codes", opened.value) }
+        compose.onNodeWithText("Password tools").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("Password tools", opened.value) }
         compose.onNodeWithText("About").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("About", opened.value) }
     }

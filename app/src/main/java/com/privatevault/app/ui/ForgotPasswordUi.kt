@@ -77,11 +77,14 @@ internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUseRecoveryKit: (() 
                 }
             }
             if (option == ForgotPasswordOption.UNLOCK_WITH_BIOMETRIC) {
-                Text(stringResource(R.string.forgot_password_locked_biometric))
-                Text(stringResource(R.string.forgot_password_locked_sync), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.sc_forgot_locked_biometric))
+                Text(stringResource(R.string.sc_forgot_locked_sync), style = MaterialTheme.typography.bodySmall)
             } else {
                 NoRecoveryText(withKit = onUseRecoveryKit != null)
-                Text(stringResource(R.string.forgot_password_reset), style = MaterialTheme.typography.bodySmall)
+                // Starting over deletes this vault: the text stays one tap away, under a red heading that says so.
+                ExpandableSection(stringResource(R.string.sc_forgot_start_over), danger = true) {
+                    Text(stringResource(R.string.sc_forgot_reset), style = MaterialTheme.typography.bodySmall)
+                }
             }
         } },
         confirmButton = {
@@ -170,19 +173,19 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
             if (check == null || option == null) Text(stringResource(R.string.forgot_password_checking))
             else when (option) {
                 ForgotPasswordOption.SET_NEW_PASSWORD -> {
-                    Text(stringResource(R.string.forgot_password_set_body))
-                    if (check.role == ForgotPasswordRole.MANAGING) Text(stringResource(R.string.forgot_password_set_group))
+                    TextWithInfo(stringResource(R.string.sc_forgot_set_body), SettingsInfo(
+                        stringResource(R.string.sc_forgot_session_info_title), stringResource(R.string.forgot_password_session_note)))
+                    if (check.role == ForgotPasswordRole.MANAGING) Text(stringResource(R.string.sc_forgot_set_group))
                     SecretField(stringResource(R.string.forgot_password_new_field), replacement,
                         supporting = strength.hint) { replacement = it }
                     SecretField(stringResource(R.string.forgot_password_confirm_field), confirm,
                         error = if (confirm.isNotEmpty() && confirm != replacement) stringResource(R.string.forgot_password_mismatch) else null,
                         onDone = submit) { confirm = it }
                     StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.forgot_password_warning))
-                    Text(stringResource(R.string.forgot_password_session_note), style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.backup_files_you_saved_yourself_still_op), style = MaterialTheme.typography.bodySmall)
                 }
-                ForgotPasswordOption.ASK_MANAGING_DEVICE -> Text(check.detail?.let { stringResource(R.string.forgot_password_ask_manager, it) }
-                    ?: stringResource(R.string.forgot_password_ask_manager_unnamed))
+                ForgotPasswordOption.ASK_MANAGING_DEVICE -> Text(check.detail?.let { stringResource(R.string.sc_forgot_ask_manager, it) }
+                    ?: stringResource(R.string.sc_forgot_ask_manager_unnamed))
                 ForgotPasswordOption.WAIT -> Text(check.detail ?: stringResource(R.string.forgot_password_check_failed))
                 ForgotPasswordOption.CANNOT_RECOVER, ForgotPasswordOption.UNLOCK_WITH_BIOMETRIC -> {
                     NoRecoveryText()
@@ -205,12 +208,17 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
     )
 }
 
-/** Why the master password can't be recovered here, and what may still help. [withKit]: a Recovery Kit is offered above. */
+/**
+ * Why the master password can't be recovered here (in view), and what may still help (folded under "Other ways back
+ * in"). [withKit]: a Recovery Kit is offered above.
+ */
 @Composable
 private fun NoRecoveryText(withKit: Boolean = false) {
-    if (!withKit) Text(stringResource(R.string.forgot_password_cannot_recover))
-    Text(stringResource(R.string.forgot_password_other_device), style = MaterialTheme.typography.bodySmall)
-    Text(stringResource(R.string.forgot_password_backups), style = MaterialTheme.typography.bodySmall)
+    if (!withKit) Text(stringResource(R.string.sc_forgot_cannot_recover))
+    ExpandableSection(stringResource(R.string.sc_forgot_other_ways)) {
+        Text(stringResource(R.string.sc_forgot_other_device), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.sc_forgot_backups), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 private fun Context.fragmentActivity(): FragmentActivity? {

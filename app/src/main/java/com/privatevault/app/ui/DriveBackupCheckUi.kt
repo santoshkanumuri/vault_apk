@@ -68,11 +68,13 @@ internal fun DriveBackupCheckSection(viewModel: VaultViewModel, status: DriveBac
             actionLabel = if (status.running) null else stringResource(R.string.check_backup_action), onAction = start)
         BackupCheckSuggestion.NONE -> Unit
     }
-    Text(if (facts.lastCheckedAt > 0) stringResource(R.string.check_backup_last_checked, relativeTime(facts.lastCheckedAt, now))
-        else stringResource(R.string.check_backup_never_checked), style = MaterialTheme.typography.bodyMedium)
     // A backup that is being written can't be checked yet; the check takes the newest one once it's there.
-    SettingsSecondaryButton(stringResource(R.string.check_backup_action), icon = NuvoriIcons.Shield,
-        enabled = !status.running, onClick = start)
+    SettingsGroup(null) {
+        SettingsRow(stringResource(R.string.check_backup_action), start, icon = NuvoriIcons.Shield, enabled = !status.running,
+            end = RowEnd.Action, supporting = if (facts.lastCheckedAt > 0)
+                stringResource(R.string.check_backup_last_checked, relativeTime(facts.lastCheckedAt, now))
+                else stringResource(R.string.check_backup_never_checked))
+    }
     if (open) DriveBackupCheckDialog(state,
         onCheck = viewModel::checkDriveBackup,
         onTryAgain = viewModel::cancelDriveBackupCheck,
@@ -103,9 +105,11 @@ private fun DriveBackupCheckDialog(state: BackupCheckState, onCheck: (CharArray)
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (state) {
                 BackupCheckState.Idle -> {
-                    Text(stringResource(R.string.check_backup_intro))
+                    // One line each; what the check does with the download and which password opens an older backup are behind (i).
+                    TextWithInfo(stringResource(R.string.p2m_check_intro), SettingsInfo(stringResource(R.string.check_backup_title),
+                        stringResource(R.string.check_backup_intro) + "\n\n" + stringResource(R.string.check_backup_password_hint)))
                     SecretField(stringResource(R.string.check_backup_password), password,
-                        supporting = stringResource(R.string.check_backup_password_hint), onDone = check) { password = it }
+                        supporting = stringResource(R.string.p2m_check_password_hint), onDone = check) { password = it }
                 }
                 BackupCheckState.Downloading, BackupCheckState.Opening -> {
                     Text(stringResource(if (state == BackupCheckState.Downloading) R.string.check_backup_downloading

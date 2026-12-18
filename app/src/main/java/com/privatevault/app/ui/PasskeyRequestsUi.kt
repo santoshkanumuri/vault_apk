@@ -31,11 +31,14 @@ internal fun PasskeyRequestsSection() {
     val records by PasskeyRequestLog.recent.collectAsStateWithLifecycle()
     var all by rememberSaveable { mutableStateOf(false) }
     var problemsOnly by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val filtered = remember(records, problemsOnly) { if (problemsOnly) records.filter { !it.offered } else records }
-    SettingsSection(stringResource(R.string.passkey_requests),
-        description = stringResource(R.string.apps_and_websites_that_asked_nuvori_newe, PasskeyRequestLog.CAPACITY.toString())) {
+    val title = stringResource(R.string.passkey_requests)
+    SettingsSection(title, info = SettingsInfo(title, infoText(
+        stringResource(R.string.apps_and_websites_that_asked_nuvori_newe, PasskeyRequestLog.CAPACITY.toString()),
+        stringResource(R.string.pages_no_requests_info)))) {
         if (records.isEmpty()) {
-            Text(stringResource(R.string.no_requests_yet_if_an_app_lists_other_ma),
+            Text(stringResource(R.string.pages_no_requests),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SettingsSection
         }
@@ -49,9 +52,18 @@ internal fun PasskeyRequestsSection() {
             if (index > 0) HorizontalDivider()
             PasskeyRequestRow(record)
         }
-        if (filtered.size > 5) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${filtered.size}") }
-        SettingsSecondaryButton(stringResource(R.string.clear_request_history), onClick = { PasskeyRequestLog.clear(context) }, icon = NuvoriIcons.Delete)
+        if (filtered.size > 5) TextButton(onClick = { all = !all }) {
+            Text(if (all) stringResource(R.string.pages_show_less) else stringResource(R.string.pages_show_all, filtered.size))
+        }
+        SettingsDangerButton(stringResource(R.string.clear_request_history), onClick = { confirmClear = true }, icon = NuvoriIcons.Delete, fill = false)
     }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text(stringResource(R.string.pages_clear_requests_title)) },
+        text = { Text(stringResource(R.string.pages_clear_requests_message)) },
+        confirmButton = { TextButton(onClick = { confirmClear = false; PasskeyRequestLog.clear(context) }) {
+            Text(stringResource(R.string.clear_request_history), color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

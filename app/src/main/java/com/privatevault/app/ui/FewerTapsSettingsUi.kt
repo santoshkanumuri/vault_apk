@@ -12,19 +12,21 @@ import com.privatevault.app.autofill.SingleMatchFill
 import com.privatevault.app.passkeys.PasskeySiteIndexStore
 import kotlinx.coroutines.launch
 
-/** AF-4's switch, under "How logins appear" while the account picker is chosen. */
+/** AF-4's switch, a row under "How logins appear" while the account picker is chosen. */
 @Composable
 internal fun SingleMatchFillSwitch() {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(SingleMatchFill.enabled(context)) }
-    SettingsSwitchRow(stringResource(R.string.fewer_taps_fill_single_match), enabled, { on ->
+    val title = stringResource(R.string.fewer_taps_fill_single_match)
+    SettingsToggleRow(title, enabled, { on ->
         enabled = on
         SingleMatchFill.setEnabled(context, on)
-    }, description = stringResource(R.string.fewer_taps_fill_single_match_description))
+    }, icon = NuvoriIcons.Check, supporting = stringResource(R.string.pages_single_match_supporting),
+        info = SettingsInfo(title, stringResource(R.string.pages_single_match_info)))
 }
 
 /**
- * PK-1's switch on the Passkeys page (Android 14 or newer). Off deletes the site index and its key at once.
+ * PK-1's switch on the Passkeys page (Android 14 or newer), as a row. Off deletes the site index and its key at once.
  * [onTurnedOn] writes a new index from the unlocked vault.
  */
 @Composable
@@ -32,13 +34,13 @@ internal fun PasskeySheetSection(onTurnedOn: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(PasskeySiteIndexStore.enabled(context)) }
-    SettingsSection(stringResource(R.string.fewer_taps_passkey_sheet)) {
-        SettingsSwitchRow(stringResource(R.string.fewer_taps_offer_only_with_passkey), enabled, { on ->
-            enabled = on
-            scope.launch {
-                PasskeySiteIndexStore.setEnabled(context, on)
-                if (on) onTurnedOn()
-            }
-        }, description = stringResource(R.string.fewer_taps_offer_only_with_passkey_description))
-    }
+    val title = stringResource(R.string.fewer_taps_offer_only_with_passkey)
+    SettingsToggleRow(title, enabled, { on ->
+        enabled = on
+        scope.launch {
+            PasskeySiteIndexStore.setEnabled(context, on)
+            if (on) onTurnedOn()
+        }
+    }, icon = NuvoriIcons.Passkey, supporting = stringResource(R.string.pages_passkeys_only_supporting),
+        info = SettingsInfo(title, stringResource(R.string.pages_passkeys_only_info)))
 }

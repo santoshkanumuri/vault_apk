@@ -246,7 +246,8 @@ internal fun CardsWallet(
                 walletSection(view, "soon", R.string.cw_group_expiring_soon, R.string.cw_group_expiring_soon_note, groups.expiringSoon)
                 if (groups.expired.isNotEmpty() || groups.kept.isNotEmpty()) {
                     item(key = "head-expired") {
-                        GroupHead(R.string.cw_group_expired, groups.expired.size + groups.kept.size, R.string.cw_group_expired_note)
+                        // No note: the line from each expired card to its replacement says it.
+                        GroupHead(R.string.cw_group_expired, groups.expired.size + groups.kept.size, null)
                     }
                     if (groups.expired.isNotEmpty()) item(key = "stack-expired") { WalletStack(view, groups.expired, handoff = true) }
                     if (groups.kept.isNotEmpty()) {
@@ -595,12 +596,13 @@ private fun EmptyWallet(onAdd: () -> Unit, modifier: Modifier) {
             DashedSlot(stringResource(R.string.cw_add_first_card), Modifier.fillMaxWidth().aspectRatio(WALLET_CARD_RATIO),
                 small = false, description = null, onClick = onAdd)
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.cw_empty_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.cw_empty_body), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.cw_empty_sync), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // One line; how cards are kept safe, and that PC cards arrive by sync, are behind its (i).
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.cw_empty_title), Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                InfoButton(SettingsInfo(stringResource(R.string.p2s_cards_empty_info_title),
+                    stringResource(R.string.sc_cards_empty_body) + "\n\n" + stringResource(R.string.cw_empty_sync)))
+            }
         }
     }
 }

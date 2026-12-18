@@ -14,7 +14,7 @@ class PickerResultsTest {
         }
         assertEquals("Backup and import", PickerResults.settingsPage(PickerAction.RESTORE_BACKUP))
         assertEquals("Backup and import", PickerResults.settingsPage(PickerAction.EXPORT_BACKUP))
-        assertEquals("Backup and import", PickerResults.settingsPage(PickerAction.IMPORT_PASSWORDS))
+        assertEquals("Import", PickerResults.settingsPage(PickerAction.IMPORT_PASSWORDS))
         assertEquals("Import authenticator codes", PickerResults.settingsPage(PickerAction.AUTHENTICATOR_FILE))
         assertNull(PickerResults.settingsPage(PickerAction.PHOTO))
     }

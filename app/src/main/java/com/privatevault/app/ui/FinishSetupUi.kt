@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.backup.BackupHealthRules
 import com.privatevault.app.backup.BackupNudgeStore
 import com.privatevault.app.backup.DriveBackupRunner
+import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.passkeys.VaultCredentialService
 import com.privatevault.app.security.BiometricGate
@@ -241,7 +242,7 @@ private fun stepText(row: FinishSetupRow): StepText = when (row.step) {
     FinishSetupStep.QUICK_COPY_TILE -> StepText(NuvoriIcons.Copy, R.string.finish_setup_tile_title, R.string.finish_setup_tile_text,
         if (row.action == FinishSetupAction.ADD_TILE) R.string.finish_setup_tile_action else R.string.finish_setup_tile_steps_action)
     FinishSetupStep.BACKUP -> StepText(NuvoriIcons.Cloud, R.string.finish_setup_backup_title,
-        R.string.finish_setup_backup_text, R.string.finish_setup_backup_action)
+        R.string.sc_finish_backup_text, R.string.finish_setup_backup_action)
 }
 
 /** One step: what it is, whether it's done, and its one action while it isn't. */
@@ -250,19 +251,25 @@ private fun FinishSetupStepRow(row: FinishSetupRow, onAction: () -> Unit) {
     val text = stepText(row)
     val state = stringResource(if (row.done) R.string.finish_setup_state_done else R.string.finish_setup_state_todo)
     val success = statusColors(StatusKind.SUCCESS).accent
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+    val actionLabel = stringResource(text.action)
+    // A step still to do is one tappable row with a chevron; its action ("Choose Nuvori", "Add tile") is the click label.
+    val tap = if (row.done) Modifier
+        else Modifier.tappable(onClickLabel = actionLabel, pressedScale = .99f, onClick = onAction).semantics { stateDescription = state }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(tap).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(if (row.done) NuvoriIcons.Success else text.icon, contentDescription = null, modifier = Modifier.size(22.dp),
             tint = if (row.done) success else MaterialTheme.colorScheme.onSurfaceVariant)
         // A done step already says "Done" in its text.
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { if (!row.done) stateDescription = state },
+        // A row to do merges into its click target above; a done row reads as one line here.
+        Column(if (row.done) Modifier.weight(1f).semantics(mergeDescendants = true) {} else Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(text.title), style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (row.done) FontWeight.Normal else FontWeight.SemiBold)
             Text(if (row.done) state else stringResource(text.text), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!row.done) TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(text.action)) }
+        if (!row.done) Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp))
     }
 }
 
@@ -297,7 +304,7 @@ private fun FingerprintPasswordDialog(viewModel: VaultViewModel, onClose: () -> 
             }
         },
         confirmButton = {
-            TextButton(onClick = submit, enabled = password.isNotEmpty() && !checking) {
+            Button(onClick = submit, enabled = password.isNotEmpty() && !checking) {
                 Text(stringResource(if (checking) R.string.finish_setup_fingerprint_dialog_checking else R.string.finish_setup_fingerprint_dialog_continue))
             }
         },

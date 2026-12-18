@@ -30,10 +30,15 @@ import com.privatevault.app.autofill.AutofillPreferences
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.security.*
 
+/**
+ * Settings > Autofill: whether Nuvori is Android's Autofill service (one main action while it isn't), the browsers,
+ * Passwords & passkeys in apps, then the Filling and Cards & details groups. Each switch keeps its own stored value;
+ * the longer explanations are behind (i). [openSignIns] opens the Sign-ins page; [nfc] is the NFC row for cards.
+ */
 @Composable
-internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: () -> Unit = {}) {
+internal fun AutofillPreference(refreshCopy: () -> Unit = {}, openSignIns: (() -> Unit)? = null,
+    nfc: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
-    val usageScope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("vault_preferences", android.content.Context.MODE_PRIVATE) }
     var keyboardSuggestions by remember { mutableStateOf(AutofillPreferences.keyboardSuggestions(context)) }
     var unlockedProfiles by remember { mutableStateOf(preferences.getBoolean("autofill_unlocked_profiles", false)) }
@@ -42,118 +47,137 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, onUsageCleared: ()
     var offerCards by remember { mutableStateOf(AutofillPreferences.offerCards(context)) }
     var signInReminders by remember { mutableStateOf(AutofillPreferences.signInReminders(context)) }
     val autofillEnabled = rememberAutofillServiceEnabled()
+    val browsersInfo = SettingsInfo(stringResource(R.string.browsers_and_in_app_pages), infoText(
+        stringResource(R.string.linked_native_apps_and_exact_https_sites),
+        stringResource(R.string.in_chrome_or_brave_enable_autofill_using),
+        stringResource(R.string.in_app_webviews_require_you_to_choose_a)))
+    val browserSettingsRow: @Composable () -> Unit = {
+        SettingsRow(stringResource(R.string.pages_autofill_browser_settings), icon = Icons.Outlined.Language, end = RowEnd.External,
+            onClick = {
+                val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES).addCategory(Intent.CATEGORY_DEFAULT)
+                    .addCategory(Intent.CATEGORY_APP_BROWSER).addCategory(Intent.CATEGORY_PREFERENCE)
+                runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.pages_autofill_browser_chooser))) }
+            })
+    }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSection(stringResource(R.string.autofill_service)) {
-            if (autofillEnabled) {
-                BrowserAutofillStatusSection()
-            } else {
-                StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.nuvori_is_not_your_autofill_service),
-                    message = stringResource(R.string.choose_nuvori_in_android_to_fill_saved_l))
-                SettingsPrimaryButton(stringResource(R.string.choose_nuvori_autofill), icon = NuvoriIcons.Password, onClick = {
-                    context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:${context.packageName}")))
-                })
-                Text(stringResource(R.string.linked_native_apps_and_exact_https_sites),
-                    style = MaterialTheme.typography.bodySmall)
-            }
+        if (autofillEnabled) {
+            BrowserAutofillStatusSection(browsersInfo, browserSettingsRow)
+        } else {
+            StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.nuvori_is_not_your_autofill_service),
+                message = stringResource(R.string.pages_autofill_off_message))
+            SettingsPrimaryButton(stringResource(R.string.choose_nuvori_autofill), icon = NuvoriIcons.Password, onClick = {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:${context.packageName}")))
+            })
+            SettingsGroup(stringResource(R.string.pages_autofill_browsers), info = browsersInfo) { browserSettingsRow() }
         }
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            SettingsSection(stringResource(R.string.passwords_and_passkeys),
-                description = stringResource(R.string.modern_android_apps_use_credential_manag)) {
-                SettingsSecondaryButton(stringResource(R.string.enable_passwords_and_passkeys), icon = NuvoriIcons.Passkey, onClick = {
-                    runCatching { androidx.credentials.CredentialManager.create(context).createSettingsPendingIntent().send() }
-                })
-            }
+        if (android.os.Build.VERSION.SDK_INT >= 34) SettingsGroup(null) {
+            SettingsRow(stringResource(R.string.pages_autofill_in_apps), icon = NuvoriIcons.Passkey, end = RowEnd.External, onClick = {
+                runCatching { androidx.credentials.CredentialManager.create(context).createSettingsPendingIntent().send() }
+            })
         }
-        SettingsSection(stringResource(R.string.how_logins_appear), description = stringResource(R.string.choose_what_you_see_after_unlocking_a_lo)) {
-            Column(Modifier.selectableGroup()) {
-                listOf(false to "Account picker", true to "Keyboard suggestions").forEach { (keyboard, label) ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                        selected = keyboardSuggestions == keyboard, role = Role.RadioButton,
-                        onClick = {
-                            keyboardSuggestions = keyboard
-                            preferences.edit().putBoolean("autofill_keyboard_suggestions", keyboard).apply()
-                        }), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = keyboardSuggestions == keyboard, onClick = null)
-                        Text(label, Modifier.padding(start = 12.dp))
-                    }
-                }
+        SettingsGroup(stringResource(R.string.pages_autofill_group_filling)) {
+            val howTitle = stringResource(R.string.how_logins_appear)
+            SettingsChoiceRow(howTitle, keyboardSuggestions, listOf(
+                SettingsChoice(false, stringResource(R.string.pages_autofill_picker), stringResource(R.string.pages_autofill_picker_supporting)),
+                SettingsChoice(true, stringResource(R.string.pages_autofill_keyboard), stringResource(R.string.pages_autofill_keyboard_supporting)),
+            ), onSelect = { keyboard ->
+                keyboardSuggestions = keyboard
+                preferences.edit().putBoolean("autofill_keyboard_suggestions", keyboard).apply()
+            }, icon = NuvoriIcons.Autofill, info = SettingsInfo(howTitle, stringResource(R.string.pages_autofill_how_info)))
+            if (!keyboardSuggestions) {
+                SettingsRowDivider()
+                SingleMatchFillSwitch()
             }
-            Text(if (keyboardSuggestions) "After unlocking, your logins appear in the keyboard. Tap the field again if the keyboard closed. Choose another login opens the account picker and requires unlock again. Keyboards without inline support show an Android suggestion menu. Codes and password generation use the picker."
-                else "After unlocking, Nuvori shows the logins for this app or site right away. Tap one to fill it, or search all your logins.",
-                style = MaterialTheme.typography.bodySmall)
-            if (!keyboardSuggestions) SingleMatchFillSwitch()
-            HorizontalDivider()
-            SettingsSwitchRow(stringResource(R.string.copy_linked_code_after_filling), copyLinkedCode, { enabled ->
+            SettingsRowDivider()
+            val copyTitle = stringResource(R.string.copy_linked_code_after_filling)
+            SettingsToggleRow(copyTitle, copyLinkedCode, { enabled ->
                 copyLinkedCode = enabled
                 AutofillPreferences.setCopyLinkedCode(context, enabled)
-            }, description = stringResource(R.string.off_by_default_after_you_pick_a_login_nu))
-            HorizontalDivider()
-            // "Most used" and the use counts add up the uses of every synced device (ItemUsageStore, item-usage-v1).
-            Text(stringResource(R.string.logins_you_fill_most_on_this_phone_come),
-                style = MaterialTheme.typography.bodySmall)
-            var showCounts by remember { mutableStateOf(com.privatevault.app.security.UseCountsPreference.show(context)) }
-            SettingsSwitchRow("Show use counts", showCounts, { show ->
-                showCounts = show
-                com.privatevault.app.security.UseCountsPreference.setShow(context, show)
-            }, description = if (showCounts) "On. The Passwords list shows how often you used each login. Only on this phone."
-                else "Off. The Passwords list hides the numbers on this phone. The Most used flame stays.")
-            var confirmReset by remember { mutableStateOf(false) }
-            SettingsSecondaryButton(stringResource(R.string.clear_most_used), icon = NuvoriIcons.History, onClick = { confirmReset = true })
-            if (confirmReset) androidx.compose.material3.AlertDialog(
-                onDismissRequest = { confirmReset = false },
-                title = { Text("Reset use counts?") },
-                text = { Text("Every login starts again at 0 uses, and no login shows Most used until you use it again. " +
-                    "Your other devices reset too when they next sync.") },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = {
-                        confirmReset = false
-                        usageScope.launch {
-                            val reset = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching { com.privatevault.app.security.ItemUsageStore.resetAll(context) }.isSuccess
-                            }
-                            if (reset) onUsageCleared()
-                        }
-                    }) { Text("Reset") }
-                },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmReset = false }) { Text("Cancel") } })
-        }
-        SettingsSection(stringResource(R.string.notices)) {
-            SettingsSwitchRow(stringResource(R.string.remind_me_how_i_signed_in), signInReminders, { enabled ->
+            }, icon = NuvoriIcons.Code, supporting = stringResource(R.string.pages_copy_code_supporting),
+                info = SettingsInfo(copyTitle, stringResource(R.string.pages_copy_code_info)))
+            SettingsRowDivider()
+            val remindTitle = stringResource(R.string.remind_me_how_i_signed_in)
+            SettingsToggleRow(remindTitle, signInReminders, { enabled ->
                 signInReminders = enabled
                 AutofillPreferences.setSignInReminders(context, enabled)
-            }, description = stringResource(R.string.on_by_default_when_nuvori_for_windows_re))
+            }, icon = NuvoriIcons.LogIn, supporting = stringResource(R.string.pages_reminders_supporting),
+                info = SettingsInfo(remindTitle, stringResource(R.string.pages_reminders_info)))
+            if (openSignIns != null) {
+                SettingsRowDivider()
+                SettingsRow(stringResource(R.string.pages_saved_sign_ins), openSignIns, icon = NuvoriIcons.History)
+            }
         }
-        SettingsSection(stringResource(R.string.everyday_details)) {
-            SettingsSwitchRow(stringResource(R.string.offer_to_fill_cards), offerCards, { enabled ->
+        SettingsGroup(stringResource(R.string.pages_autofill_group_cards)) {
+            val cardsTitle = stringResource(R.string.offer_to_fill_cards)
+            SettingsToggleRow(cardsTitle, offerCards, { enabled ->
                 offerCards = enabled
                 AutofillPreferences.setOfferCards(context, enabled)
-            }, description = stringResource(R.string.on_by_default_payment_forms_in_apps_and))
-            SettingsSwitchRow(stringResource(R.string.offer_to_fill_contact_details), offerLockedProfiles, { enabled ->
+            }, icon = NuvoriIcons.Card, supporting = stringResource(R.string.pages_cards_supporting),
+                info = SettingsInfo(cardsTitle, stringResource(R.string.pages_cards_info)))
+            SettingsRowDivider()
+            val contactTitle = stringResource(R.string.offer_to_fill_contact_details)
+            SettingsToggleRow(contactTitle, offerLockedProfiles, { enabled ->
                 offerLockedProfiles = enabled
                 AutofillPreferences.setOfferLockedProfiles(context, enabled)
-            }, description = stringResource(R.string.on_by_default_address_and_contact_forms))
-            SettingsSwitchRow(stringResource(R.string.offer_saved_details_without_vault_unlock), unlockedProfiles, { enabled ->
+            }, icon = NuvoriIcons.Note, supporting = stringResource(R.string.pages_contact_supporting),
+                info = SettingsInfo(contactTitle, stringResource(R.string.pages_contact_info)))
+            SettingsRowDivider()
+            val unlockTitle = stringResource(R.string.offer_saved_details_without_vault_unlock)
+            SettingsToggleRow(unlockTitle, unlockedProfiles, { enabled ->
                 unlockedProfiles = enabled
                 preferences.edit().putBoolean("autofill_unlocked_profiles", enabled).apply()
                 if (enabled) refreshCopy()
                 else com.privatevault.app.autofill.UnlockedProfileStore(context).clear()
-            }, description = stringResource(R.string.off_by_default_when_on_email_phone_name))
-            StatusBanner(kind = if (unlockedProfiles) StatusKind.WARNING else StatusKind.INFO,
-                message = stringResource(R.string.anyone_using_your_unlocked_phone_can_cho))
+            }, icon = NuvoriIcons.Lock, info = SettingsInfo(unlockTitle, infoText(stringResource(R.string.pages_without_unlock_info),
+                stringResource(R.string.anyone_using_your_unlocked_phone_can_cho))))
+            if (nfc != null) {
+                SettingsRowDivider()
+                nfc()
+            }
         }
-        SettingsSection(stringResource(R.string.browsers_and_in_app_pages)) {
-            Text(stringResource(R.string.in_chrome_or_brave_enable_autofill_using),
-                style = MaterialTheme.typography.bodyMedium)
-            SettingsSecondaryButton(stringResource(R.string.open_browser_autofill_settings), icon = Icons.Outlined.Language, onClick = {
-                val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES).addCategory(Intent.CATEGORY_DEFAULT)
-                    .addCategory(Intent.CATEGORY_APP_BROWSER).addCategory(Intent.CATEGORY_PREFERENCE)
-                runCatching { context.startActivity(Intent.createChooser(intent, "Browser autofill settings")) }
-            })
-            Text(stringResource(R.string.embedded_app_pages), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(R.string.in_app_webviews_require_you_to_choose_a),
-                style = MaterialTheme.typography.bodyMedium)
-        }
+        // A security warning: kept in view for as long as the details fill without unlock.
+        if (unlockedProfiles) StatusBanner(kind = StatusKind.WARNING,
+            message = stringResource(R.string.anyone_using_your_unlocked_phone_can_cho))
     }
+}
+
+/**
+ * Settings > Appearance > Lists: the use counts on the Passwords list, and Reset use counts (red, last on the page,
+ * asks first). "Most used" and the counts add up the uses of every synced device (ItemUsageStore, item-usage-v1).
+ */
+@Composable
+internal fun UseCountsSettings(onUsageCleared: () -> Unit = {}) {
+    val context = LocalContext.current
+    val usageScope = rememberCoroutineScope()
+    var showCounts by remember { mutableStateOf(com.privatevault.app.security.UseCountsPreference.show(context)) }
+    var confirmReset by remember { mutableStateOf(false) }
+    SettingsGroup(stringResource(R.string.pages_lists_group)) {
+        val showTitle = stringResource(R.string.pages_show_use_counts)
+        SettingsToggleRow(showTitle, showCounts, { show ->
+            showCounts = show
+            com.privatevault.app.security.UseCountsPreference.setShow(context, show)
+        }, icon = NuvoriIcons.Activity, supporting = stringResource(R.string.pages_show_use_counts_supporting),
+            info = SettingsInfo(showTitle, stringResource(R.string.logins_you_fill_most_on_this_phone_come)))
+        SettingsRowDivider()
+        SettingsRow(stringResource(R.string.clear_most_used), { confirmReset = true }, icon = NuvoriIcons.History,
+            end = RowEnd.Action, danger = true)
+    }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text(stringResource(R.string.pages_reset_use_counts_title)) },
+        text = { Text(stringResource(R.string.pages_reset_use_counts_message)) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                confirmReset = false
+                usageScope.launch {
+                    val reset = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { com.privatevault.app.security.ItemUsageStore.resetAll(context) }.isSuccess
+                    }
+                    if (reset) onUsageCleared()
+                }
+            }) { Text(stringResource(R.string.pages_reset), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
@@ -165,14 +189,24 @@ internal fun LoginOptions(apps: String, signatures: String, authenticatorId: Str
     var showGenerator by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // The password editor shows Generate beside the password itself, and asks for it here no more.
-        if (showGenerate) OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.generate_password)) }
-        OutlinedButton(onClick = { showApps = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.autofill_apps, (linkedAppPackages(apps).size).toString())) }
-        Text(stringResource(R.string.only_authorize_apps_you_trust_selecting), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { showCodes = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(codes.find { it.id == authenticatorId }?.let { "Authenticator: ${it.title} · ${it.primaryValue}" } ?: "Link an authenticator")
+        // The password editor shows Generate in the password field itself, and asks for it here no more.
+        if (showGenerate) OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.generate_password)) }
+        // Two rows, each opening its picker: the apps this login fills in, and its linked authenticator code.
+        val linkedCode = codes.find { it.id == authenticatorId }
+        val appsTitle = stringResource(R.string.linked_apps)
+        SettingsGroup(null) {
+            // Kept in view: only apps the user trusts should get this login. The rest of the rule is behind (i).
+            SettingsRow(appsTitle, { showApps = true }, icon = NuvoriIcons.Phone,
+                supporting = stringResource(R.string.p2e_linked_apps_supporting),
+                end = RowEnd.Value(linkedAppPackages(apps).size.toString(), chevron = false),
+                info = SettingsInfo(appsTitle, stringResource(R.string.only_authorize_apps_you_trust_selecting)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.linked_code), { showCodes = true }, icon = NuvoriIcons.Code,
+                supporting = linkedCode?.let { "${it.title} · ${it.primaryValue}" },
+                end = if (linkedCode == null) RowEnd.Value(stringResource(R.string.none), chevron = false) else RowEnd.Action)
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 4.dp)) }
     }
     if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false }) { onGenerated(it); showGenerator = false }
     if (showApps) CodeAppLinksPicker(apps, { showApps = false }) { selected ->

@@ -58,9 +58,8 @@ internal fun ColumnScope.ProfileFillContent(choices: List<ProfileChoice>, hasPro
         if (choices.isEmpty()) {
             item(key = "empty") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    PickerSectionHeader(if (hasProfiles) "No saved details fit this form" else "No contact details saved yet")
-                    PickerHint(if (hasProfiles) "Your saved Autofill details have nothing this form asks for. Add the missing details in Nuvori."
-                        else "Add an Autofill details entry with your name, email, phone or address in Nuvori. Nuvori can then fill it here.")
+                    PickerSectionHeader(stringResource(if (hasProfiles) R.string.p2m_profile_none_fit_title else R.string.p2m_profile_none_title))
+                    PickerHint(stringResource(if (hasProfiles) R.string.p2m_profile_none_fit else R.string.p2m_profile_none))
                 }
             }
         } else {
@@ -70,7 +69,7 @@ internal fun ColumnScope.ProfileFillContent(choices: List<ProfileChoice>, hasPro
         }
         item(key = "open-nuvori") {
             TextButton(onClick = onOpenNuvori, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (hasProfiles) "Open Nuvori to manage details" else "Open Nuvori to add one")
+                Text(stringResource(if (hasProfiles) R.string.p2m_profile_manage else R.string.p2m_profile_add))
             }
         }
     }

@@ -169,9 +169,11 @@ internal fun rememberProtectNudgeDue(viewModel: VaultViewModel, itemCount: Int):
 internal fun ProtectNudgeCard(itemCount: Int, onTurnOnBackup: () -> Unit, onPairComputer: () -> Unit, onDismiss: () -> Unit,
     modifier: Modifier = Modifier) {
     val resources = LocalContext.current.resources
+    // The data-loss line stays in view, short; the two ways to fix it are rows, not two full-width buttons on Home.
     HairlineCard(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SettingsIconBadge(NuvoriIcons.Shield)
                 Text(stringResource(R.string.backup_health_nudge_title), Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
@@ -180,10 +182,12 @@ internal fun ProtectNudgeCard(itemCount: Int, onTurnOnBackup: () -> Unit, onPair
                         modifier = Modifier.size(20.dp))
                 }
             }
-            Text(resources.getQuantityString(R.plurals.backup_health_nudge_body, itemCount, itemCount),
-                style = MaterialTheme.typography.bodyMedium)
-            SettingsPrimaryButton(stringResource(R.string.backup_health_nudge_turn_on), onClick = onTurnOnBackup, icon = NuvoriIcons.Cloud)
-            SettingsSecondaryButton(stringResource(R.string.backup_health_nudge_pair), onClick = onPairComputer, icon = NuvoriIcons.Monitor)
+            Text(resources.getQuantityString(R.plurals.p2s_nudge_body, itemCount, itemCount),
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            SettingsRowDivider(inset = false)
+            SettingsRow(stringResource(R.string.backup_health_nudge_turn_on), onTurnOnBackup, icon = NuvoriIcons.Cloud)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.backup_health_nudge_pair), onPairComputer, icon = NuvoriIcons.Monitor)
         }
     }
 }

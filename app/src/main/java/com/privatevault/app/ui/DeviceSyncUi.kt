@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.privatevault.app
 
@@ -6,9 +6,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.InetAddresses
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AppShortcut
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -453,8 +456,7 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
                 if (showAddress) {
                     val validAddress = runCatching { InetAddresses.parseNumericAddress(address.trim()) }
                         .getOrNull()?.let { isPrivateAddress(it) && !it.isLinkLocalAddress } == true
-                    Text(stringResource(R.string.if_discovery_cannot_find_this_device_ent),
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.p2m_address_hint), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(address, { address = it },
                         label = { Text(stringResource(R.string.device_wi_fi_ip_address)) },
                         singleLine = true, isError = address.isNotBlank() && !validAddress,
@@ -477,10 +479,11 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
             if (onMarkLost != null) {
                 SettingsSecondaryButton(stringResource(R.string.lost_phone_mark_silent_manager, device.displayName),
                     onClick = onMarkLost, icon = NuvoriIcons.Shield)
-                Text(stringResource(R.string.lost_phone_silent_manager_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (markedLost) Text(stringResource(R.string.lost_phone_marked_next),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // One line; why and what it does are behind (i).
+                TextWithInfo(stringResource(R.string.p2m_lost_hint_short), SettingsInfo(stringResource(R.string.mark_as_lost),
+                    stringResource(R.string.lost_phone_silent_manager_hint)))
+            } else if (markedLost) TextWithInfo(stringResource(R.string.p2m_marked_lost),
+                SettingsInfo(stringResource(R.string.p2m_whats_next), stringResource(R.string.devices_layout_lost_marked_next)))
         }
     }
 }
@@ -502,7 +505,7 @@ private fun PairingStep(number: Int, title: String, detail: String) {
 
 @Composable
 internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) -> Unit,
-    joiningExisting: Boolean = false) {
+    joiningExisting: Boolean = false, setBack: ((() -> Unit)?) -> Unit = {}) {
     val state by viewModel.devicePairingState.collectAsStateWithLifecycle()
     // A screen timeout locks the vault, and locking cancels pairing while the other device connects.
     val pairingView = LocalView.current
@@ -592,12 +595,10 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     val autoRunning = !LanSyncService.isPaused(context) &&
         syncStatus.phase != DeviceSyncPhase.OFF && syncStatus.phase != DeviceSyncPhase.PAUSED
     val autoOn = autoOverride ?: autoRunning
-    val intervalLabel = when (interval) {
-        30_000L -> "30 seconds"
-        60_000L -> "1 minute"
-        300_000L -> "5 minutes"
-        else -> "15 minutes"
-    }
+    val intervalLabels = mapOf(30_000L to stringResource(R.string.devices_layout_30_s),
+        60_000L to stringResource(R.string.devices_layout_1_min), 300_000L to stringResource(R.string.devices_layout_5_min),
+        900_000L to stringResource(R.string.devices_layout_15_min))
+    val intervalLabel = intervalLabels[interval] ?: intervalLabels.getValue(900_000L)
     val setAutomatic: (Boolean) -> Unit = { on ->
         if (!on) {
             autoOverride = false
@@ -615,432 +616,538 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     val integrityWarning = remember {
         com.privatevault.app.security.DeviceIntegrity.warning(com.privatevault.app.security.DeviceIntegrity.check(context))
     }
-    val addDeviceCard: @Composable () -> Unit = {
-        SettingsSection(stringResource(R.string.add_a_device)) {
-            // Security review L-12: a warning only; pairing still works on a rooted phone.
-            integrityWarning?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.check_this_phone), message = it) }
-            if (devices.isEmpty() && (state.stage == "idle" || state.stage == "failed")) {
-                Text(if (joiningExisting) "Scan the QR code from the device that manages your vault."
-                    else "Connect another Android device or a Windows PC to sync over Wi-Fi.",
-                    style = MaterialTheme.typography.bodyMedium)
-                PairingStep(1, stringResource(R.string.create_a_qr_on_the_managing_device), stringResource(R.string.open_devices_sync_there_and_tap_create_q))
-                PairingStep(2, stringResource(R.string.scan_it_here), stringResource(R.string.on_the_empty_device_tap_scan_qr_and_poin))
-                PairingStep(3, stringResource(R.string.compare_the_codes), stringResource(R.string.confirm_the_same_code_appears_on_both_de))
-                Text(stringResource(R.string.keep_both_devices_unlocked_during_setup),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (state.message.isNotBlank()) StatusBanner(kind = when (state.stage) {
-                "failed" -> StatusKind.ERROR
-                "paired", "enrolled_pending" -> StatusKind.SUCCESS
-                "connecting", "transferring" -> StatusKind.PROGRESS
-                else -> StatusKind.INFO
-            }, message = state.message)
-            if (state.stage == "failed" && state.hotspotHint) PairingHotspotHint()
-            when (state.stage) {
-                "offering" -> {
-                    Text(stringResource(R.string.t_1_scan_this_qr_on_the_new_device), style = MaterialTheme.typography.titleSmall)
-                    val bitmap = remember(state.invitation) {
-                        val matrix = QRCodeWriter().encode(state.invitation, BarcodeFormat.QR_CODE, 600, 600)
-                        Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
-                            setPixels(IntArray(600 * 600) { index ->
-                                if (matrix[index % 600, index / 600]) android.graphics.Color.BLACK
-                                else android.graphics.Color.WHITE
-                            }, 0, 600, 0, 0, 600, 600)
-                        }
-                    }
-                    Image(bitmap.asImageBitmap(), stringResource(R.string.temporary_pairing_qr_code),
-                        Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f))
-                    val phoneAddress = remember(state.invitation) {
-                        PairingInvitation.decode(state.invitation).address
-                    }
-                    Text(stringResource(R.string.phone_wi_fi_address, phoneAddress.toString()), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.on_another_android_phone_start_with_an_e),
-                        style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingsSecondaryButton(stringResource(R.string.copy_link), onClick = { copyLink(state.invitation) },
-                            modifier = Modifier.weight(1f), icon = NuvoriIcons.Copy, fill = false)
-                        SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing,
-                            modifier = Modifier.weight(1f), fill = false)
-                    }
-                }
-                "confirm" -> {
-                    Text(stringResource(R.string.t_2_compare_the_code_on_both_devices), style = MaterialTheme.typography.titleSmall)
-                    Text(state.confirmation, style = MaterialTheme.typography.headlineLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingsPrimaryButton(stringResource(R.string.codes_match), onClick = viewModel::approveDevicePairing,
-                            modifier = Modifier.weight(1f), icon = NuvoriIcons.Check, fill = false)
-                        SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing,
-                            modifier = Modifier.weight(1f), fill = false)
-                    }
-                }
-                "connecting", "transferring" -> {
-                    Text(if (state.stage == "connecting") "Connecting to the new device"
-                        else "3. Copying the vault", style = MaterialTheme.typography.titleSmall)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing)
-                }
-                "paired", "enrolled_pending" -> {
-                    SettingsPrimaryButton(stringResource(R.string.done), onClick = viewModel::cancelDevicePairing, icon = NuvoriIcons.Check)
-                }
-                else -> {
-                    if (state.stage == "failed") TextButton(onClick = viewModel::cancelDevicePairing,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.dismiss_error))
-                    }
-                    if (devices.isNotEmpty() && !canHostPairing) Text(
-                        "To add a device, start pairing from ${devices.firstOrNull { it.deviceId == managerDeviceId }?.displayName ?: "the managing device"}.",
-                        style = MaterialTheme.typography.bodyMedium)
-                    if (!canHostPairing && devices.isEmpty())
-                        Text(stringResource(R.string.start_a_new_pairing_invitation_from_the),
-                            style = MaterialTheme.typography.bodySmall)
-                    val canCreate = canHostPairing && !joiningExisting
-                    // After "Mark as lost", this device can also join the new group.
-                    val canScan = devices.isEmpty() || lostManager != null
-                    if (canCreate || canScan) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (canCreate) SettingsPrimaryButton(
-                            if (activeDeviceCount < MAX_ACTIVE_SYNC_DEVICES) "Create QR" else "Reconnect",
-                            onClick = { reverseLink = null; passwordError = null; verifyPairing = true },
-                            modifier = Modifier.weight(1f), icon = Icons.Outlined.QrCode, fill = false)
-                        if (canScan) SettingsSecondaryButton(stringResource(R.string.scan_qr), onClick = {
-                            scanWindowsQr = false
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                PackageManager.PERMISSION_GRANTED) scanner = true
-                            else cameraPermission.launch(Manifest.permission.CAMERA)
-                        }, modifier = Modifier.weight(1f), icon = NuvoriIcons.Scan, fill = false)
-                    }
-                    if (canCreate) SettingsSecondaryButton(stringResource(R.string.scan_windows_qr_if_the_pc_cannot_reach_t), onClick = {
-                        scanWindowsQr = true
-                        scanError = null
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                            PackageManager.PERMISSION_GRANTED) scanner = true
-                        else cameraPermission.launch(Manifest.permission.CAMERA)
-                    }, icon = NuvoriIcons.Scan)
-                    scanError?.let { StatusBanner(StatusKind.ERROR, it) }
-                    if (devices.isEmpty()) {
-                        if (permissionDenied) Text(stringResource(R.string.camera_access_was_denied_paste_the_setup),
-                            style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { showLink = !showLink }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(if (showLink) "Hide setup link" else "Use setup link instead")
-                        }
-                        if (showLink) {
-                            OutlinedTextField(link, { link = it }, label = { Text(stringResource(R.string.setup_link_from_the_other_device)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(), maxLines = 3)
-                            SettingsSecondaryButton(stringResource(R.string.continue_pairing), onClick = { joinLink = link; link = "" },
-                                enabled = link.isNotBlank())
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     val isManager = localDevice != null && localDevice?.deviceId == managerDeviceId
     val managerName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }?.displayName
-        ?: "the managing device"
-    // The managing device's own name, null when unknown or blank (SyncScheduleRows says "your managing device").
+        ?: stringResource(R.string.devices_layout_the_managing_device)
+    // The managing device's own name, null when unknown or blank (SyncScheduleRow says "your managing device").
     val managerDisplayName = (memberships + listOfNotNull(localDevice)).firstOrNull { it.deviceId == managerDeviceId }
         ?.displayName?.takeIf { it.isNotBlank() }
     val membershipNotice = rememberMembershipNotice(viewModel)
+    val replacePhone = rememberReplacePhone(viewModel)
+    val transfer = authorityTransfer
+    val roleShown = devices.isNotEmpty() && (isManager || transfer != null)
+    val driveView by viewModel.driveAccount.collectAsStateWithLifecycle()
+    // One Google account for the whole group (drive-account spec 5): kept current while Devices & sync shows.
+    if (devices.isNotEmpty()) DriveAccountUpdates(viewModel, cloudStatus)
+    // Wi-Fi sync in the background (SyncWindowScheduler) and sync on open, read here for Sync options and its row.
+    var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
+    var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
 
-    // A persistent removed/left notice comes before everything else.
-    membershipNotice?.let { MembershipNoticeBanner(it, onDismiss = { dismissMembershipNotice(viewModel, it, context) }) }
-    MasterPasswordSwitchBanner(viewModel)
-    RestoreReconnectNotice(devices.size)
-
-    // Not paired yet: pairing is the only thing to do, so it comes first.
-    if (devices.isEmpty()) addDeviceCard()
-
-    // 1. Status and the main action.
-    if (devices.isNotEmpty()) DeviceSyncState(overviewText, connectedCount, activeDeviceCount - 1, waitingCount,
-        busy = syncStatus.phase == DeviceSyncPhase.CONNECTING || syncStatus.phase == DeviceSyncPhase.TRANSFERRING,
-        onSyncNow = { SyncRequests.request(); viewModel.syncDevicesNow() }, extraNote = driveAccountStatusNote(viewModel))
-
-    // 2. Problems next.
-    // A device silent for months holds back the cleanup of old sync history: a suggestion only.
-    viewModel.syncCleanupSuggestion()?.let { (deviceId, text) ->
-        val removable = isManager && devices.any { it.deviceId == deviceId }
-        // Only the managing device can remove; the others mark a long-silent managing device as lost instead.
-        val markable = !isManager && deviceId == managerDeviceId
-        if (!markable) StatusBanner(kind = StatusKind.INFO, message = text,
-            actionLabel = if (removable) "Remove it" else null,
-            onAction = if (removable) ({ removeDeviceId = deviceId }) else null)
-        else if (lostManager == null) StatusBanner(kind = StatusKind.INFO,
-            message = stringResource(R.string.lost_phone_cleanup_manager, managerName),
-            actionLabel = stringResource(R.string.lost_phone_mark_silent_manager, managerName), onAction = { markLost = true })
+    // The sub-page open on top of Devices & sync; Back returns to Devices & sync. A sub-page that no longer
+    // applies (the device left the group, the handoff ended, the checklist was hidden) closes by itself.
+    var sub by rememberSaveable { mutableStateOf<String?>(null) }
+    val subShown = when (sub) {
+        null -> true
+        DevicesSubPage.REPLACE -> replacePhone != null
+        DevicesSubPage.ROLE -> roleShown
+        else -> devices.isNotEmpty()
     }
-    // A removal changed the sync keys, and this device's package has not arrived yet (epoch-keys-v1).
-    if (viewModel.waitingForSyncKeys()) StatusBanner(kind = StatusKind.INFO,
-        message = "Waiting for new sync keys from $managerName. Changes made here stay on this device until they arrive. " +
-            "Open Nuvori on $managerName, or put both devices on the same Wi-Fi.")
-    if (rejected > 0) StatusBanner(kind = StatusKind.ERROR, title = stringResource(R.string.changes_need_attention),
-        message = "$rejected incoming ${if (rejected == 1) "change" else "changes"} could not be applied. Update both devices, then retry.",
-        actionLabel = stringResource(R.string.retry_changes), onAction = { viewModel.retryRejectedSyncChanges() })
-    ConflictInbox(conflicts) { reviewConflictId = it }
+    LaunchedEffect(subShown) { if (!subShown) sub = null }
+    BackHandler(enabled = sub != null) { sub = null }
+    // The Settings top bar's back arrow goes up one level too while a sub-page is open.
+    val subOpen = sub != null
+    DisposableEffect(subOpen) {
+        setBack(if (subOpen) ({ sub = null }) else null)
+        onDispose { setBack(null) }
+    }
+    val page = sub.takeIf { subShown }
+    val closeSub: () -> Unit = { sub = null }
+    // Settings keeps one scroll for the page: a sub-page starts at its header, and Back shows the row it came from.
+    val pageTop = remember { BringIntoViewRequester() }
+    var shownPage by remember { mutableStateOf(page) }
+    LaunchedEffect(page) {
+        if (page != shownPage) {
+            shownPage = page
+            withFrameNanos { }
+            runCatching { pageTop.bringIntoView() }
+        }
+    }
 
-    // 3. Devices in this vault.
-    if (devices.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SettingsHeading(stringResource(R.string.devices_in_this_vault), Modifier.weight(1f))
-                Text(stringResource(R.string.of, activeDeviceCount.toString(), MAX_ACTIVE_SYNC_DEVICES.toString()), style = MaterialTheme.typography.labelMedium)
+    val scanPairingQr: () -> Unit = {
+        scanWindowsQr = false
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED) scanner = true
+        else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+    val scanWindowsPairingQr: () -> Unit = {
+        scanWindowsQr = true
+        scanError = null
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED) scanner = true
+        else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+    // Pairing: the steps, the live pairing stages, and the ways to start (rows). On Devices & sync while not paired
+    // or while a pairing runs; otherwise in the Add a device sub-page.
+    val addDeviceContent: @Composable () -> Unit = {
+        // Security review L-12: a warning only; pairing still works on a rooted phone.
+        integrityWarning?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.check_this_phone), message = it) }
+        if (devices.isEmpty() && (state.stage == "idle" || state.stage == "failed")) {
+            Text(stringResource(if (joiningExisting) R.string.devices_layout_join_intro else R.string.devices_layout_add_intro),
+                modifier = Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            HairlineCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PairingStep(1, stringResource(R.string.create_a_qr_on_the_managing_device), stringResource(R.string.devices_layout_step_one_detail))
+                        PairingStep(2, stringResource(R.string.scan_it_here), stringResource(R.string.p2m_pair_step_two))
+                        PairingStep(3, stringResource(R.string.compare_the_codes), stringResource(R.string.p2m_pair_step_three))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.devices_layout_keep_unlocked), Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        InfoButton(SettingsInfo(stringResource(R.string.devices_layout_during_setup),
+                            stringResource(R.string.keep_both_devices_unlocked_during_setup)))
+                    }
+                }
             }
-            Text(stringResource(R.string.up_to_6_mobile_devices_and_2_windows_pcs, managerName.toString()),
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (showAdvanced) "Hide connection details" else "Show connection details")
+        }
+        if (state.message.isNotBlank()) StatusBanner(kind = when (state.stage) {
+            "failed" -> StatusKind.ERROR
+            "paired", "enrolled_pending" -> StatusKind.SUCCESS
+            "connecting", "transferring" -> StatusKind.PROGRESS
+            else -> StatusKind.INFO
+        }, message = state.message)
+        if (state.stage == "failed" && state.hotspotHint) PairingHotspotHint()
+        when (state.stage) {
+            "offering" -> SettingsSection(stringResource(R.string.t_1_scan_this_qr_on_the_new_device),
+                info = SettingsInfo(stringResource(R.string.devices_layout_pairing_help),
+                    stringResource(R.string.on_another_android_phone_start_with_an_e))) {
+                val bitmap = remember(state.invitation) {
+                    val matrix = QRCodeWriter().encode(state.invitation, BarcodeFormat.QR_CODE, 600, 600)
+                    Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
+                        setPixels(IntArray(600 * 600) { index ->
+                            if (matrix[index % 600, index / 600]) android.graphics.Color.BLACK
+                            else android.graphics.Color.WHITE
+                        }, 0, 600, 0, 0, 600, 600)
+                    }
+                }
+                Image(bitmap.asImageBitmap(), stringResource(R.string.temporary_pairing_qr_code),
+                    Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).align(Alignment.CenterHorizontally))
+                val phoneAddress = remember(state.invitation) {
+                    PairingInvitation.decode(state.invitation).address
+                }
+                Text(stringResource(R.string.phone_wi_fi_address, phoneAddress.toString()), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSecondaryButton(stringResource(R.string.copy_link), onClick = { copyLink(state.invitation) },
+                        modifier = Modifier.weight(1f), icon = NuvoriIcons.Copy, fill = false)
+                    SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing,
+                        modifier = Modifier.weight(1f), fill = false)
+                }
             }
-            if (showAdvanced) {
-                Text("$nearbyCount nearby Nuvori service${if (nearbyCount == 1) "" else "s"} found on Wi-Fi. Nearby does not mean paired.",
-                    style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.counts_describe_known_changes_at_the_las),
-                    style = MaterialTheme.typography.bodySmall)
+            "confirm" -> SettingsSection(stringResource(R.string.t_2_compare_the_code_on_both_devices)) {
+                Text(state.confirmation, style = MaterialTheme.typography.headlineLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsPrimaryButton(stringResource(R.string.codes_match), onClick = viewModel::approveDevicePairing,
+                        modifier = Modifier.weight(1f), icon = NuvoriIcons.Check, fill = false)
+                    SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing,
+                        modifier = Modifier.weight(1f), fill = false)
+                }
             }
-            localDevice?.let { device ->
-                DeviceSyncSelfCard(device, device.deviceId == managerDeviceId, viewModel::nameThisDevice)
+            "connecting", "transferring" -> SettingsSection(stringResource(
+                if (state.stage == "connecting") R.string.devices_layout_connecting else R.string.devices_layout_copying)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                SettingsSecondaryButton(stringResource(R.string.cancel), onClick = viewModel::cancelDevicePairing)
             }
-            devices.forEach { device ->
-                val (lastContact, lastExchange) = viewModel.deviceSyncContact(device.deviceId)
-                val pendingTransfer = authorityTransfer
-                DeviceSyncPeerCard(device = device, isManager = device.deviceId == managerDeviceId,
-                    status = peerStatuses[device.deviceId], lastContact = lastContact,
-                    lastExchange = lastExchange, progress = viewModel.deviceSyncProgress(device.deviceId),
-                    savedAddress = viewModel.deviceSyncAddress(device.deviceId),
-                    // A signed REMOVE cannot be issued while a managing-role transfer is pending.
-                    canRemove = isManager && pendingTransfer == null,
-                    showRemove = isManager,
-                    onTryAddress = { viewModel.setDeviceSyncAddress(device.deviceId, it) },
-                    onRemove = { removeDeviceId = device.deviceId },
-                    counts = counts.getValue(device.deviceId), advanced = showAdvanced,
-                    transferRole = when {
-                        pendingTransfer == null || pendingTransfer.targetDeviceId != device.deviceId -> null
-                        pendingTransfer.accepted -> "Accepted managing role"
-                        else -> "Waiting to accept managing role"
-                    },
-                    removeHint = if (isManager && pendingTransfer != null)
-                        "Cancel the managing-role transfer before removing a device." else null,
-                    ack = syncFacts?.peers?.firstOrNull { it.deviceId == device.deviceId }?.let { peer ->
-                        overview?.peers?.get(peer.deviceId)?.let { peerAckText(peer, it, statusNow, words) }
-                    },
-                    // In place of a Remove this device can't do: Mark as lost, once the managing device is silent for 7 days.
-                    onMarkLost = if (com.privatevault.app.sync.SilentManagerRules.offerMarkLost(device.deviceId, localDevice?.deviceId,
-                        managerDeviceId, lostManager != null, lastContact, lastExchange, statusNow)) ({ markLost = true }) else null,
-                    markedLost = !isManager && lostManager?.deviceId == device.deviceId)
+            "paired", "enrolled_pending" -> {
+                SettingsPrimaryButton(stringResource(R.string.done), onClick = viewModel::cancelDevicePairing, icon = NuvoriIcons.Check)
             }
-            val removedDevices = memberships.filter { it.status != MemberStatus.ACTIVE.name && it.deviceId != localDevice?.deviceId }
-            if (removedDevices.isNotEmpty()) HairlineCard(Modifier.fillMaxWidth()) {
-                Column {
-                    removedDevices.forEachIndexed { index, device ->
-                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(devicePlatformIcon(device), contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                            Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            StatusChip(StatusKind.NEUTRAL, stringResource(R.string.removed))
+            else -> {
+                if (state.stage == "failed") TextButton(onClick = viewModel::cancelDevicePairing,
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.dismiss_error))
+                }
+                // Why this device can't start a pairing: only the managing device creates the QR.
+                if (devices.isNotEmpty() && !canHostPairing) SettingsNote(stringResource(R.string.devices_layout_start_from,
+                    devices.firstOrNull { it.deviceId == managerDeviceId }?.displayName
+                        ?: stringResource(R.string.devices_layout_the_managing_device)))
+                if (!canHostPairing && devices.isEmpty()) SettingsNote(stringResource(R.string.devices_layout_start_on_manager))
+                val canCreate = canHostPairing && !joiningExisting
+                // After "Mark as lost", this device can also join the new group.
+                val canScan = devices.isEmpty() || lostManager != null
+                if (canCreate || canScan) SettingsGroup(null) {
+                    if (canCreate) SettingsRow(stringResource(if (activeDeviceCount < MAX_ACTIVE_SYNC_DEVICES)
+                        R.string.devices_layout_create_qr else R.string.devices_layout_reconnect),
+                        onClick = { reverseLink = null; passwordError = null; verifyPairing = true },
+                        icon = Icons.Outlined.QrCode, supporting = stringResource(R.string.devices_layout_create_qr_supporting),
+                        end = RowEnd.Action)
+                    if (canScan) {
+                        if (canCreate) SettingsRowDivider()
+                        SettingsRow(stringResource(R.string.scan_qr), scanPairingQr, icon = NuvoriIcons.Scan,
+                            supporting = stringResource(R.string.devices_layout_scan_qr_supporting), end = RowEnd.Action)
+                    }
+                    if (canCreate) {
+                        SettingsRowDivider()
+                        SettingsRow(stringResource(R.string.devices_layout_scan_windows), scanWindowsPairingQr, icon = NuvoriIcons.Monitor,
+                            supporting = stringResource(R.string.devices_layout_scan_windows_supporting), end = RowEnd.Action)
+                    }
+                    if (devices.isEmpty()) {
+                        SettingsRowDivider()
+                        SettingsRow(stringResource(if (showLink) R.string.devices_layout_hide_setup_link else R.string.devices_layout_setup_link),
+                            { showLink = !showLink }, icon = NuvoriIcons.Edit, end = RowEnd.Action)
+                    }
+                }
+                scanError?.let { StatusBanner(StatusKind.ERROR, it) }
+                if (devices.isEmpty()) {
+                    if (permissionDenied) SettingsNote(stringResource(R.string.camera_access_was_denied_paste_the_setup))
+                    if (showLink) {
+                        OutlinedTextField(link, { link = it }, label = { Text(stringResource(R.string.setup_link_from_the_other_device)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(), maxLines = 3)
+                        SettingsSecondaryButton(stringResource(R.string.continue_pairing), onClick = { joinLink = link; link = "" },
+                            enabled = link.isNotBlank())
+                    }
+                }
+            }
+        }
+    }
+    val subHeader: @Composable (String, SettingsInfo?) -> Unit = { title, info ->
+        DevicesSubPageHeader(title, closeSub, Modifier.bringIntoViewRequester(pageTop), info)
+    }
+
+    when (page) {
+        null -> {
+            // A persistent removed/left notice comes before everything else.
+            membershipNotice?.let { MembershipNoticeBanner(it, onDismiss = { dismissMembershipNotice(viewModel, it, context) }) }
+            MasterPasswordSwitchBanner(viewModel)
+            RestoreReconnectNotice(devices.size)
+
+            // Not paired yet, or a pairing under way: pairing comes first.
+            if (devices.isEmpty() || state.stage != "idle") {
+                Text(stringResource(R.string.add_a_device), modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                addDeviceContent()
+            }
+
+            // 1. Status and the main action.
+            if (devices.isNotEmpty()) DeviceSyncState(overviewText, connectedCount, activeDeviceCount - 1, waitingCount,
+                busy = syncStatus.phase == DeviceSyncPhase.CONNECTING || syncStatus.phase == DeviceSyncPhase.TRANSFERRING,
+                onSyncNow = { SyncRequests.request(); viewModel.syncDevicesNow() }, extraNote = driveAccountStatusNote(viewModel))
+
+            // 2. Problems next.
+            // A device silent for months holds back the cleanup of old sync history: a suggestion only.
+            viewModel.syncCleanupSuggestion()?.let { (deviceId, text) ->
+                val removable = isManager && devices.any { it.deviceId == deviceId }
+                // Only the managing device can remove; the others mark a long-silent managing device as lost instead.
+                val markable = !isManager && deviceId == managerDeviceId
+                if (!markable) StatusBanner(kind = StatusKind.INFO, message = text,
+                    actionLabel = if (removable) "Remove it" else null,
+                    onAction = if (removable) ({ removeDeviceId = deviceId }) else null)
+                else if (lostManager == null) StatusBanner(kind = StatusKind.INFO,
+                    message = stringResource(R.string.p2m_cleanup_manager_short, managerName),
+                    actionLabel = stringResource(R.string.lost_phone_mark_silent_manager, managerName), onAction = { markLost = true },
+                    info = SettingsInfo(stringResource(R.string.mark_as_lost), stringResource(R.string.lost_phone_cleanup_manager, managerName)))
+            }
+            // A removal changed the sync keys, and this device's package has not arrived yet (epoch-keys-v1). The data notice
+            // stays in view; how to get the keys is behind (i).
+            if (viewModel.waitingForSyncKeys()) StatusBanner(kind = StatusKind.INFO,
+                message = stringResource(R.string.p2m_keys_waiting, managerName),
+                info = SettingsInfo(stringResource(R.string.p2m_keys_title), stringResource(R.string.p2m_keys_info, managerName)))
+            if (rejected > 0) StatusBanner(kind = StatusKind.ERROR, title = stringResource(R.string.changes_need_attention),
+                message = "$rejected incoming ${if (rejected == 1) "change" else "changes"} could not be applied. Update both devices, then retry.",
+                actionLabel = stringResource(R.string.retry_changes), onAction = { viewModel.retryRejectedSyncChanges() })
+            ConflictInbox(conflicts) { reviewConflictId = it }
+
+            // 3. Devices in this vault.
+            if (devices.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.devices_in_this_vault), Modifier.weight(1f).padding(horizontal = 4.dp)
+                            .semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.of, activeDeviceCount.toString(), MAX_ACTIVE_SYNC_DEVICES.toString()),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        InfoButton(SettingsInfo(stringResource(R.string.devices_in_this_vault),
+                            stringResource(R.string.up_to_6_mobile_devices_and_2_windows_pcs, managerName) + "\n\n" +
+                                stringResource(R.string.counts_describe_known_changes_at_the_las)))
+                    }
+                    managerDisplayName?.let { SettingsNote(stringResource(R.string.devices_layout_manages_group, it)) }
+                    localDevice?.let { device ->
+                        DeviceSyncSelfCard(device, device.deviceId == managerDeviceId, viewModel::nameThisDevice)
+                    }
+                    devices.forEach { device ->
+                        val (lastContact, lastExchange) = viewModel.deviceSyncContact(device.deviceId)
+                        val pendingTransfer = authorityTransfer
+                        DeviceSyncPeerCard(device = device, isManager = device.deviceId == managerDeviceId,
+                            status = peerStatuses[device.deviceId], lastContact = lastContact,
+                            lastExchange = lastExchange, progress = viewModel.deviceSyncProgress(device.deviceId),
+                            savedAddress = viewModel.deviceSyncAddress(device.deviceId),
+                            // A signed REMOVE cannot be issued while a managing-role transfer is pending.
+                            canRemove = isManager && pendingTransfer == null,
+                            showRemove = isManager,
+                            onTryAddress = { viewModel.setDeviceSyncAddress(device.deviceId, it) },
+                            onRemove = { removeDeviceId = device.deviceId },
+                            counts = counts.getValue(device.deviceId), advanced = showAdvanced,
+                            transferRole = when {
+                                pendingTransfer == null || pendingTransfer.targetDeviceId != device.deviceId -> null
+                                pendingTransfer.accepted -> "Accepted managing role"
+                                else -> "Waiting to accept managing role"
+                            },
+                            removeHint = if (isManager && pendingTransfer != null)
+                                "Cancel the managing-role transfer before removing a device." else null,
+                            ack = syncFacts?.peers?.firstOrNull { it.deviceId == device.deviceId }?.let { peer ->
+                                overview?.peers?.get(peer.deviceId)?.let { peerAckText(peer, it, statusNow, words) }
+                            },
+                            // In place of a Remove this device can't do: Mark as lost, once the managing device is silent for 7 days.
+                            onMarkLost = if (com.privatevault.app.sync.SilentManagerRules.offerMarkLost(device.deviceId, localDevice?.deviceId,
+                                managerDeviceId, lostManager != null, lastContact, lastExchange, statusNow)) ({ markLost = true }) else null,
+                            markedLost = !isManager && lostManager?.deviceId == device.deviceId)
+                    }
+                    val removedDevices = memberships.filter { it.status != MemberStatus.ACTIVE.name && it.deviceId != localDevice?.deviceId }
+                    // Removed devices are rarely needed: a closed expander under the active list.
+                    if (removedDevices.isNotEmpty()) ExpandableSection(
+                        stringResource(R.string.devices_cleanup_removed_count, removedDevices.size),
+                        Modifier.padding(horizontal = 4.dp)) {
+                        HairlineCard(Modifier.fillMaxWidth()) {
+                            Column {
+                                removedDevices.forEachIndexed { index, device ->
+                                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Icon(devicePlatformIcon(device), contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        StatusChip(StatusKind.NEUTRAL, stringResource(R.string.removed))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(if (showAdvanced) R.string.devices_layout_hide_details else R.string.devices_layout_show_details))
+                    }
+                    if (showAdvanced) SettingsNote(pluralStringResource(R.plurals.devices_layout_nearby, nearbyCount, nearbyCount))
+                }
+            }
+
+            // 4. Everything else is a row that opens a sub-page.
+            val optionsSummary = when {
+                LanSyncService.autoSyncAvailable -> if (autoOn) stringResource(R.string.devices_layout_options_auto_every, intervalLabel)
+                    else stringResource(R.string.devices_layout_options_auto_paused)
+                windowsOn -> stringResource(R.string.devices_layout_options_background)
+                else -> stringResource(R.string.devices_layout_options_while_open)
+            }
+            val driveChip = driveSyncChip(cloudStatus, driveView?.state == com.privatevault.app.sync.DriveAccountState.DIFFERS)
+            val roleSummary = when {
+                transfer == null -> null
+                !transfer.accepted -> stringResource(R.string.devices_layout_role_offered_to,
+                    devices.firstOrNull { it.deviceId == transfer.targetDeviceId }?.displayName
+                        ?: stringResource(R.string.devices_layout_other_device))
+                else -> stringResource(R.string.devices_layout_role_accepted_by,
+                    (devices + listOfNotNull(localDevice)).firstOrNull { it.deviceId == transfer.targetDeviceId }?.displayName
+                        ?: stringResource(R.string.devices_layout_other_device))
+            }
+            if (devices.isNotEmpty() || replacePhone != null) SettingsGroup(null, Modifier.bringIntoViewRequester(pageTop)) {
+                if (devices.isNotEmpty()) {
+                    SettingsRow(stringResource(R.string.add_a_device), { sub = DevicesSubPage.ADD }, icon = NuvoriIcons.Add)
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.devices_layout_sync_options), { sub = DevicesSubPage.OPTIONS },
+                        icon = NuvoriIcons.Sync, supporting = optionsSummary)
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.devices_layout_drive_sync), { sub = DevicesSubPage.DRIVE }, icon = NuvoriIcons.Cloud,
+                        end = driveChip?.let { (kind, label) -> RowEnd.Chip(kind, label) }
+                            ?: RowEnd.Value(stringResource(R.string.settings_value_off)))
+                }
+                replacePhone?.let { view ->
+                    if (devices.isNotEmpty()) SettingsRowDivider()
+                    ReplacePhoneRow(view) { sub = DevicesSubPage.REPLACE }
+                }
+                if (roleShown) {
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.managing_role), { sub = DevicesSubPage.ROLE }, icon = NuvoriIcons.Shield,
+                        supporting = roleSummary)
+                }
+            }
+
+            // 5. Membership last: leave the group, or for the managing device, why it cannot yet.
+            if (devices.isNotEmpty()) {
+                if (!isManager && lostManager != null) StatusBanner(StatusKind.WARNING,
+                    title = stringResource(R.string.is_marked_as_lost, managerName),
+                    message = stringResource(R.string.p2m_lost_next_short),
+                    info = SettingsInfo(stringResource(R.string.p2m_whats_next), stringResource(R.string.devices_layout_lost_next)))
+                SettingsGroup(null) {
+                    if (isManager) {
+                        SettingsRow(stringResource(R.string.start_a_separate_group_on_this_device_in), { leaveGroup = true },
+                            icon = NuvoriIcons.Devices, end = RowEnd.Action, danger = true)
+                        SettingsRowDivider()
+                        // Disabled, with the reason as its line.
+                        SettingsRow(stringResource(R.string.leave_the_group), null, icon = Icons.Outlined.LinkOff,
+                            supporting = stringResource(R.string.this_device_manages_the_group_so_it_can), end = RowEnd.Action,
+                            enabled = false, danger = true)
+                    } else {
+                        // A lost managing device: freeze the old group here, then start a new one or join one.
+                        if (lostManager == null) {
+                            SettingsRow(stringResource(R.string.mark_as_lost_2, managerName), { markLost = true }, icon = NuvoriIcons.Shield,
+                                supporting = stringResource(R.string.p2m_mark_lost_supporting), end = RowEnd.Action)
+                        } else {
+                            SettingsRow(stringResource(R.string.make_this_the_managing_device), { startNewGroup = true },
+                                icon = NuvoriIcons.Shield, end = RowEnd.Action)
+                            SettingsRowDivider()
+                            SettingsRow(stringResource(R.string.is_back, managerName), { viewModel.undoSyncManagerLost() },
+                                icon = NuvoriIcons.Check, end = RowEnd.Action)
+                        }
+                        SettingsRowDivider()
+                        SettingsRow(stringResource(R.string.leave_the_group), { leaveGroup = true }, icon = Icons.Outlined.LinkOff,
+                            end = RowEnd.Action, danger = true)
+                    }
+                }
+            }
+        }
+
+        DevicesSubPage.ADD -> {
+            subHeader(stringResource(R.string.add_a_device), null)
+            addDeviceContent()
+        }
+
+        // Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
+        DevicesSubPage.OPTIONS -> {
+            subHeader(stringResource(R.string.devices_layout_sync_options), null)
+            val syncOnOpenRow: @Composable () -> Unit = {
+                SettingsToggleRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
+                    syncOnOpen = on
+                    SyncOnOpen.setEnabled(context, on)
+                    viewModel.notify(if (on) "Nuvori syncs each time you open it" else "Opening Nuvori no longer starts a sync",
+                        StatusKind.SUCCESS)
+                }, icon = NuvoriIcons.Activity, supporting = stringResource(R.string.devices_layout_sync_on_open_supporting))
+            }
+            if (!LanSyncService.autoSyncAvailable) {
+                val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
+                val exactAllowed = rememberExactAlarmsAllowed()
+                SettingsGroup(stringResource(R.string.devices_layout_wifi_sync), info = SettingsInfo(
+                    stringResource(R.string.devices_layout_wifi_sync), stringResource(R.string.devices_layout_wifi_sync_info))) {
+                    // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
+                    SettingsToggleRow(stringResource(R.string.devices_layout_background_switch), windowsOn, { on ->
+                        windowsOn = on
+                        com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
+                        viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
+                            else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
+                    }, icon = NuvoriIcons.Sync,
+                        supporting = if (windowsOn) stringResource(R.string.devices_layout_background_on) else null,
+                        info = SettingsInfo(stringResource(R.string.devices_layout_background_switch),
+                            stringResource(R.string.devices_layout_background_info)))
+                    // Live: the next and the last background check.
+                    if (windowsOn) Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) { BackgroundCheckStatus(memberships) }
+                    // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
+                    // while its own background checks are off: the other phones follow it).
+                    if (windowsOn || isManager) SyncScheduleRow(viewModel, isManager, stringResource(R.string.devices_layout_phones_check),
+                        managerDisplayName, ownChecksOff = !windowsOn, dividerAbove = true)
+                    SettingsRowDivider()
+                    syncOnOpenRow()
+                }
+                if (windowsOn && exactAlarmPage != null && !exactAllowed) StatusBanner(kind = StatusKind.WARNING,
+                    message = stringResource(R.string.devices_layout_alarms_warning),
+                    actionLabel = stringResource(R.string.devices_layout_alarms_action),
+                    onAction = { runCatching { context.startActivity(exactAlarmPage) } })
+                viewModel.deviceSyncQueueStatus()?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+            } else {
+                SettingsGroup(null) {
+                    // H3: what still happens while paused stays in view; how to keep changes moving is behind (i).
+                    SettingsToggleRow(stringResource(R.string.automatic_sync), autoOn, setAutomatic, icon = NuvoriIcons.Sync,
+                        supporting = if (autoOn) null else stringResource(R.string.devices_layout_auto_paused),
+                        info = SettingsInfo(stringResource(R.string.automatic_sync), stringResource(R.string.devices_layout_auto_info)))
+                    SettingsRowDivider()
+                    SettingsChoiceRow(stringResource(R.string.check_every), interval,
+                        LanSyncService.SYNC_INTERVALS.map { option -> SettingsChoice(option, intervalLabels[option] ?: intervalLabel) },
+                        onSelect = { option ->
+                            interval = option
+                            viewModel.setDeviceSyncInterval(option)
+                        }, icon = NuvoriIcons.History)
+                    SettingsRowDivider()
+                    syncOnOpenRow()
+                    // Phones without Auto sync (the Google Play build) check at shared times; the managing device sets how often.
+                    if (isManager) SyncScheduleRow(viewModel, isManager = true,
+                        title = stringResource(R.string.devices_layout_play_phones_check), managerName = managerDisplayName,
+                        dividerAbove = true)
+                }
+                if (notificationDenied) StatusBanner(kind = StatusKind.WARNING,
+                    message = stringResource(R.string.allow_notifications_to_keep_automatic_sy),
+                    actionLabel = stringResource(R.string.allow_notifications),
+                    onAction = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) })
+                SettingsGroup(null) {
+                    SettingsRow(stringResource(R.string.add_auto_sync_tile), { requestAutoSyncTile(context) },
+                        icon = Icons.Outlined.AppShortcut, end = RowEnd.Action)
+                    // Android needs a notification while Auto sync runs. On Android 13+ the user can hide it: the service keeps
+                    // running, Android lists Nuvori under Active apps in Quick Settings, and the tile shows On or Paused.
+                    if (autoOn && !notificationDenied && android.os.Build.VERSION.SDK_INT >= 33) {
+                        SettingsRowDivider()
+                        SettingsRow(stringResource(R.string.hide_auto_sync_notification), {
+                            LanSyncService.createChannel(context)
+                            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, LanSyncService.CHANNEL_ID)) }
+                        }, icon = Icons.Outlined.NotificationsOff, end = RowEnd.External,
+                            info = SettingsInfo(stringResource(R.string.hide_auto_sync_notification),
+                                stringResource(R.string.devices_layout_notification_info)))
+                    }
+                }
+                viewModel.deviceSyncQueueStatus()?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+            }
+        }
+
+        // Optional sync through the user's own Google Drive, for devices that are apart.
+        DevicesSubPage.DRIVE -> {
+            subHeader(stringResource(R.string.devices_layout_drive_sync), null)
+            CloudSyncPage(viewModel)
+        }
+
+        DevicesSubPage.REPLACE -> replacePhone?.let { view ->
+            subHeader(view.title, null)
+            ReplacePhonePage(view)
+        }
+
+        // Managing role: a three-step handoff that every device can follow.
+        DevicesSubPage.ROLE -> if (transfer != null || isManager) {
+            subHeader(stringResource(R.string.managing_role), SettingsInfo(stringResource(R.string.managing_role),
+                listOf(stringResource(R.string.the_managing_device_adds_and_removes_dev),
+                    stringResource(R.string.choose_the_device_that_should_take_over),
+                    stringResource(R.string.only_an_android_phone_or_tablet_can_mana)).joinToString("\n\n")))
+            val me = localDevice?.deviceId
+            val targetName = (devices + listOfNotNull(localDevice)).firstOrNull { it.deviceId == transfer?.targetDeviceId }?.displayName
+                ?: stringResource(R.string.devices_layout_other_device)
+            TransferStepper(when {
+                transfer == null -> TransferStep.OFFER
+                !transfer.accepted -> TransferStep.ACCEPT
+                else -> TransferStep.COMPLETE
+            })
+            when {
+                transfer == null -> {
+                    // No device can take the role: say why instead of an empty list.
+                    if (roleCandidates.isEmpty()) SettingsNote(stringResource(R.string.only_an_android_phone_or_tablet_can_mana))
+                    else {
+                        SettingsNote(stringResource(R.string.devices_layout_role_choose))
+                        SettingsGroup(null) {
+                            roleCandidates.forEachIndexed { index, device ->
+                                if (index > 0) SettingsRowDivider()
+                                SettingsRow(stringResource(R.string.offer_to, device.displayName), { transferTargetId = device.deviceId },
+                                    icon = devicePlatformIcon(device), end = RowEnd.Action)
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
-
-    // 4. Automatic sync. The Google Play build has none (LanSyncService.autoSyncAvailable): it says when Wi-Fi sync runs.
-    if (devices.isNotEmpty() && !LanSyncService.autoSyncAvailable) SettingsSection("Wi-Fi sync",
-        description = "Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, " +
-            "and in the background, at times your devices agree on. A Windows PC joins only while Nuvori is unlocked " +
-            "on it. Google Drive sync below also keeps devices in sync when they aren't on the same Wi-Fi.") {
-        // Sync windows (SyncWindowScheduler): a short background check at times every device in the group works out alike.
-        var windowsOn by remember { mutableStateOf(com.privatevault.app.sync.SyncWindowScheduler.enabled(context)) }
-        SettingsSwitchRow("Sync on Wi-Fi in the background", windowsOn, { on ->
-            windowsOn = on
-            com.privatevault.app.sync.SyncWindowScheduler.setEnabled(context, on)
-            viewModel.notify(if (on) "Nuvori checks your devices on Wi-Fi in the background"
-                else "Nuvori checks your devices on Wi-Fi only while it's open", StatusKind.SUCCESS)
-        }, description = if (windowsOn) "On. Background checks run on Wi-Fi where your devices have synced before, " +
-            "even while your phone is locked. On a new Wi-Fi, open Nuvori or tap Sync now there once. If no device " +
-            "answers for a while, it checks once an hour until you open Nuvori."
-            else "Off. Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.")
-        if (windowsOn) BackgroundCheckStatus(memberships)
-        // Every 15 minutes, 30 minutes or an hour, one setting for the vault that the managing device chooses (also
-        // while its own background checks are off: the other phones follow it).
-        if (windowsOn || isManager) SyncScheduleRows(viewModel, isManager, "Phones check in the background every",
-            managerDisplayName, ownChecksOff = !windowsOn)
-        val exactAlarmPage = com.privatevault.app.sync.SyncWindowScheduler.exactAlarmSettings(context)
-        val exactAllowed = rememberExactAlarmsAllowed()
-        if (windowsOn && exactAlarmPage != null && !exactAllowed) StatusBanner(kind = StatusKind.WARNING,
-            message = "Background checks may start late and miss your other devices. Turn on Alarms & reminders for Nuvori.",
-            actionLabel = "Open Alarms & reminders", onAction = { runCatching { context.startActivity(exactAlarmPage) } })
-        var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
-        SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
-            syncOnOpen = on
-            SyncOnOpen.setEnabled(context, on)
-            viewModel.notify(if (on) "Nuvori syncs each time you open it" else "Opening Nuvori no longer starts a sync",
-                StatusKind.SUCCESS)
-        }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive."
-            else "Off. Opening Nuvori doesn't start a check. Saving a change or tapping Sync now still checks.")
-        viewModel.deviceSyncQueueStatus()?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
-    }
-    if (devices.isNotEmpty() && LanSyncService.autoSyncAvailable) SettingsSection(stringResource(R.string.automatic_sync),
-        description = stringResource(R.string.nuvori_checks_your_paired_devices_while)) {
-        SettingsSwitchRow(stringResource(R.string.automatic_sync), autoOn, setAutomatic,
-            description = if (autoOn) "On. Checks every $intervalLabel."
-                // H3: what still happens while paused, and what keeps changes moving.
-                else "Paused. Saving a change or tapping Sync now still checks once. Keep it on for one device, or use Google Drive, so changes always reach your other devices.")
-        var syncOnOpen by remember { mutableStateOf(SyncOnOpen.enabled(context)) }
-        SettingsSwitchRow(stringResource(R.string.sync_when_nuvori_opens), syncOnOpen, { on ->
-            syncOnOpen = on
-            SyncOnOpen.setEnabled(context, on)
-            viewModel.notify(if (on) "Nuvori syncs each time you open it" else "Opening Nuvori no longer starts a sync",
-                StatusKind.SUCCESS)
-        }, description = if (syncOnOpen) "On. Opening Nuvori checks nearby devices and Google Drive, also while automatic sync is paused."
-            else "Off. Opening Nuvori doesn't start a check.")
-        // Phones without Auto sync (the Google Play build) check at shared times; the managing device sets how often.
-        if (isManager) SyncScheduleRows(viewModel, isManager = true,
-            title = "Phones from Google Play check in the background every", managerName = managerDisplayName)
-        Text(stringResource(R.string.check_every), style = MaterialTheme.typography.labelLarge)
-        LanSyncService.SYNC_INTERVALS.toList().chunked(2).forEach { options ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { option ->
-                    val label = when (option) {
-                        30_000L -> "30 s"
-                        60_000L -> "1 min"
-                        300_000L -> "5 min"
-                        else -> "15 min"
-                    }
-                    FilterChip(selected = interval == option, onClick = {
-                        interval = option
-                        viewModel.setDeviceSyncInterval(option)
-                    }, label = { Text(label) }, modifier = Modifier.weight(1f),
-                        leadingIcon = if (interval == option) {
-                            { Icon(NuvoriIcons.Check, contentDescription = null,
-                                modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                        } else null)
+                isManager -> {
+                    if (transfer.accepted) StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.complete_transfer),
+                        message = stringResource(R.string.accepted_sync_both_devices_then_complete, targetName))
+                    else StatusBanner(kind = StatusKind.PROGRESS, title = stringResource(R.string.waiting_for_to_accept, targetName),
+                        message = stringResource(R.string.open_devices_sync_on_and_accept_keep_bot, targetName))
+                    if (transfer.accepted) SettingsPrimaryButton(stringResource(R.string.complete_transfer),
+                        onClick = viewModel::completeAuthorityTransfer, icon = NuvoriIcons.Check)
+                    SettingsSecondaryButton(stringResource(R.string.cancel_transfer), onClick = viewModel::cancelAuthorityTransfer,
+                        icon = NuvoriIcons.Close)
                 }
-            }
-        }
-        SettingsSecondaryButton(stringResource(R.string.add_auto_sync_tile), onClick = { requestAutoSyncTile(context) },
-            icon = Icons.Outlined.AppShortcut)
-        // Android needs a notification while Auto sync runs. On Android 13+ the user can hide it: the service keeps
-        // running, Android lists Nuvori under Active apps in Quick Settings, and the tile shows On or Paused.
-        if (autoOn && !notificationDenied && android.os.Build.VERSION.SDK_INT >= 33) {
-            Text("Android shows a notification while Auto sync is on. To hide it, turn off the Auto sync notification. " +
-                "Sync keeps running, and the Auto sync tile still shows On or Paused.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SettingsSecondaryButton(stringResource(R.string.hide_auto_sync_notification), onClick = {
-                LanSyncService.createChannel(context)
-                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, LanSyncService.CHANNEL_ID)) }
-            }, icon = Icons.Outlined.NotificationsOff)
-        }
-        if (notificationDenied) StatusBanner(kind = StatusKind.WARNING,
-            message = stringResource(R.string.allow_notifications_to_keep_automatic_sy),
-            actionLabel = stringResource(R.string.allow_notifications),
-            onAction = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) })
-        viewModel.deviceSyncQueueStatus()?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
-    }
-
-    // 4b. Optional sync through the user's own Google Drive, for devices that are apart.
-    if (devices.isNotEmpty()) CloudSyncCard(viewModel)
-
-    // 5. Add a device (after the devices people already have).
-    if (devices.isNotEmpty()) addDeviceCard()
-
-    ReplacePhoneSection(viewModel)
-
-    // 6. Managing role: a three-step handoff that every device can follow.
-    val transfer = authorityTransfer
-    if (devices.isNotEmpty() && (isManager || transfer != null)) SettingsSection(stringResource(R.string.managing_role),
-        description = stringResource(R.string.the_managing_device_adds_and_removes_dev)) {
-        val me = localDevice?.deviceId
-        val targetName = (devices + listOfNotNull(localDevice)).firstOrNull { it.deviceId == transfer?.targetDeviceId }?.displayName
-            ?: "the other device"
-        TransferStepper(when {
-            transfer == null -> TransferStep.OFFER
-            !transfer.accepted -> TransferStep.ACCEPT
-            else -> TransferStep.COMPLETE
-        })
-        when {
-            transfer == null -> {
-                Text(stringResource(R.string.choose_the_device_that_should_take_over),
-                    style = MaterialTheme.typography.bodyMedium)
-                if (roleCandidates.size < devices.size) Text(stringResource(R.string.only_an_android_phone_or_tablet_can_mana),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                roleCandidates.forEach { device ->
-                    SettingsSecondaryButton(stringResource(R.string.offer_to, device.displayName.toString()), icon = devicePlatformIcon(device),
-                        onClick = { transferTargetId = device.deviceId })
+                transfer.targetDeviceId == me -> {
+                    if (transfer.accepted) StatusBanner(kind = StatusKind.PROGRESS, title = stringResource(R.string.accepted),
+                        message = stringResource(R.string.waiting_for_to_complete_the_handoff, managerName))
+                    else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.accept_managing_role),
+                        message = stringResource(R.string.offered_this_device_the_managing_role_bo, managerName))
+                    if (!transfer.accepted) SettingsPrimaryButton(stringResource(R.string.accept_managing_role_2),
+                        onClick = { acceptTransfer = true }, icon = NuvoriIcons.Check)
+                    // TODO(sync): the membership chain only lets the managing device sign CANCEL_TRANSFER.
+                    // A recipient-side decline needs a new signed action or a cancel request to the manager.
+                    SettingsNote(stringResource(R.string.devices_layout_role_decline_on, managerName))
                 }
-            }
-            isManager -> {
-                if (transfer.accepted) StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.complete_transfer),
-                    message = stringResource(R.string.accepted_sync_both_devices_then_complete, targetName.toString()))
-                else StatusBanner(kind = StatusKind.PROGRESS, title = stringResource(R.string.waiting_for_to_accept, targetName.toString()),
-                    message = stringResource(R.string.open_devices_sync_on_and_accept_keep_bot, targetName.toString()))
-                if (transfer.accepted) SettingsPrimaryButton(stringResource(R.string.complete_transfer),
-                    onClick = viewModel::completeAuthorityTransfer, icon = NuvoriIcons.Check)
-                SettingsSecondaryButton(stringResource(R.string.cancel_transfer), onClick = viewModel::cancelAuthorityTransfer,
-                    icon = NuvoriIcons.Close)
-            }
-            transfer.targetDeviceId == me -> {
-                if (transfer.accepted) StatusBanner(kind = StatusKind.PROGRESS, title = stringResource(R.string.accepted),
-                    message = stringResource(R.string.waiting_for_to_complete_the_handoff, managerName.toString()))
-                else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.accept_managing_role),
-                    message = stringResource(R.string.offered_this_device_the_managing_role_bo, managerName.toString()))
-                if (!transfer.accepted) SettingsPrimaryButton(stringResource(R.string.accept_managing_role_2),
-                    onClick = { acceptTransfer = true }, icon = NuvoriIcons.Check)
-                // TODO(sync): the membership chain only lets the managing device sign CANCEL_TRANSFER.
-                // A recipient-side decline needs a new signed action or a cancel request to the manager.
-                Text("To decline or cancel, use Cancel transfer on $managerName.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            else -> StatusBanner(kind = StatusKind.INFO,
-                title = if (transfer.accepted) "Handoff in progress" else "Managing role offered",
-                message = if (transfer.accepted) "$targetName accepted. $managerName completes the handoff."
-                    else "$managerName offered the managing role to $targetName. Waiting for it to accept.")
-        }
-    }
-
-    // 7. Membership: leave the group, or for the managing device, why it cannot yet.
-    if (devices.isNotEmpty()) Card(Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.leave_the_group), modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-            if (isManager) {
-                Text(stringResource(R.string.this_device_manages_the_group_so_it_can),
-                    style = MaterialTheme.typography.bodyMedium)
-                SettingsDangerButton(stringResource(R.string.remove_this_device_from_the_group), onClick = {}, enabled = false,
-                    icon = Icons.Outlined.LinkOff)
-                if (transfer == null) SettingsSecondaryButton(stringResource(R.string.transfer_managing_role), onClick = {
-                    if (roleCandidates.size == 1) transferTargetId = roleCandidates.first().deviceId
-                    else if (roleCandidates.isEmpty()) viewModel.notify("Only an Android phone or tablet can manage the group. Pair one first.", StatusKind.INFO)
-                    else viewModel.notify("Choose a device under Managing role.", StatusKind.INFO)
-                }, icon = NuvoriIcons.Shield)
-                TextButton(onClick = { leaveGroup = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.start_a_separate_group_on_this_device_in), color = MaterialTheme.colorScheme.error)
-                }
-            } else {
-                Text(stringResource(R.string.this_device_keeps_its_vault_copy_and_sto, managerName.toString()),
-                    style = MaterialTheme.typography.bodyMedium)
-                SettingsDangerButton(stringResource(R.string.remove_this_device_from_the_group), onClick = { leaveGroup = true },
-                    icon = Icons.Outlined.LinkOff)
-                // A lost managing device: freeze the old group here, then start a new one or join one.
-                if (lostManager == null) {
-                    Text(stringResource(R.string.lost_mark_it_as_lost_this_device_then_st, managerName.toString()),
-                        style = MaterialTheme.typography.bodySmall)
-                    SettingsSecondaryButton(stringResource(R.string.mark_as_lost_2, managerName.toString()), onClick = { markLost = true },
-                        icon = NuvoriIcons.Shield)
-                } else {
-                    StatusBanner(StatusKind.WARNING, title = stringResource(R.string.is_marked_as_lost, managerName.toString()),
-                        message = stringResource(R.string.this_device_no_longer_takes_changes_from))
-                    SettingsPrimaryButton(stringResource(R.string.make_this_the_managing_device), onClick = { startNewGroup = true },
-                        icon = NuvoriIcons.Shield)
-                    TextButton(onClick = viewModel::undoSyncManagerLost, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.is_back, managerName.toString()))
-                    }
-                }
+                else -> StatusBanner(kind = StatusKind.INFO,
+                    title = stringResource(if (transfer.accepted) R.string.devices_layout_role_in_progress else R.string.devices_layout_role_offered),
+                    message = if (transfer.accepted) stringResource(R.string.devices_layout_role_in_progress_message, targetName, managerName)
+                        else stringResource(R.string.devices_layout_role_offered_message, managerName, targetName))
             }
         }
     }
@@ -1279,201 +1386,38 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         })
 }
 
-@Composable
-private fun CloudPoint(title: String, detail: String) {
-    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(NuvoriIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 2.dp).size(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-/**
- * Sync through the user's own Google Drive, for devices that are not on the same Wi-Fi. Same
- * wording as the Windows Sync page card. Shown only while this device is in a sync group.
- */
-@Composable
-internal fun CloudSyncCard(viewModel: VaultViewModel) {
-    val status by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
-    val checkInterval by com.privatevault.app.sync.CloudSyncRunner.checkInterval.collectAsStateWithLifecycle()
-    // One Google account for the whole group (drive-account spec 5): kept current while this card shows.
-    val driveView by viewModel.driveAccount.collectAsStateWithLifecycle()
-    DriveAccountUpdates(viewModel, status)
-    val differs = driveView?.state == com.privatevault.app.sync.DriveAccountState.DIFFERS
-    val offered = driveView.offeredEmail()
-    var moveTo by remember { mutableStateOf<com.privatevault.app.sync.DrivePick.Confirm?>(null) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var waiting by remember { mutableStateOf(false) }
-    var confirmDisconnect by remember { mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(status.lastSyncAt) {
-        while (true) { now = System.currentTimeMillis(); delay(30_000) }
-    }
-    val googleScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        // Google also closes its screen with RESULT_CANCELED when the sign-in fails (for example an
-        // unregistered app or account), and puts the reason in the answer. Read it in every case.
-        scope.launch {
-            try { viewModel.connectGoogleDrive(result.data, fromGoogle = true) } finally { waiting = false }
-        }
-    }
-    val connectWith: (String?) -> Unit = { picked ->
-        waiting = true
-        scope.launch {
-            var opened = false
-            try {
-                viewModel.connectGoogleDrive(picked = picked)?.let { screen ->
-                    googleScreen.launch(androidx.activity.result.IntentSenderRequest.Builder(screen).build())
-                    opened = true
-                }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { viewModel.notify("Couldn't open Google sign-in. Try again.", StatusKind.ERROR) }
-            finally { if (!opened) waiting = false }
-        }
-    }
-    val connect: () -> Unit = { connectWith(null) }
-    // "Use another Google account": the move on the managing device, or a plain choice (spec 5.1, 6.4).
-    val pickAccount = rememberGoogleAccountPicker(onPicked = { email ->
-        when (val pick = viewModel.pickDriveAccount(email)) {
-            is com.privatevault.app.sync.DrivePick.Confirm -> { moveTo = pick }
-            is com.privatevault.app.sync.DrivePick.Connect -> connectWith(pick.email)
-            else -> {}
-        }
-    }, onFailed = { viewModel.notify(context.getString(R.string.drive_account_picker_failed), StatusKind.ERROR) })
-    val (chipKind, chipLabel) = when (com.privatevault.app.sync.DriveAccountRules.chip(status.syncing, differs,
-            status.needsSignIn, status.lastError != null)) {
-        com.privatevault.app.sync.DriveAccountChip.SYNCING -> StatusKind.PROGRESS to "Syncing"
-        com.privatevault.app.sync.DriveAccountChip.DIFFERENT -> StatusKind.WARNING to stringResource(R.string.drive_account_chip_different)
-        com.privatevault.app.sync.DriveAccountChip.SIGN_IN -> StatusKind.WARNING to "Sign in again"
-        com.privatevault.app.sync.DriveAccountChip.ATTENTION -> StatusKind.WARNING to "Needs attention"
-        com.privatevault.app.sync.DriveAccountChip.ON -> StatusKind.SUCCESS to "On"
-    }
-    HairlineCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsIconBadge(NuvoriIcons.Cloud)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (status.connected) "Google Drive" else "Sync when your devices are apart",
-                        modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                    Text(if (status.connected) status.account
-                        else offered?.let { stringResource(R.string.drive_account_offer_subtitle, it) }
-                            ?: "Optional. Uses your own Google Drive, not a Nuvori server.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (status.connected) StatusChip(chipKind, chipLabel)
-            }
-            if (!status.connected) {
-                driveView?.let { DrivePeersDifferBanner(it) }
-                CloudPoint(stringResource(R.string.works_anywhere), stringResource(R.string.your_devices_sync_through_your_drive_whe))
-                CloudPoint(stringResource(R.string.google_can_t_read_it), stringResource(R.string.every_change_is_encrypted_on_this_device))
-                CloudPoint(stringResource(R.string.only_a_hidden_nuvori_folder), stringResource(R.string.nuvori_can_t_see_or_change_your_other_dr))
-                CloudPoint(stringResource(R.string.one_account_for_all_devices),
-                    offered?.let { stringResource(R.string.drive_account_offer_point, it) }
-                        ?: stringResource(R.string.use_the_same_google_account_on_every_dev))
-                SettingsPrimaryButton(if (waiting) "Waiting for Google…"
-                    else offered?.let { stringResource(R.string.drive_account_connect, it) } ?: "Connect Google Drive",
-                    onClick = connect, icon = NuvoriIcons.Cloud, enabled = !waiting)
-                if (com.privatevault.app.sync.DriveAccountRules.offersOtherAccount(driveView))
-                    SettingsSecondaryButton(stringResource(R.string.drive_account_use_another), onClick = pickAccount,
-                        icon = NuvoriIcons.LogIn, enabled = !waiting)
-            } else {
-                // This device on another account than the group's: switching also answers a needed sign-in.
-                driveView?.takeIf { differs }?.let { DriveDiffersBanner(it, waiting, onSwitch = connect) }
-                if (status.needsSignIn) { if (!differs) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
-                    message = stringResource(R.string.access_was_removed_or_expired_nothing_is),
-                    actionLabel = if (waiting) null else "Sign in again", onAction = connect) }
-                else status.lastError?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.last_drive_sync_didn_t_finish), message = it) }
-                driveView?.let { DrivePeersDifferBanner(it) }
-                Text("Last Drive sync: ${if (status.lastSyncAt > 0) relativeTime(status.lastSyncAt, now) else "not yet"}",
-                    style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.check_google_drive_every), style = MaterialTheme.typography.labelLarge)
-                com.privatevault.app.sync.CloudSyncRunner.CHECK_INTERVALS.chunked(2).forEach { options ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        options.forEach { option ->
-                            val label = when (option) {
-                                15_000L -> "15 s"
-                                60_000L -> "1 min"
-                                300_000L -> "5 min"
-                                else -> "Sync now only"
-                            }
-                            FilterChip(selected = checkInterval == option,
-                                onClick = { if (checkInterval != option) viewModel.setCloudCheckInterval(option) },
-                                label = { Text(label) }, modifier = Modifier.weight(1f),
-                                leadingIcon = if (checkInterval == option) {
-                                    { Icon(NuvoriIcons.Check, contentDescription = null,
-                                        modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                                } else null)
-                        }
-                    }
-                }
-                Text(if (checkInterval == 0L) "Checks when you open or unlock Nuvori and when you tap Sync now. This phone's own changes still upload right away."
-                    else "While Nuvori is open, and about every 15 minutes in the background. Shorter means other devices' changes arrive sooner. This phone's own changes upload right away.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(R.string.your_drive_stores_encrypted_changes_only),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (com.privatevault.app.sync.DriveAccountRules.offersOtherAccount(driveView))
-                    SettingsSecondaryButton(stringResource(R.string.drive_account_use_another), onClick = pickAccount,
-                        icon = NuvoriIcons.LogIn, enabled = !waiting)
-                SettingsSecondaryButton(stringResource(R.string.disconnect), onClick = { confirmDisconnect = true }, icon = NuvoriIcons.LogOut)
-            }
-        }
-    }
-    moveTo?.let { move ->
-        DriveMoveConfirm(move.from, move.to, onMove = { moveTo = null; connectWith(move.to) }, onDismiss = { moveTo = null })
-    }
-    if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false },
-        title = { Text(stringResource(R.string.disconnect_google_drive_on_this_device)) },
-        text = { Text(stringResource(R.string.this_device_stops_syncing_through_google)) },
-        confirmButton = { TextButton(onClick = {
-            confirmDisconnect = false
-            viewModel.disconnectGoogleDrive()
-        }) { Text(stringResource(R.string.disconnect)) } },
-        dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.cancel)) } })
-}
-
 /**
  * How often phones without Auto sync check in the background ([VaultViewModel.syncSchedule]), one setting for the
- * vault. The managing device chooses it, once every other device has a Nuvori version that follows it; the other
- * devices show it, with the managing device's name ([managerName], null when unknown). [ownChecksOff]: this phone's
- * own background checks are off, which the managing device is told under its choice.
+ * vault, as a row in a [SettingsGroup] ([dividerAbove] draws the line above it when it shows). The managing device
+ * chooses it in a dialog, once every other device has a Nuvori version that follows it (until then the row is off
+ * and says which to update); the other devices show it, with the managing device's name ([managerName], null when
+ * unknown). [ownChecksOff]: this phone's own background checks are off, which the managing device is told under it.
  */
 @Composable
-private fun SyncScheduleRows(viewModel: VaultViewModel, isManager: Boolean, title: String, managerName: String?,
-    ownChecksOff: Boolean = false) {
+private fun SyncScheduleRow(viewModel: VaultViewModel, isManager: Boolean, title: String, managerName: String?,
+    ownChecksOff: Boolean = false, dividerAbove: Boolean = false) {
     val schedule by viewModel.syncSchedule.collectAsStateWithLifecycle()
     val current = schedule ?: return
-    val choices = listOf(1 to "15 min", 2 to "30 min", 4 to "1 hour")
+    if (dividerAbove) SettingsRowDivider()
+    val choices = listOf(SettingsChoice(1, stringResource(R.string.devices_layout_15_min)),
+        SettingsChoice(2, stringResource(R.string.devices_layout_30_min)), SettingsChoice(4, stringResource(R.string.devices_layout_1_hour)))
     if (!isManager) {
-        val every = if (current.every >= 4) "Every hour"
-            else "Every ${com.privatevault.app.sync.SyncScheduleRules.minutes(current.every)} minutes"
-        val setBy = managerName?.let { "Set by $it, your managing device." } ?: "Set by your managing device."
-        Text(title, style = MaterialTheme.typography.labelLarge)
-        Text("$every. $setBy", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val every = if (current.every >= 4) stringResource(R.string.devices_layout_1_hour)
+            else stringResource(R.string.devices_layout_n_min, com.privatevault.app.sync.SyncScheduleRules.minutes(current.every))
+        SettingsRow(title, onClick = null, icon = NuvoriIcons.Phone,
+            supporting = managerName?.let { stringResource(R.string.devices_layout_schedule_set_by, it) }
+                ?: stringResource(R.string.devices_layout_schedule_set_by_unknown),
+            end = RowEnd.Value(every, chevron = false))
         return
     }
     val waiting = current.waitingOn
-    Text(title, style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        choices.forEach { (option, label) ->
-            val selected = current.every == option
-            FilterChip(selected = selected, enabled = waiting.isEmpty(),
-                onClick = { viewModel.setSyncSchedule(option) }, label = { Text(label) },
-                leadingIcon = if (selected) {
-                    { Icon(NuvoriIcons.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                } else null)
-        }
-    }
-    Text(when {
-        waiting.isNotEmpty() -> "To change this, first update Nuvori on ${waiting.joinToString()}."
-        ownChecksOff -> "Applies to every phone in this vault. Windows PCs check every 15 minutes. " +
-            "This phone's own background checks are off."
-        else -> "Applies to every phone in this vault. Windows PCs check every 15 minutes."
-    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsChoiceRow(title, current.every, choices, onSelect = { viewModel.setSyncSchedule(it) }, icon = NuvoriIcons.Phone,
+        supporting = when {
+            // Why the row is off.
+            waiting.isNotEmpty() -> stringResource(R.string.devices_layout_schedule_update_first, waiting.joinToString())
+            ownChecksOff -> stringResource(R.string.devices_layout_schedule_own_off)
+            else -> null
+        }, note = stringResource(R.string.devices_layout_schedule_note), enabled = waiting.isEmpty())
 }
 
 /** What [BackgroundCheckStatus] read, off the main thread. */

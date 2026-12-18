@@ -94,25 +94,22 @@ internal fun SavedPasskeysSection(data: PasskeyPageData, onDelete: (PasskeyInfo)
     // A passkey chosen in Search everything starts open, and is brought into view below. Search everything finds a
     // passkey by site, user or name, so the list has no field of its own.
     var open by rememberSaveable { mutableStateOf((SearchReveal.target as? SearchTarget.Passkey)?.id) }
-    val sites = remember(data.passkeys) { data.passkeys.map { it.rpId }.distinct().size }
-    SettingsSection(stringResource(R.string.saved_passkeys), description = when {
-        data.passkeys.isEmpty() -> null
-        else -> "${data.passkeys.size} ${if (data.passkeys.size == 1) "passkey" else "passkeys"} for $sites ${if (sites == 1) "site or app" else "sites and apps"}. Tap one for details."
-    }) {
-        if (data.passkeys.isEmpty()) Text(stringResource(R.string.no_passkeys_saved_yet))
+    SettingsGroup(stringResource(R.string.saved_passkeys)) { Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        if (data.passkeys.isEmpty()) Text(stringResource(R.string.no_passkeys_saved_yet), Modifier.padding(vertical = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Several accounts on one site: the one this device uses most carries the badge.
         val mostUsed = remember(data.passkeys, data.usage) {
             data.passkeys.groupBy { it.rpId }.values.mapNotNull { group -> data.usage.mostUsed(group.map { it.id }) }.toSet()
         }
         data.passkeys.forEachIndexed { index, passkey ->
-            if (index > 0) HorizontalDivider()
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
             key(passkey.id) {
                 PasskeyManagerRow(passkey, data, expanded = open == passkey.id, mostUsed = passkey.id in mostUsed,
                     onToggle = { open = if (open == passkey.id) null else passkey.id }, onDelete = { onDelete(passkey) },
                     modifier = searchReveal(SearchTarget.Passkey(passkey.id)))
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -176,8 +173,6 @@ private fun PasskeyDetails(passkey: PasskeyInfo, origin: PasskeyOrigin?, events:
         if (fingerprint != null) DetailLine(stringResource(R.string.public_key_fingerprint), fingerprint, mono = true)
         DetailLine(stringResource(R.string.credential_id), PasskeyLedger.shortId(passkey.id), mono = true)
         DetailLine(stringResource(R.string.user_handle), PasskeyLedger.shortId(passkey.userHandle), mono = true)
-        Text(stringResource(R.string.stored_encrypted_with_your_vault_include),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (events.isNotEmpty()) {
             Text(stringResource(R.string.history_on_this_device), style = MaterialTheme.typography.labelLarge)
             val visible = if (allHistory) events else events.take(5)
@@ -186,12 +181,8 @@ private fun PasskeyDetails(passkey: PasskeyInfo, origin: PasskeyOrigin?, events:
                 Text(if (allHistory) "Show less" else "Show all ${events.size}")
             }
         }
-        OutlinedButton(onClick = onDelete, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.heightIn(min = 48.dp)) {
-            Icon(NuvoriIcons.Delete, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.delete_passkey))
-        }
+        // Last in the details, red, and it asks first (the caller's dialog).
+        SettingsDangerButton(stringResource(R.string.delete_passkey), onClick = onDelete, icon = NuvoriIcons.Delete, fill = false)
     }
 }
 
@@ -237,8 +228,9 @@ internal fun PasskeyHistorySection(history: List<PasskeyHistoryEvent>, onClear: 
     var changesOnly by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val filtered = remember(history, changesOnly) { if (changesOnly) history.filter { it.eventKind?.isChange == true } else history }
-    SettingsSection(stringResource(R.string.passkey_history),
-        description = stringResource(R.string.when_each_passkey_was_added_synced_used)) {
+    val historyTitle = stringResource(R.string.passkey_history)
+    SettingsSection(historyTitle,
+        info = SettingsInfo(historyTitle, stringResource(R.string.when_each_passkey_was_added_synced_used))) {
         if (history.isEmpty()) {
             Text(stringResource(R.string.nothing_yet_new_passkeys_sign_ins_and_de),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -250,8 +242,10 @@ internal fun PasskeyHistorySection(history: List<PasskeyHistoryEvent>, onClear: 
         }
         val visible = if (all) filtered else filtered.take(10)
         visible.forEach { LedgerLine(it, showPasskey = true) }
-        if (filtered.size > 10) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${filtered.size}") }
-        SettingsSecondaryButton(stringResource(R.string.clear_history), onClick = { confirm = true }, icon = NuvoriIcons.Delete)
+        if (filtered.size > 10) TextButton(onClick = { all = !all }) {
+            Text(if (all) stringResource(R.string.pages_show_less) else stringResource(R.string.pages_show_all, filtered.size))
+        }
+        SettingsDangerButton(stringResource(R.string.clear_history), onClick = { confirm = true }, icon = NuvoriIcons.Delete, fill = false)
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.clear_passkey_history)) },
         text = { Text(stringResource(R.string.this_removes_the_history_list_on_this_de)) },

@@ -22,8 +22,8 @@ android {
         applicationId = "com.application.private_vault"
         minSdk = 29
         targetSdk = 36
-        versionCode = 81
-        versionName = "2.5.2"
+        versionCode = 83
+        versionName = "2.5.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Auto sync: a foreground service that keeps Wi-Fi sync listening. Off in the "play" build (see below).
         buildConfigField("boolean", "AUTO_SYNC", "true")

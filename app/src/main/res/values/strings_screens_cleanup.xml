@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI cleanup of the screens outside Settings (lock, setup, forgot password, dialogs, More, Password health, cards):
+     shorter wording, the longer explanations behind (i). -->
+<resources>
+    <!-- Fold-away sections (ScreenPartsUi.kt) -->
+    <string name="sc_show">Show</string>
+    <string name="sc_hide">Hide</string>
+    <string name="sc_expanded">Expanded</string>
+    <string name="sc_collapsed">Collapsed</string>
+
+    <!-- Create vault -->
+    <string name="sc_setup_new">Nuvori can\'t recover this password. Keep it safe.</string>
+    <string name="sc_setup_new_info">To pair this empty device with an existing vault, use that vault\'s master password.</string>
+    <string name="sc_setup_join">Use the same master password as your other device. You\'ll scan its QR code next.</string>
+    <string name="sc_setup_join_info">If the passwords differ, you can change this one on the pairing screen.</string>
+    <string name="sc_setup_restore">Create a password for this phone. Nuvori can\'t recover it. You\'ll enter the backup\'s password next.</string>
+    <string name="sc_setup_import">Nuvori can\'t recover this password. Next, pick your password export file.</string>
+    <string name="sc_setup_rule">At least %1$d characters. Four or more random words work well.</string>
+    <string name="sc_setup_rule_info_title">Your master password</string>
+    <string name="sc_setup_rule_info">Nuvori checks how easy it is to guess on this phone. It isn\'t sent anywhere.\n\nIf you forget it, Nuvori can\'t reset it.</string>
+    <string name="sc_setup_create">Create vault</string>
+    <string name="sc_setup_create_continue">Create and continue</string>
+
+    <!-- Lock screen: why it locked -->
+    <string name="sc_lock_startup_biometric">Use fingerprint or face, or your master password.</string>
+    <string name="sc_lock_startup">Enter your master password.</string>
+    <string name="sc_lock_inactivity">Locked after inactivity.</string>
+    <string name="sc_lock_screen_off">Locked when the screen turned off.</string>
+    <string name="sc_lock_background">Locked when you left the app.</string>
+    <string name="sc_lock_manual">Vault locked.</string>
+    <string name="sc_lock_restored">The backup was restored. Unlock with your current master password, not the backup\'s.</string>
+
+    <!-- Restore review -->
+    <string name="sc_restore_before">Before you replace it</string>
+    <string name="sc_restore_replace">Replace vault</string>
+    <string name="sc_restore_anyway">Restore anyway</string>
+
+    <!-- Welcome and Join -->
+    <string name="sc_welcome_body">One encrypted vault for logins, passkeys, cards, codes and notes. Works offline, with no account.</string>
+    <string name="sc_join_text">Enter the master password from your other device. Next, scan its QR code.</string>
+
+    <!-- Forgot your master password? -->
+    <string name="sc_forgot_locked_biometric">Fingerprint or face still works here. Unlock with it, then set a new password.</string>
+    <string name="sc_forgot_locked_sync">If this phone syncs, only the managing device can set a new one.</string>
+    <string name="sc_forgot_cannot_recover">Nuvori can\'t reset your master password. A new one needs fingerprint or face unlock, which is off or has ended on this phone.</string>
+    <string name="sc_forgot_other_ways">Other ways back in</string>
+    <string name="sc_forgot_other_device">Another device that still opens this vault has your items. If your managing phone opens with fingerprint or face, use Forgot it? on its lock screen.</string>
+    <string name="sc_forgot_backups">Backups open with the password they were made with, so an older password may open an older backup.</string>
+    <string name="sc_forgot_start_over">Start over (deletes this vault)</string>
+    <string name="sc_forgot_reset">To restore a backup or pair this phone again, clear Nuvori\'s storage in Android Settings, under Apps. That permanently deletes the vault on this phone, so do it only when nothing else works.</string>
+    <string name="sc_forgot_set_body">Confirm with fingerprint or face, then choose a new password. You don\'t need the old one.</string>
+    <string name="sc_forgot_set_group">Your other devices then ask for the new password.</string>
+    <string name="sc_forgot_session_info_title">Fingerprint or face unlock</string>
+    <!-- %1$s is the managing device's name. -->
+    <string name="sc_forgot_ask_manager">Only %1$s, your managing device, can set a new password: use Forgot it? on its lock screen. This phone asks for it after that.</string>
+    <string name="sc_forgot_ask_manager_unnamed">Only your managing device can set a new password: use Forgot it? on its lock screen. This phone asks for it after that.</string>
+
+    <!-- Recovery Kit on the lock screen -->
+    <string name="sc_kit_unlock_body">Type your Recovery Kit key. You\'ll set a new master password next.</string>
+    <!-- %1$s is the managing device's name. -->
+    <string name="sc_kit_not_managing">Set a new master password on %1$s first, then open this device with your Recovery Kit again.</string>
+    <string name="sc_kit_not_managing_unnamed">Set a new master password on your managing device first, then open this device with your Recovery Kit again.</string>
+    <string name="sc_kit_where_title">Where to set it</string>
+    <string name="sc_kit_where_text">On the managing device, open Settings &gt; Security &gt; Forgot your master password?\n\nThen open this device with your Recovery Kit again, and it asks for that password.</string>
+
+    <!-- New master password from the managing device. %1$s is its name. -->
+    <string name="sc_switch_body">%1$s changed the master password. Enter the new one to use it here.</string>
+    <string name="sc_switch_dialog_body">%1$s changed the master password. Enter it to resume sync here.</string>
+
+    <!-- Easy-to-guess master password, after unlock -->
+    <string name="sc_weak_body">Anyone with a copy of your vault, such as a backup, can keep guessing offline with no limit. Four or more random words hold up.</string>
+    <string name="sc_weak_note">Checked on this phone only. This won\'t show again for 30 days.</string>
+    <string name="sc_weak_reason_common_with_changes">A common password with small swaps is still easy to guess.</string>
+
+    <!-- My old phone is gone, reconnecting, pairing -->
+    <string name="sc_phone_gone_text">Your vault comes back from another device or a backup. Changes that never reached one can\'t come back.</string>
+    <string name="sc_pair_pc_short">Mark the old phone as lost on the PC, then pair it with this phone.</string>
+    <string name="sc_pair_pc_steps">1. On the PC, open Devices &amp; sync and choose Mark as lost next to Lost [old phone]?\n\n2. Here, tap Create QR.\n\n3. Within 2 minutes, on the PC choose Scan phone\'s QR, scan the code and enter this phone\'s master password.\n\nThe PC keeps its items.</string>
+    <string name="sc_reconnect_short">This vault came from a backup, so it isn\'t paired yet. Pair your devices again.</string>
+    <string name="sc_reconnect_steps">If another phone or tablet manages your devices, tap Create QR there and Scan QR here.\n\nOtherwise, tap Create QR here. On each other phone or tablet, first tap Mark [phone] as lost for the device that managed it, then Scan QR.\n\nOn a Windows PC, choose Mark as lost next to Lost [phone]?, then Scan phone\'s QR.\n\nEach device keeps its items, with no duplicates.</string>
+    <string name="sc_hotspot_text">Guest, hotel and office Wi-Fi can block pairing. Connect both devices to one phone\'s hotspot, then try a new QR.</string>
+
+    <!-- More and Home -->
+    <string name="sc_more_none_saved">None saved</string>
+    <plurals name="sc_home_item_count">
+        <item quantity="one">%d item in your vault</item>
+        <item quantity="other">%d items in your vault</item>
+    </plurals>
+
+    <!-- Password health -->
+    <string name="sc_health_caption">Checked on this phone only.</string>
+    <string name="sc_health_all_good">No reused, weak or old passwords.</string>
+    <string name="sc_health_attention">Change them on each website, then save the new ones here. Can\'t change one? Ignore it.</string>
+    <string name="sc_health_reused">Same password as another site.</string>
+    <string name="sc_health_weak">Short or easy to guess.</string>
+    <string name="sc_health_old">Same password for over a year.</string>
+    <string name="sc_health_ignored">Hidden from the lists above.</string>
+
+    <!-- Finish setting up -->
+    <string name="sc_finish_backup_text">Back up to Google Drive or pair a computer.</string>
+
+    <!-- Delete confirmations (what is lost) -->
+    <string name="sc_delete_item_text">It\'s removed from this phone and your paired devices. This phone keeps it in Recently deleted for 30 days. Its photos are deleted for good.</string>
+    <string name="sc_folder_delete_text">Its items stay in your vault.</string>
+    <string name="sc_group_delete_text">Only the group and its notes are deleted. Linked entries stay in your vault.</string>
+
+    <!-- Password import review -->
+    <string name="sc_import_changed">Changed passwords keep the saved one unless you choose otherwise.</string>
+    <string name="sc_import_ambiguous">Some match several saved logins. Those won\'t be changed.</string>
+    <string name="sc_import_extras_how">How these are imported</string>
+    <plurals name="sc_import_separate_codes">
+        <item quantity="one">%d code is saved on its own (its login has no password).</item>
+        <item quantity="other">%d codes are saved on their own (their logins have no password).</item>
+    </plurals>
+    <string name="sc_import_match_columns">Match each column. Samples are masked, and passwords are always hidden.</string>
+
+    <!-- Profile detail: form filling -->
+    <string name="sc_profile_unlocked_warning">Anyone using your unlocked phone can fill these details without the master password.</string>
+
+    <!-- Cards -->
+    <string name="sc_card_expired_note">Got the renewed card? Update its expiry and security code.</string>
+    <string name="sc_card_update">Update card</string>
+    <string name="sc_card_keep_question">Keep it for refunds and disputes, or delete it.</string>
+    <string name="sc_cards_empty_body">Numbers stay masked. The security code needs your fingerprint or face.</string>
+    <string name="sc_picker_no_cards">No cards yet. Add one in Nuvori.</string>
+    <string name="sc_picker_code_hint">May ask for fingerprint or face.</string>
+    <string name="sc_picker_choose">Choose a card to fill.</string>
+
+    <!-- Editors -->
+    <string name="sc_editor_profile_hint">Nuvori fills only the fields it recognises.</string>
+    <string name="sc_generator_note">Only this form changes until you save. Update it on the website too.</string>
+    <!-- %1$d: the field's limit; %2$s: the login; %3$d: the password's length. -->
+    <string name="sc_generator_long_password">This field takes %1$d characters, but your %2$s password has %3$d. Only the first %1$d go in, so sign-in may fail.</string>
+    <string name="sc_draft_saved_item">Your unsaved changes to %1$s were kept, encrypted, when the vault locked.</string>
+    <string name="sc_draft_new_item">The new item %1$s was kept, encrypted, when the vault locked.</string>
+    <string name="sc_draft_unnamed">Your unsaved changes were kept, encrypted, when the vault locked.</string>
+    <string name="sc_auth_scan">Scan the QR code from the site\'s two-step setup.</string>
+    <string name="sc_auth_qr_image_warning">Delete that QR image from your photos once your codes work. It holds your setup key.</string>
+    <string name="sc_auth_key_hint">The text key under the QR code.</string>
+    <string name="sc_linked_websites_editor">Add only websites of the same service.</string>
+    <string name="sc_linked_websites_add_text">This login will fill here too. Add it only if it belongs to the same service.</string>
+
+    <!-- Search and Quick copy -->
+    <string name="sc_search_hint">Search names, usernames, websites, a card\'s last 4 digits, settings and help.</string>
+    <string name="sc_quick_hint_notifications">Tap a field to copy it. The other fields stay in your notifications for 2 minutes.</string>
+    <string name="sc_quick_hint">Tap a field to copy it. With Nuvori notifications on, the other fields stay there too.</string>
+    <string name="sc_quick_link_hint">To link a login, start from its sign-in field.</string>
+</resources>

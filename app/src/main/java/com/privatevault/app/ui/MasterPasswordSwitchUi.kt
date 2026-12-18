@@ -74,9 +74,8 @@ private fun MasterPasswordSwitchDialog(viewModel: VaultViewModel, pending: Maste
         onDismissRequest = close,
         title = { Text(stringResource(R.string.master_password_switch_title)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.master_password_switch_body, manager))
+            Text(stringResource(R.string.sc_switch_dialog_body, manager))
             SecretField(stringResource(R.string.master_password_switch_field), password, error = error, onDone = submit) { password = it }
-            Text(stringResource(R.string.master_password_switch_note), style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { Button(onClick = submit, enabled = password.isNotEmpty() && !checking) {
             Text(stringResource(if (checking) R.string.master_password_switch_checking else R.string.master_password_switch_confirm))

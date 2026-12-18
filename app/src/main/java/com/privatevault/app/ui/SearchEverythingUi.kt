@@ -341,20 +341,20 @@ internal fun SearchEverythingPanel(
                             index.hit(doc)?.let { hit -> SearchRow(hit, "") { open(doc) } }
                         }
                     }
-                    item(key = "goto-head") { GroupHead(stringResource(R.string.search_go_to), null) }
-                    item(key = "goto") { GoToGrid(onGoTo) }
-                    item(key = "hint") {
-                        Text(stringResource(R.string.sc_search_hint), Modifier.padding(top = 10.dp, bottom = 2.dp),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // What search finds is behind the heading's (i), not a line under the grid.
+                    item(key = "goto-head") {
+                        GroupHead(stringResource(R.string.search_go_to), null,
+                            SettingsInfo(stringResource(R.string.p2s_search_tips_title), stringResource(R.string.sc_search_hint)))
                     }
+                    item(key = "goto") { GoToGrid(onGoTo) }
                 }
+                // The same empty state as the lists: an icon and one line.
                 results.total == 0 -> item(key = "none") {
                     Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.search_no_matches, query.trim()), style = MaterialTheme.typography.titleSmall,
-                            textAlign = TextAlign.Center)
-                        Text(stringResource(R.string.search_no_matches_hint), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TintedIcon(NuvoriIcons.Search, tint(0), size = 48.dp)
+                        Text(stringResource(R.string.search_no_matches, query.trim()), style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 else -> results.shown(shownType).forEach { (group, rows) ->
@@ -442,13 +442,17 @@ private fun TypeChip(text: String, chosen: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GroupHead(label: String, count: Int?) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun GroupHead(label: String, count: Int?, info: SettingsInfo? = null) {
+    // Read as one heading with its count; with an (i), the button stays its own target.
+    val merged = if (info == null) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier
+    Row(Modifier.fillMaxWidth().padding(top = if (info == null) 10.dp else 2.dp, bottom = if (info == null) 2.dp else 0.dp)
+        .then(merged), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).then(if (info == null) Modifier else Modifier.semantics { heading() }),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (info != null) InfoButton(info)
     }
 }
 

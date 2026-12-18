@@ -296,7 +296,8 @@ class DetailLayoutTest {
         }
         compose.onNodeWithText("Example group").performClick()
         val viewport = compose.onNodeWithTag("groupViewport").fetchSemanticsNode().boundsInRoot
-        val delete = compose.onNodeWithText("Delete group").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // Delete group is the red row at the end of the group's page: scroll to it, then it must sit inside the screen.
+        val delete = compose.onNodeWithText("Delete group").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Delete group $delete must stay inside the group screen $viewport",
             delete.top >= viewport.top && delete.bottom <= viewport.bottom)
     }

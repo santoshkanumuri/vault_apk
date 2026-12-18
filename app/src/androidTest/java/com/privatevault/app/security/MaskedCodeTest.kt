@@ -22,9 +22,9 @@ class MaskedCodeTest {
         compose.onNodeWithContentDescription("Copy authenticator code").performClick()
         compose.runOnIdle { assertTrue(copied?.matches(Regex("[0-9]{6}")) == true) }
         compose.onNodeWithText("••• •••").assertIsDisplayed()
-        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithContentDescription("Show code").performClick()
         compose.onNodeWithText("••• •••").assertDoesNotExist()
-        compose.onNodeWithText("Hide").performClick()
+        compose.onNodeWithContentDescription("Hide code").performClick()
         compose.onNodeWithText("••• •••").assertIsDisplayed()
     }
 }

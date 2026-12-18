@@ -171,7 +171,7 @@ internal fun TypeCollection(
                     bySource != LoginSource.ALL -> stringResource(R.string.lists_empty_no_match, label)
                     selectedFolder != null -> stringResource(R.string.lists_empty_folder)
                     else -> stringResource(R.string.lists_empty_none, label)
-                }, if (selectedFolder != null) stringResource(R.string.lists_empty_folder_body) else null,
+                }, null, // An icon, one line and at most one action, the same on every list.
                 Modifier.weight(1f).fillMaxWidth(),
                 actionLabel = if (onAdd != null && selectedFolder == null && bySource == LoginSource.ALL)
                     stringResource(R.string.lists_add_item, type.itemLabel.lowercase(Locale.ROOT)) else null,

@@ -1,7 +1,6 @@
 package com.privatevault.app
 
 import androidx.compose.ui.res.stringResource
-import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.FilledTonalButton
 import com.privatevault.app.controls.TextButton
 import android.graphics.Bitmap
@@ -306,9 +305,7 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
             title = { Text(stringResource(R.string.forget_on_2, (SignInMarks.name(method.provider)).toString(), who.toString(), method.site.toString())) },
             text = { Text(stringResource(R.string.nuvori_stops_reminding_you_about_it_on_a)) },
             confirmButton = {
-                Button(onClick = { viewModel.deleteSignInMethod(method); forget = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.forget)) }
+                DangerConfirmButton(stringResource(R.string.forget), onClick = { viewModel.deleteSignInMethod(method); forget = null })
             },
             dismissButton = { TextButton(onClick = { forget = null }) { Text(stringResource(R.string.cancel)) } })
     }

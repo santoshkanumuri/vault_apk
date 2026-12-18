@@ -173,9 +173,8 @@ internal fun DriveBackupTurnOffRow(viewModel: VaultViewModel) {
     if (confirmOff) AlertDialog(onDismissRequest = { confirmOff = false },
         title = { Text(stringResource(R.string.turn_off_google_drive_backup)) },
         text = { Text(stringResource(R.string.this_phone_stops_making_backups_the_back)) },
-        confirmButton = { TextButton(onClick = { confirmOff = false; viewModel.turnOffDriveBackup() }) {
-            Text(stringResource(R.string.turn_off), color = MaterialTheme.colorScheme.error)
-        } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.turn_off),
+            onClick = { confirmOff = false; viewModel.turnOffDriveBackup() }) },
         dismissButton = { TextButton(onClick = { confirmOff = false }) { Text(stringResource(R.string.cancel)) } })
 }
 

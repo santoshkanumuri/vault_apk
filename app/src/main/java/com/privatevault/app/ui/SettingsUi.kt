@@ -4,6 +4,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.OutlinedButton
+import com.privatevault.app.controls.TextButton
 import android.content.Context
 import android.view.autofill.AutofillManager
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -268,5 +270,30 @@ internal fun SettingsDangerButton(text: String, onClick: () -> Unit, modifier: M
         colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
         border = BorderStroke(1.dp, if (enabled) error else error.copy(alpha = .24f))) {
         SettingsButtonLabel(text, icon)
+    }
+}
+
+/**
+ * The confirm button of a dialog whose action deletes, removes, disconnects or turns something off: filled in the
+ * theme's error colour, so it never looks like an ordinary accent-coloured confirm. Every destructive dialog uses it.
+ */
+@Composable
+internal fun DangerConfirmButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(onClick = onClick, modifier = modifier, enabled = enabled, colors = dangerButtonColors()) {
+        Text(text)
+    }
+}
+
+/** The filled red colours of [DangerConfirmButton], for a confirm whose content is more than a label. */
+@Composable
+internal fun dangerButtonColors(): ButtonColors =
+    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+
+/** A destructive text action beside other text buttons (Discard, Remove link, Clear): error-coloured text. */
+@Composable
+internal fun DangerTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+        Text(text)
     }
 }

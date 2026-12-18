@@ -60,9 +60,8 @@ internal fun PasskeyRequestsSection() {
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.pages_clear_requests_title)) },
         text = { Text(stringResource(R.string.pages_clear_requests_message)) },
-        confirmButton = { TextButton(onClick = { confirmClear = false; PasskeyRequestLog.clear(context) }) {
-            Text(stringResource(R.string.clear_request_history), color = MaterialTheme.colorScheme.error)
-        } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.clear_request_history),
+            onClick = { confirmClear = false; PasskeyRequestLog.clear(context) }) },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } })
 }
 

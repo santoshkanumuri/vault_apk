@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -330,9 +329,7 @@ internal fun CardWalletDetails(
         title = { Text(stringResource(R.string.cw_delete_title, entry.title)) },
         text = { Text(stringResource(R.string.sc_delete_item_text)) },
         confirmButton = {
-            Button(onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.delete)) }
+            DangerConfirmButton(stringResource(R.string.delete), onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() })
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
     )

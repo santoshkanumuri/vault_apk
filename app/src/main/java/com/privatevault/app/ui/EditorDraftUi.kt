@@ -98,7 +98,7 @@ private fun RestoreDraftDialog(kept: EditorDraftData, restore: () -> Unit, disca
             }
         },
         confirmButton = { Button(onClick = restore) { Text(stringResource(R.string.keep_drafts_restore)) } },
-        dismissButton = { TextButton(onClick = discard) { Text(stringResource(R.string.discard)) } })
+        dismissButton = { DangerTextButton(stringResource(R.string.discard), onClick = discard) })
 }
 
 /**

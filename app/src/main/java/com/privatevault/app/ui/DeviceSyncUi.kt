@@ -1270,19 +1270,19 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     color = MaterialTheme.colorScheme.error)
             } },
             confirmButton = {
-                TextButton(onClick = {
+                DangerConfirmButton(if (outdated.isNullOrEmpty()) "Remove" else "Remove anyway", onClick = {
                     removeDeviceId = null
                     viewModel.notify("Removing $name…", StatusKind.PROGRESS)
                     viewModel.removeSyncDevice(deviceId)
-                }) { Text(if (outdated.isNullOrEmpty()) "Remove" else "Remove anyway", color = MaterialTheme.colorScheme.error) }
+                })
             },
             dismissButton = { TextButton(onClick = { removeDeviceId = null }) { Text(stringResource(R.string.cancel)) } })
     }
     if (markLost) AlertDialog(onDismissRequest = { markLost = false },
         title = { Text(stringResource(R.string.mark_as_lost_3, managerName.toString())) },
         text = { Text(stringResource(R.string.this_device_stops_taking_changes_from_yo, managerName.toString())) },
-        confirmButton = { TextButton(onClick = { markLost = false; viewModel.markSyncManagerLost() }) {
-            Text(stringResource(R.string.mark_as_lost), color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { DangerConfirmButton(stringResource(R.string.mark_as_lost),
+            onClick = { markLost = false; viewModel.markSyncManagerLost() }) },
         dismissButton = { TextButton(onClick = { markLost = false }) { Text(stringResource(R.string.cancel)) } })
     if (startNewGroup) AlertDialog(onDismissRequest = { startNewGroup = false },
         title = { Text(stringResource(R.string.start_a_new_group_here)) },
@@ -1318,13 +1318,13 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 if (!canEmpty) Text(stringResource(R.string.to_empty_this_device_sync_first_some_cha),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } },
-        confirmButton = { TextButton(onClick = {
-            leaveGroup = false
-            MembershipNoticeStore.leaveRequestedAt = System.currentTimeMillis()
-            // For a member this also queues the signed leave request for the managing device.
-            viewModel.leaveSyncGroup(emptyItems = !isManager && emptyOnLeave)
-        }) { Text(if (isManager) "Start separate group" else if (emptyOnLeave) "Leave and empty" else "Leave group",
-            color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { DangerConfirmButton(if (isManager) "Start separate group" else if (emptyOnLeave) "Leave and empty" else "Leave group",
+            onClick = {
+                leaveGroup = false
+                MembershipNoticeStore.leaveRequestedAt = System.currentTimeMillis()
+                // For a member this also queues the signed leave request for the managing device.
+                viewModel.leaveSyncGroup(emptyItems = !isManager && emptyOnLeave)
+            }) },
         dismissButton = { TextButton(onClick = { leaveGroup = false }) { Text(stringResource(R.string.cancel)) } })
     }
     transferTargetId?.let { targetId ->

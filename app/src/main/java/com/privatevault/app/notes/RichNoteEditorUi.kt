@@ -96,6 +96,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.privatevault.app.R
+import com.privatevault.app.DangerTextButton
 
 @Composable
 internal fun rememberRichNotePalette(): RichNotePalette {
@@ -433,7 +434,7 @@ private fun LinkDialog(segment: RichTextSegment, onDismiss: () -> Unit) {
         },
         dismissButton = {
             Row {
-                if (existing != null) TextButton(onClick = { segment.removeLink(); onDismiss() }) { Text(stringResource(R.string.remove_link)) }
+                if (existing != null) DangerTextButton(stringResource(R.string.remove_link), onClick = { segment.removeLink(); onDismiss() })
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         },

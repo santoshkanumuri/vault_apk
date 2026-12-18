@@ -67,10 +67,7 @@ internal fun ColumnScope.CardFillContent(cards: List<VaultEntry>, asksForCode: B
         embeddedWarning?.let { item(key = "embedded-browser") { StatusBanner(StatusKind.WARNING, it, title = stringResource(R.string.embedded_browser)) } }
         if (cards.isEmpty()) {
             item(key = "empty") {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    PickerSectionHeader(stringResource(R.string.no_cards_saved_yet))
-                    PickerHint(stringResource(R.string.sc_picker_no_cards))
-                }
+                PickerSectionHeader(stringResource(R.string.no_cards_saved_yet))
             }
         } else {
             if (cards.size > 6) item(key = "search") {
@@ -90,11 +87,12 @@ internal fun ColumnScope.CardFillContent(cards: List<VaultEntry>, asksForCode: B
             }
             item(key = "header") { PickerSectionHeader(if (query.isBlank()) "Your cards" else "${shown.size} matching") }
             items(shown, key = { it.id }) { card -> CardChoiceRow(card, !busy) { onFill(card) } }
-            item(key = "hint") { PickerHint(stringResource(R.string.sc_picker_choose)) }
         }
+        // With no cards, opening Nuvori is the one thing to do here, so it is the filled button.
         item(key = "open-nuvori") {
-            TextButton(onClick = onOpenNuvori, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (cards.isEmpty()) "Open Nuvori to add a card" else "Open Nuvori to manage cards")
+            if (cards.isEmpty()) SettingsPrimaryButton("Open Nuvori to add a card", onClick = onOpenNuvori, icon = NuvoriIcons.Add)
+            else TextButton(onClick = onOpenNuvori, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Open Nuvori to manage cards")
             }
         }
     }

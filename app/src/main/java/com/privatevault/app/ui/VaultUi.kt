@@ -1170,12 +1170,8 @@ private fun EntryCollection(
             }
         }
     } else {
+        // No count line: the count sits beside the screen's title.
         LazyColumn(modifier, state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-            item(key = "count") {
-                Text("${entries.size} ${if (entries.size == 1) tab.type?.itemLabel?.lowercase(Locale.ROOT) ?: "item" else tab.label.lowercase(Locale.ROOT)}",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
-            }
             itemsIndexed(entries, key = { _, item -> item.entry.id }) { index, item ->
                 EntryRowWithActions(item, index, entries.size, item.entry.id == selectedId, false, copy, authenticate,
                     Modifier.animateItemPlacement()) { select(item.entry.id) }
@@ -1368,7 +1364,7 @@ internal fun BackIcon(onClick: () -> Unit) {
     }
 }
 
-/** Calm empty state: tinted icon, one line, and the action that fills it. */
+/** Calm empty state: tinted icon, one line, and the action that fills it. Lists pass no [body]; keep it for a rare case. */
 @Composable
 internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String?, modifier: Modifier,
     actionLabel: String? = null, onAction: (() -> Unit)? = null, tintIndex: Int = 0) {
@@ -1449,12 +1445,7 @@ internal fun CategoryCollection(
                 search.isNotBlank() -> "No matching ${tab.label.lowercase()}"
                 folders.isNotEmpty() -> "No unfiled ${tab.label.lowercase()}"
                 else -> "No ${tab.label.lowercase()} yet"
-            }, when {
-                selectedFolder != null -> "Edit an item to move it here."
-                search.isNotBlank() -> "Try a different name or keyword."
-                folders.isNotEmpty() -> "Open a folder above."
-                else -> null
-            }, Modifier.weight(1f).fillMaxWidth(),
+            }, null, Modifier.weight(1f).fillMaxWidth(),
             actionLabel = if (onAdd != null && search.isBlank() && selectedFolder == null && type != null) "Add ${type.itemLabel.lowercase()}" else null,
             onAction = onAdd, tintIndex = type?.tintIndex ?: 0)
         else EntryCollection(tab, visible, selectedId, select, copy, authenticate, Modifier.weight(1f).fillMaxWidth(), lazyState, scrollState)

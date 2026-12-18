@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The closed list of removed devices under the active ones on Devices & sync. -->
+    <string name="devices_cleanup_removed_count">Removed devices (%1$d)</string>
+</resources>

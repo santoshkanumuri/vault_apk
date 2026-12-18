@@ -889,7 +889,10 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                             markedLost = !isManager && lostManager?.deviceId == device.deviceId)
                     }
                     val removedDevices = memberships.filter { it.status != MemberStatus.ACTIVE.name && it.deviceId != localDevice?.deviceId }
-                    if (removedDevices.isNotEmpty()) HairlineCard(Modifier.fillMaxWidth()) {
+                    // Removed devices are rarely needed: a closed expander under the active list.
+                    if (removedDevices.isNotEmpty()) ExpandableSection(
+                        stringResource(R.string.devices_cleanup_removed_count, removedDevices.size),
+                        Modifier.padding(horizontal = 4.dp)) { HairlineCard(Modifier.fillMaxWidth()) {
                         Column {
                             removedDevices.forEachIndexed { index, device ->
                                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
@@ -903,7 +906,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                                 }
                             }
                         }
-                    }
+                    } }
                     TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (showAdvanced) R.string.devices_layout_hide_details else R.string.devices_layout_show_details))
                     }

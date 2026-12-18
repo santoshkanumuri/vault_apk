@@ -172,7 +172,7 @@ class PickerAndRestoreUiTest {
     }
 
     @Test fun clearMostUsedForgetsTheCountsIncludingWritesStillQueued() {
-        ItemUsageStore.clear(app)
+        ItemUsageStore.resetAll(app)
         repeat(3) { ItemUsageStore.record(app, "login-a") }
         var cleared = false
         compose.setContent {
@@ -186,6 +186,6 @@ class PickerAndRestoreUiTest {
         compose.onNodeWithText("Reset").performClick()
         compose.waitUntil(5_000) { cleared }
         assertEquals(0.0, ItemUsageStore.snapshot(app).score("login-a"), 0.0)
-        ItemUsageStore.clear(app)
+        ItemUsageStore.resetAll(app)
     }
 }

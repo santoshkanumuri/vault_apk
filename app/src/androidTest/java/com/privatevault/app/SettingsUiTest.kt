@@ -62,7 +62,7 @@ class SettingsUiTest {
         compose.setContent {
             MaterialTheme {
                 DeviceSyncState(SyncOverviewText(StatusKind.SUCCESS, "Up to date", "Checked."), 0, 1,
-                    busy = phase.value == DeviceSyncPhase.CONNECTING || phase.value == DeviceSyncPhase.TRANSFERRING) { taps++ }
+                    busy = phase.value == DeviceSyncPhase.CONNECTING || phase.value == DeviceSyncPhase.TRANSFERRING, onSyncNow = { taps++ })
             }
         }
         compose.onNodeWithText("Sync now").performClick()

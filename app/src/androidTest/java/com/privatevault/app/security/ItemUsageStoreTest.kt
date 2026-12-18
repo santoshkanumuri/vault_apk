@@ -11,8 +11,8 @@ import java.io.File
 class ItemUsageStoreTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Before fun start() = ItemUsageStore.clear(context)
-    @After fun end() = ItemUsageStore.clear(context)
+    @Before fun start() = ItemUsageStore.resetAll(context)
+    @After fun end() = ItemUsageStore.resetAll(context)
 
     @Test fun usesSurviveAReadAndAKeyboardPickCountsOnce() {
         assertEquals(0.0, ItemUsageStore.snapshot(context).score("login-a"), 0.0)

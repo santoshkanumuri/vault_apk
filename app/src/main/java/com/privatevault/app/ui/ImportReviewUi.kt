@@ -27,7 +27,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -112,10 +114,13 @@ internal fun PasswordImportReviewPage(preview: PasswordImportPreview, viewModel:
     val canImport = preview.items.filter { it.status == PasswordImportStatus.PASSWORD_DIFFERS }.all { it.decision != null }
     val extras = importExtrasText(preview.extras)
     val scheme = MaterialTheme.colorScheme
+    // Read outside the dialog window, as PhotoViewer does: inside it the insets can read as zero, which would put
+    // the Import button under the navigation bar.
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
     Dialog(onDismissRequest = viewModel::cancelPasswordImport, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize(), color = scheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().padding(safeInsets)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = viewModel::cancelPasswordImport, modifier = Modifier.size(48.dp)) {
                         Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.p2s_import_close), modifier = Modifier.size(22.dp))
@@ -168,7 +173,7 @@ internal fun PasswordImportReviewPage(preview: PasswordImportPreview, viewModel:
                             Text(stringResource(R.string.p2s_import_none_shown), Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
-                        itemsIndexed(visible, key = { _, item -> item.rowId }) { index, item ->
+                        itemsIndexed(visible, key = { _, item -> "login-${item.rowId}" }) { index, item ->
                             ImportLoginRow(item, index, visible.size, viewModel)
                         }
                         importedCardItems(preview.extras.cards, viewModel::setImportedCardSelected)

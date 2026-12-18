@@ -51,7 +51,7 @@ import com.privatevault.app.security.PlainExportKind
 import kotlinx.coroutines.launch
 
 /*
- * Settings > Backup and import: "Export logins (unencrypted CSV)" and "Export codes (unencrypted)". Each asks for the
+ * Settings > Export: "Export logins (unencrypted CSV)" and "Export codes (unencrypted)". Each asks for the
  * master password every time, warns that the file is readable, and writes only to a file the user creates in the
  * system file picker. Codes can also be shown as Google Authenticator transfer QR codes. Cards and notes stay out.
  */
@@ -79,12 +79,16 @@ internal fun PlainExportSection(viewModel: VaultViewModel) {
     val saveLogins = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv"), saved)
     val saveCodes = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain"), saved)
 
-    SettingsSection(stringResource(R.string.plain_export_title), description = stringResource(R.string.plain_export_description)) {
-        SettingsSecondaryButton(stringResource(R.string.plain_export_logins), icon = NuvoriIcons.Download,
-            onClick = { exportKind = PlainExportKind.LOGINS })
-        SettingsSecondaryButton(stringResource(R.string.plain_export_codes), icon = NuvoriIcons.Download,
-            onClick = { exportKind = PlainExportKind.CODES })
-        Text(stringResource(R.string.plain_export_not_included), style = MaterialTheme.typography.bodySmall)
+    // The files aren't encrypted: that warning stays in view; what's left out is behind (i).
+    StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.pages_export_warning))
+    val title = stringResource(R.string.plain_export_title)
+    SettingsGroup(title, info = SettingsInfo(title, infoText(stringResource(R.string.plain_export_description),
+        stringResource(R.string.plain_export_not_included)))) {
+        SettingsRow(stringResource(R.string.plain_export_logins), { exportKind = PlainExportKind.LOGINS }, icon = NuvoriIcons.Password,
+            end = RowEnd.Action)
+        SettingsRowDivider()
+        SettingsRow(stringResource(R.string.plain_export_codes), { exportKind = PlainExportKind.CODES }, icon = NuvoriIcons.Code,
+            end = RowEnd.Action)
     }
 
     exportKind?.let { kind ->

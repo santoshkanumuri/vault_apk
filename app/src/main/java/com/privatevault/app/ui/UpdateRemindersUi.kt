@@ -160,31 +160,17 @@ internal fun UpdateSettingsCard(viewModel: VaultViewModel) {
     }
 }
 
-/** The About page's way into Check for updates: what's installed, or that a new version is ready. */
+/** The About page's way into Check for updates, as a row: what's installed, or that a new version is ready. */
 @Composable
 internal fun CheckForUpdatesRow(open: () -> Unit) {
     val context = LocalContext.current
     val updates by PlayUpdates.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { PlayUpdates.load(context) }
-    val detail = when {
-        UpdateRules.updateWaiting(updates) -> stringResource(R.string.update_reminders_row_ready)
-        updates.installedName.isNotBlank() -> stringResource(R.string.update_reminders_row_version, updates.installedName)
-        else -> null
-    }
-    HairlineCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tappable(pressedScale = .985f, onClick = open)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            SettingsIconBadge(NuvoriIcons.Download)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.update_reminders_row_title), style = MaterialTheme.typography.titleMedium)
-                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp))
-        }
-    }
+    val ready = UpdateRules.updateWaiting(updates)
+    SettingsRow(stringResource(R.string.update_reminders_row_title), open, icon = NuvoriIcons.Download,
+        supporting = if (!ready && updates.installedName.isNotBlank())
+            stringResource(R.string.update_reminders_row_version, updates.installedName) else null,
+        end = if (ready) RowEnd.Chip(StatusKind.INFO, stringResource(R.string.update_reminders_row_ready)) else RowEnd.Chevron)
 }
 
 /**
@@ -200,52 +186,58 @@ internal fun CheckForUpdatesPage(viewModel: VaultViewModel) {
     LaunchedEffect(Unit) { PlayUpdates.load(context) }
     if (!updates.loaded) return
     val installed = stringResource(R.string.update_reminders_installed_value, updates.installedName, updates.installedCode)
+    val versionTitle = stringResource(R.string.update_reminders_version_section)
     if (updates.source != InstallSource.GOOGLE_PLAY) {
-        SettingsSection(stringResource(R.string.update_reminders_version_section)) {
-            if (updates.installedCode > 0) VersionRow(stringResource(R.string.update_reminders_installed_label), installed)
-            Text(stringResource(R.string.update_reminders_not_play), style = MaterialTheme.typography.bodyMedium)
+        if (updates.installedCode > 0) SettingsGroup(versionTitle) {
+            VersionRow(stringResource(R.string.update_reminders_installed_label), installed)
         }
+        SettingsNote(stringResource(R.string.update_reminders_not_play))
         return
     }
     val waiting = UpdateRules.updateWaiting(updates)
-    SettingsSection(stringResource(R.string.update_reminders_version_section)) {
+    val checked = remember(updates.checkedAt) {
+        if (updates.checkedAt > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(updates.checkedAt))
+        else null
+    }
+    // Status first, then the one main action (the update itself) when there is one.
+    when {
+        updates.problem -> StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.update_reminders_problem))
+        waiting && (updates.stage == UpdateStage.AVAILABLE || updates.stage == UpdateStage.NONE) ->
+            StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.update_reminders_ready))
+        waiting -> UpdateStageStatus(updates)
+        updates.checkedAt > 0 -> StatusBanner(kind = StatusKind.SUCCESS, message = stringResource(R.string.update_reminders_up_to_date))
+    }
+    if (waiting && updates.skipped >= updates.availableCode)
+        SettingsNote(stringResource(R.string.pages_updates_skipped))
+    if (waiting) UpdateActions(updates, starter, onSkip = null)
+    SettingsGroup(versionTitle) {
         VersionRow(stringResource(R.string.update_reminders_installed_label), installed)
+        SettingsRowDivider(inset = false)
         VersionRow(stringResource(R.string.update_reminders_latest_label), when {
             waiting -> stringResource(R.string.update_reminders_latest_newer, updates.availableCode)
             updates.checkedAt > 0 -> stringResource(R.string.update_reminders_latest_same)
             else -> stringResource(R.string.update_reminders_latest_unknown)
         })
-        val checked = remember(updates.checkedAt) {
-            if (updates.checkedAt > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(updates.checkedAt))
-            else null
-        }
+        SettingsRowDivider(inset = false)
         VersionRow(stringResource(R.string.update_reminders_checked_label), checked ?: stringResource(R.string.update_reminders_checked_never))
-        when {
-            updates.problem -> StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.update_reminders_problem))
-            waiting && (updates.stage == UpdateStage.AVAILABLE || updates.stage == UpdateStage.NONE) ->
-                Text(stringResource(R.string.update_reminders_ready), style = MaterialTheme.typography.bodyMedium)
-            waiting -> UpdateStageStatus(updates)
-            updates.checkedAt > 0 -> Text(stringResource(R.string.update_reminders_up_to_date), style = MaterialTheme.typography.bodyMedium)
-        }
-        if (waiting && updates.skipped >= updates.availableCode)
-            Text(stringResource(R.string.update_reminders_skipped_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (waiting) UpdateActions(updates, starter, onSkip = null)
-        SettingsSecondaryButton(
-            stringResource(if (updates.checking) R.string.update_reminders_checking else R.string.update_reminders_check_now),
-            onClick = { scope.launch { PlayUpdates.check(context, manual = true) } },
-            icon = NuvoriIcons.Sync, enabled = !updates.checking)
+        SettingsRowDivider(inset = false)
+        SettingsRow(stringResource(if (updates.checking) R.string.update_reminders_checking else R.string.update_reminders_check_now),
+            { scope.launch { PlayUpdates.check(context, manual = true) } }, icon = NuvoriIcons.Sync, end = RowEnd.Action,
+            enabled = !updates.checking)
     }
-    SettingsSection(stringResource(R.string.update_reminders_auto_section)) {
-        SettingsSwitchRow(stringResource(R.string.update_reminders_auto_title), updates.autoCheck,
-            { on -> PlayUpdates.setAutoCheck(context, on) }, description = stringResource(R.string.update_reminders_auto_body))
+    val autoTitle = stringResource(R.string.update_reminders_auto_title)
+    SettingsGroup(stringResource(R.string.update_reminders_auto_section)) {
+        SettingsToggleRow(autoTitle, updates.autoCheck, { on -> PlayUpdates.setAutoCheck(context, on) },
+            icon = NuvoriIcons.History, supporting = stringResource(R.string.pages_updates_auto_supporting),
+            info = SettingsInfo(autoTitle, stringResource(R.string.update_reminders_auto_body)))
     }
 }
 
 /** A label and its value on one line, read as one by screen readers. */
 @Composable
 private fun VersionRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
     }

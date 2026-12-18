@@ -99,10 +99,10 @@ internal fun passwordReuseHint(editingId: String?, password: String, website: St
 /** Settings, next to the exact duplicates check: opens Password health. */
 @Composable
 internal fun PasswordHealthSettingsSection(open: () -> Unit) {
-    SettingsSection(stringResource(R.string.password_health_title),
-        description = stringResource(R.string.password_health_settings_text)) {
-        SettingsSecondaryButton(stringResource(R.string.password_health_open), icon = NuvoriIcons.Shield, onClick = open)
-    }
+    // A row in Settings > Password tools; the page itself opens over the vault.
+    val title = stringResource(R.string.password_health_title)
+    SettingsRow(title, open, icon = NuvoriIcons.Shield, supporting = stringResource(R.string.pages_tools_health_supporting),
+        info = SettingsInfo(title, stringResource(R.string.password_health_settings_text)))
 }
 
 /**

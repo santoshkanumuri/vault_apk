@@ -178,11 +178,12 @@ class PickerAndRestoreUiTest {
         compose.setContent {
             MaterialTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    AutofillPreference(onUsageCleared = { cleared = true })
+                    UseCountsSettings(onUsageCleared = { cleared = true })
                 }
             }
         }
-        compose.onNodeWithText("Clear Most used").performScrollTo().performClick()
+        compose.onNodeWithText("Reset use counts").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").performClick()
         compose.waitUntil(5_000) { cleared }
         assertEquals(0.0, ItemUsageStore.snapshot(app).score("login-a"), 0.0)
         ItemUsageStore.clear(app)

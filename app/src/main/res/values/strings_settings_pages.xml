@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings pages rebuilt with the row kit: short row text, with the longer explanations behind (i). -->
+<resources>
+    <!-- Shared -->
+    <string name="pages_reset">Reset</string>
+    <string name="pages_remove">Remove</string>
+    <string name="pages_show_less">Show less</string>
+    <string name="pages_show_all">Show all %1$d</string>
+
+    <!-- Lock & unlock -->
+    <string name="pages_lock_after_leaving">Auto-lock after leaving</string>
+    <string name="pages_lock_after_leaving_supporting">Screen-off always locks at once</string>
+    <string name="pages_lock_while_open">Auto-lock while open</string>
+    <string name="pages_lock_ask_password">Ask for master password</string>
+    <string name="pages_lock_ask_note">Changing this ends the current fingerprint or face session.</string>
+    <string name="pages_lock_immediately">Immediately</string>
+    <string name="pages_lock_10_seconds">10 seconds</string>
+    <string name="pages_lock_30_seconds">30 seconds</string>
+    <string name="pages_lock_1_minute">1 minute</string>
+    <string name="pages_lock_5_minutes">5 minutes</string>
+    <string name="pages_lock_15_minutes">15 minutes</string>
+    <string name="pages_lock_30_minutes">30 minutes</string>
+    <string name="pages_ask_every_unlock">Every unlock</string>
+    <string name="pages_ask_after_day">After 1 day</string>
+    <string name="pages_ask_after_week">After 1 week</string>
+    <string name="pages_vault_locked">Vault locked</string>
+    <string name="pages_change_password_managing">A new password set here applies to every paired device.</string>
+    <string name="pages_change_password_other">Change it on %1$s, your managing device.</string>
+    <string name="pages_change_password_other_unnamed">Change it on your managing device.</string>
+    <string name="pages_forgot_password_row">Forgot master password</string>
+
+    <!-- Recovery Kit -->
+    <string name="pages_kit_supporting">Paper key if you forget your password</string>
+
+    <!-- Autofill -->
+    <string name="pages_autofill_off_message">Choose Nuvori in Android to fill your logins in apps and sites.</string>
+    <string name="pages_autofill_browsers">Browsers</string>
+    <string name="pages_autofill_browser_settings">Browser autofill settings</string>
+    <string name="pages_autofill_browser_chooser">Browser autofill settings</string>
+    <string name="pages_autofill_in_apps">Passwords &amp; passkeys in apps</string>
+    <string name="pages_autofill_group_filling">Filling</string>
+    <string name="pages_autofill_group_cards">Cards &amp; details</string>
+    <string name="pages_autofill_picker">Account picker</string>
+    <string name="pages_autofill_picker_supporting">List of logins for this app</string>
+    <string name="pages_autofill_keyboard">Keyboard suggestions</string>
+    <string name="pages_autofill_keyboard_supporting">Logins in your keyboard</string>
+    <string name="pages_autofill_how_info">Account picker: after unlocking, Nuvori shows the logins for this app or site right away. Tap one to fill it, or search all your logins.\n\nKeyboard suggestions: after unlocking, your logins appear in the keyboard. Tap the field again if the keyboard closed. Choose another login opens the account picker and asks you to unlock again. Keyboards without inline support show an Android suggestion menu. Codes and password generation use the picker.</string>
+    <string name="pages_single_match_supporting">When only one login fits</string>
+    <string name="pages_single_match_info">When exactly one saved login is linked to the app or website and no other login fits, Nuvori fills it as soon as you unlock and tells you which account it used. Codes, new passwords, in-app pages and pages Nuvori can\'t confirm still show the list.\n\nTurn this off to choose from the list every time, for example to use another account.</string>
+    <string name="pages_copy_code_supporting">Also copies the code for 30 s</string>
+    <string name="pages_copy_code_info">After you pick a login, Nuvori fills its linked authenticator code on the next screen when the app or site has a code field Nuvori recognizes.\n\nWith this on, Nuvori also puts the code on the clipboard for 30 seconds, as a fallback. Your keyboard and the app in front can read the clipboard.</string>
+    <string name="pages_reminders_supporting">Shows which account you used last time</string>
+    <string name="pages_reminders_info">When Nuvori for Windows remembered that you used \"Continue with Google\" or another provider on a site, Autofill there shows \"Last time: Google · your account\". It never fills a password. Tapping it fills only that account, into an empty account field you are in.</string>
+    <string name="pages_saved_sign_ins">Saved sign-ins</string>
+    <string name="pages_cards_supporting">Payment forms</string>
+    <string name="pages_cards_info">Payment forms in apps and supported browsers show \"Unlock to fill a card\". After you unlock, you pick a card, and Nuvori fills its number, name and expiry. The security code fills only while its switch is on, and needs your fingerprint if Nuvori was unlocked over a minute ago.</string>
+    <string name="pages_contact_supporting">Address and contact forms</string>
+    <string name="pages_contact_info">Address and contact forms show \"Unlock to fill your details\". After you unlock, you choose which saved details to fill. The suggestion itself shows none of your details.</string>
+    <string name="pages_without_unlock_info">When on, email, phone, name and address profiles get a separate device-encrypted copy, and forms fill them without unlocking. When off, Nuvori asks you to unlock first.\n\nProfiles sync through the vault, then the copy refreshes here after this device unlocks.</string>
+    <string name="pages_nfc_supporting">Scan a card\'s number by tapping it</string>
+    <string name="pages_nfc_info">When on, tap the NFC icon in the Card label field and hold the card to the phone to read its number. Nuvori never reads the security code and makes no payments.</string>
+    <string name="pages_nfc_no_reader">This phone has no NFC reader. You can still enter cards manually.</string>
+    <string name="pages_nfc_on">NFC card import on</string>
+    <string name="pages_nfc_off">NFC card import off</string>
+    <string name="pages_browser_state_nuvori">Uses Nuvori</string>
+    <string name="pages_browser_state_unverified">Not verified</string>
+    <string name="pages_browser_state_google">Google autofill</string>
+    <string name="pages_browser_state_own">Own autofill</string>
+    <string name="pages_browser_state_cant_tell">Can\'t tell</string>
+    <string name="pages_browser_tap_turn_on">Tap to turn on Nuvori</string>
+    <string name="pages_browser_tap_open">Tap to open its autofill setting</string>
+
+    <!-- Use counts (Appearance) -->
+    <string name="pages_lists_group">Lists</string>
+    <string name="pages_show_use_counts">Show use counts</string>
+    <string name="pages_show_use_counts_supporting">On the Passwords list, on this phone</string>
+    <string name="pages_reset_use_counts_title">Reset use counts?</string>
+    <string name="pages_reset_use_counts_message">Every login starts again at 0 uses, and no login shows Most used until you use it again. Your other devices reset too when they next sync.</string>
+    <string name="pages_use_counts_reset_done">Use counts reset. Your other devices reset when they sync.</string>
+
+    <!-- Quick copy -->
+    <string name="pages_quick_copy_tile_supporting">Copy from Quick Settings</string>
+    <string name="pages_usage_access">Usage access</string>
+    <string name="pages_usage_access_needed">Needs Usage access if Nuvori isn\'t your Autofill service.</string>
+
+    <!-- Passkeys -->
+    <string name="pages_passkeys_use_nuvori">Use Nuvori for passkeys</string>
+    <string name="pages_passkeys_needs_14">Needs Android 14 or newer.</string>
+    <string name="pages_passkeys_only_supporting">Hides Nuvori on sites without a passkey</string>
+    <string name="pages_passkeys_only_info">Android\'s passkey sheet then shows Nuvori only for websites and apps that have a Nuvori passkey.\n\nTo know this while Nuvori is locked, this phone keeps a list of coded site fingerprints, which Nuvori updates when you unlock it. Its key stays in Android\'s secure key storage, and the list holds no site names, accounts or keys. When there is no list yet, or passkeys from your other devices are still on their way, Nuvori shows up as before.\n\nTurn this off to show Nuvori in every passkey sheet and delete the list.</string>
+    <string name="pages_passkeys_troubleshooting">Troubleshooting</string>
+    <string name="pages_passkeys_troubleshooting_supporting">Passkey history and requests</string>
+    <string name="pages_no_requests">No requests yet.</string>
+    <string name="pages_no_requests_info">If an app lists other managers but nothing shows here after you try it, either Nuvori is turned off as a provider (use Use Nuvori for passkeys above), or the app uses Google\'s older sign-in method, which offers only Google\'s own manager.</string>
+    <string name="pages_clear_requests_title">Clear request history?</string>
+    <string name="pages_clear_requests_message">This removes the request list on this device. Your passkeys stay saved.</string>
+
+    <!-- Watch -->
+    <string name="pages_watch_sent_after_change">Codes are sent after each change.</string>
+    <string name="pages_watch_arrive_on_reconnect">Codes arrive when it reconnects to this phone.</string>
+    <string name="pages_watch_connected_off">%1$s is connected.</string>
+    <string name="pages_watch_connect_hint">Connect a Wear OS watch to see your codes there.</string>
+    <string name="pages_watch_sync_now">Sync codes now</string>
+    <string name="pages_watch_connect">Connect watch and sync codes</string>
+    <string name="pages_watch_requirements">Needs Nuvori on a Wear OS watch with a screen lock.</string>
+    <string name="pages_watch_remove_title">Remove codes from watch?</string>
+
+    <!-- Backup & restore -->
+    <string name="pages_backup_restore_first">Next: restore your backup from Google Drive or a .pvault file.</string>
+    <string name="pages_backup_drive_off_supporting">Restore your vault on a new phone if this one is lost.</string>
+    <string name="pages_backup_turn_on">Turn on Google Drive backup</string>
+    <string name="pages_backup_waiting_google">Waiting for Google…</string>
+    <string name="pages_backup_now">Back up now</string>
+    <string name="pages_backup_running">Backing up…</string>
+    <string name="pages_backup_last">Last backup</string>
+    <string name="pages_backup_not_yet">Not yet</string>
+    <string name="pages_backup_chip_running">Backing up</string>
+    <string name="pages_backup_chip_sign_in">Sign in again</string>
+    <string name="pages_backup_chip_attention">Needs attention</string>
+    <string name="pages_interval_hour">Hour</string>
+    <string name="pages_interval_day">Day</string>
+    <string name="pages_interval_week">Week</string>
+    <string name="pages_interval_month">Month</string>
+    <string name="pages_backup_file_export">Export encrypted backup</string>
+    <string name="pages_backup_file_restore">Restore encrypted backup</string>
+    <string name="pages_backup_drive_find">Find backups in Google Drive</string>
+    <string name="pages_backup_drive_looking">Looking in Google Drive…</string>
+    <string name="pages_backup_drive_find_supporting">Sign in with your old phone\'s Google account</string>
+    <string name="pages_backup_turn_off_row">Turn off Google Drive backup</string>
+    <string name="pages_kit_drive_note">Drive backups open with the master password they were made with. A Recovery Kit can open them too.</string>
+
+    <!-- Import -->
+    <string name="pages_import_first">Next: choose a password CSV or a Bitwarden JSON export. You review the accounts before saving.</string>
+    <string name="pages_import_passwords_row">Passwords from a browser or manager</string>
+    <string name="pages_import_passwords_supporting">Browser CSV or Bitwarden JSON</string>
+    <string name="pages_import_passkeys_row">Passkeys from another manager</string>
+    <string name="pages_import_passkeys_waiting">Waiting for password manager…</string>
+    <string name="pages_import_codes_scan_supporting">Google Authenticator: Transfer accounts › Export</string>
+    <string name="pages_import_codes_review">Originals stay in the other app.</string>
+    <string name="pages_import_codes_accounts">Accounts to import</string>
+    <string name="pages_import_codes_pages">%1$d of %2$d QR pages scanned</string>
+    <string name="pages_import_status_new">New</string>
+    <string name="pages_import_status_saved">Already saved</string>
+    <string name="pages_import_status_conflict">Different setup key, skipped</string>
+
+    <!-- Export -->
+    <string name="pages_export_warning">These files aren\'t encrypted.</string>
+
+    <!-- Password tools -->
+    <string name="pages_tools_health_supporting">Reused, weak and old passwords</string>
+    <string name="pages_tools_duplicates">Find exact duplicates</string>
+
+    <!-- Appearance -->
+    <string name="pages_light_on">Light mode on</string>
+    <string name="pages_dark_on">Dark mode on</string>
+    <string name="pages_colors_pending">Other devices get these colors after they sync.</string>
+
+    <!-- Recently deleted -->
+    <plurals name="pages_trash_kept_days">
+        <item quantity="one">Kept for %d day</item>
+        <item quantity="other">Kept for %d days</item>
+    </plurals>
+
+    <!-- Sign-ins -->
+    <string name="pages_signins_title">Sign-ins</string>
+    <string name="pages_signins_intro">The sign-in button you used on each site.</string>
+    <string name="pages_signins_empty">Save a sign-in from Nuvori for Windows to see it here.</string>
+
+    <!-- About -->
+    <string name="pages_about_version">Version %1$s</string>
+    <string name="pages_about_audit">No independent security audit yet.</string>
+    <string name="pages_about_protects">How Nuvori protects you</string>
+
+    <!-- Check for updates -->
+    <string name="pages_updates_auto_supporting">Asks Google Play at most every 6 hours</string>
+    <string name="pages_updates_skipped">You skipped this version.</string>
+</resources>

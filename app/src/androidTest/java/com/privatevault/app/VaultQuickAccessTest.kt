@@ -28,10 +28,14 @@ class VaultQuickAccessTest {
         val preferences = context.getSharedPreferences("vault_preferences", android.content.Context.MODE_PRIVATE)
         val previous = preferences.getBoolean("autofill_keyboard_suggestions", true)
         try {
+            // Start from keyboard suggestions, so each option's label shows only once (the row shows the current one).
+            preferences.edit().putBoolean("autofill_keyboard_suggestions", true).commit()
             compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { AutofillPreference() } } }
-            compose.onNodeWithText("Account picker").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithText("How logins appear").performScrollTo().performClick()
+            compose.onNodeWithText("Account picker").performClick()
             compose.runOnIdle { assertFalse(preferences.getBoolean("autofill_keyboard_suggestions", true)) }
-            compose.onNodeWithText("Keyboard suggestions").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithText("How logins appear").performScrollTo().performClick()
+            compose.onNodeWithText("Keyboard suggestions").performClick()
             compose.runOnIdle { assertTrue(preferences.getBoolean("autofill_keyboard_suggestions", false)) }
         } finally { preferences.edit().putBoolean("autofill_keyboard_suggestions", previous).commit() }
     }

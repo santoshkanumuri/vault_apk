@@ -40,18 +40,19 @@ internal fun CodeAppDetectionPreference() {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    SettingsSwitchRow(stringResource(R.string.suggest_codes_for_the_previous_app), enabled, {
+    val title = stringResource(R.string.suggest_codes_for_the_previous_app)
+    SettingsToggleRow(title, enabled, {
         enabled = it
         prefs.edit().putBoolean("code_app_detection", it).apply()
-    })
+    }, icon = NuvoriIcons.Code, info = SettingsInfo(title, stringResource(R.string.when_nuvori_is_your_autofill_service_the)))
     if (enabled) {
-        Text(stringResource(R.string.when_nuvori_is_your_autofill_service_the), style = MaterialTheme.typography.bodySmall)
-        if (!granted) {
-            StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.if_you_use_another_autofill_service_allo))
-            SettingsSecondaryButton(stringResource(R.string.allow_usage_access), onClick = {
-                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            })
-        } else StatusChip(StatusKind.SUCCESS, stringResource(R.string.usage_access_allowed))
+        SettingsRowDivider()
+        // Why Usage access may be needed stays in view while it is missing.
+        if (!granted) SettingsRow(stringResource(R.string.allow_usage_access), {
+            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}")))
+        }, icon = NuvoriIcons.Activity, supporting = stringResource(R.string.pages_usage_access_needed), end = RowEnd.External)
+        else SettingsRow(stringResource(R.string.pages_usage_access), onClick = null, icon = NuvoriIcons.Activity,
+            end = RowEnd.Chip(StatusKind.SUCCESS, stringResource(R.string.usage_access_allowed), chevron = false))
     }
 }
 

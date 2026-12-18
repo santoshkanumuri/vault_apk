@@ -34,18 +34,14 @@ import java.util.Date
 private val backupDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)
 private val backupDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
 
-private fun intervalLabel(interval: Long) = when (interval) {
-    DriveBackupPlan.HOUR -> "Hour"
-    DriveBackupPlan.DAY -> "Day"
-    DriveBackupPlan.WEEK -> "Week"
-    else -> "Month"
-}
-
-private fun intervalSentence(interval: Long) = when (interval) {
-    DriveBackupPlan.HOUR -> "every hour"
-    DriveBackupPlan.DAY -> "every day"
-    DriveBackupPlan.WEEK -> "every week"
-    else -> "every month"
+@Composable
+private fun intervalChoices(): List<SettingsChoice<Long>> = DriveBackupPlan.INTERVALS.map { interval ->
+    SettingsChoice(interval, stringResource(when (interval) {
+        DriveBackupPlan.HOUR -> R.string.pages_interval_hour
+        DriveBackupPlan.DAY -> R.string.pages_interval_day
+        DriveBackupPlan.WEEK -> R.string.pages_interval_week
+        else -> R.string.pages_interval_month
+    }))
 }
 
 /**
@@ -85,78 +81,67 @@ private fun rememberDriveSignIn(viewModel: VaultViewModel, onSignedIn: suspend (
     return waiting to start
 }
 
+/**
+ * Scheduled `.pvault` backups to the hidden Nuvori folder in the user's Google Drive: a status row, Back up now (the
+ * page's main button while backups are on; [primary] false makes it and Turn on outlined, when another action leads
+ * the page), how often, and Check a backup. Turn off is [DriveBackupTurnOffRow], last on the page.
+ */
 @Composable
-private fun IntervalChips(selected: Long, onSelect: (Long) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DriveBackupPlan.INTERVALS.forEach { option ->
-            FilterChip(selected = selected == option, onClick = { if (selected != option) onSelect(option) },
-                label = { Text(intervalLabel(option)) }, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-/** Scheduled `.pvault` backups to the hidden Nuvori folder in the user's Google Drive. */
-@Composable
-internal fun DriveBackupCard(viewModel: VaultViewModel) {
+internal fun DriveBackupCard(viewModel: VaultViewModel, primary: Boolean = true) {
     val status by viewModel.driveBackupStatus.collectAsStateWithLifecycle()
     var chosenInterval by remember { mutableLongStateOf(DriveBackupPlan.DEFAULT_INTERVAL) }
     var askPassword by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
-    var confirmOff by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(status.lastBackupAt) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
     // Turning on asks for the master password next; signing in again only retries the backup.
     val (waiting, signIn) = rememberDriveSignIn(viewModel) {
         if (status.enabled) viewModel.backUpToDriveNow() else askPassword = true
     }
-
-    val (chipKind, chipLabel) = when {
-        status.running -> StatusKind.PROGRESS to "Backing up"
-        status.needsSignIn -> StatusKind.WARNING to "Sign in again"
-        status.lastError != null -> StatusKind.WARNING to "Needs attention"
-        else -> StatusKind.SUCCESS to "On"
+    val title = stringResource(R.string.google_drive_backup)
+    val about = SettingsInfo(title, infoText(stringResource(R.string.nuvori_saves_an_encrypted_backup_in_a_hi),
+        stringResource(R.string.backups_run_while_nuvori_is_unlocked_if)))
+    val everyTitle = stringResource(R.string.back_up_every)
+    val button: @Composable (String, androidx.compose.ui.graphics.vector.ImageVector, Boolean, () -> Unit) -> Unit = { label, icon, enabled, onClick ->
+        if (primary) SettingsPrimaryButton(label, onClick = onClick, icon = icon, enabled = enabled)
+        else SettingsSecondaryButton(label, onClick = onClick, icon = icon, enabled = enabled)
     }
-    HairlineCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsIconBadge(NuvoriIcons.Cloud)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.google_drive_backup), modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium)
-                    Text(if (status.enabled && status.account.isNotEmpty()) status.account
-                        else "Restore your vault on a new phone if this one is lost.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (status.enabled) StatusChip(chipKind, chipLabel)
-            }
-            if (!status.enabled) {
-                Text(stringResource(R.string.nuvori_saves_an_encrypted_backup_in_a_hi),
-                    style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.back_up_every), style = MaterialTheme.typography.labelLarge)
-                IntervalChips(chosenInterval) { chosenInterval = it }
-                Text(stringResource(R.string.backups_run_while_nuvori_is_unlocked_if),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SettingsPrimaryButton(if (waiting) "Waiting for Google…" else "Turn on Google Drive backup",
-                    onClick = signIn, icon = NuvoriIcons.Cloud, enabled = !waiting)
-            } else {
-                if (status.needsSignIn) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
-                    message = stringResource(R.string.access_was_removed_or_expired_your_vault),
-                    actionLabel = if (waiting) null else "Sign in again", onAction = signIn)
-                else status.lastError?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.last_backup_didn_t_finish), message = it) }
-                RecoveryKitDriveNote(viewModel)
-                Text("Last backup: " + if (status.lastBackupAt > 0) relativeTime(status.lastBackupAt, now) else "not yet",
-                    style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.back_up_every), style = MaterialTheme.typography.labelLarge)
-                IntervalChips(status.interval, viewModel::setDriveBackupInterval)
-                Text(stringResource(R.string.backs_up_while_nuvori_is_unlocked_a_back, (intervalSentence(status.interval)).toString()),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SettingsPrimaryButton(if (status.running) "Backing up…" else "Back up now", icon = NuvoriIcons.Upload,
-                    enabled = !status.running, onClick = viewModel::backUpToDriveNow)
-                DriveBackupCheckSection(viewModel, status, now)
-                SettingsSecondaryButton(stringResource(R.string.turn_off), icon = NuvoriIcons.LogOut, onClick = { confirmOff = true })
-            }
+    if (!status.enabled) {
+        SettingsGroup(null) {
+            SettingsRow(title, onClick = null, icon = NuvoriIcons.Cloud, supporting = stringResource(R.string.pages_backup_drive_off_supporting),
+                end = RowEnd.Value(stringResource(R.string.settings_value_off), chevron = false), info = about)
+            SettingsRowDivider()
+            SettingsChoiceRow(everyTitle, chosenInterval, intervalChoices(), onSelect = { chosenInterval = it }, icon = NuvoriIcons.History)
         }
+        button(stringResource(if (waiting) R.string.pages_backup_waiting_google else R.string.pages_backup_turn_on),
+            NuvoriIcons.Cloud, !waiting, signIn)
+    } else {
+        val (chipKind, chipLabel) = when {
+            status.running -> StatusKind.PROGRESS to stringResource(R.string.pages_backup_chip_running)
+            status.needsSignIn -> StatusKind.WARNING to stringResource(R.string.pages_backup_chip_sign_in)
+            status.lastError != null -> StatusKind.WARNING to stringResource(R.string.pages_backup_chip_attention)
+            else -> StatusKind.SUCCESS to stringResource(R.string.settings_value_on)
+        }
+        button(stringResource(if (status.running) R.string.pages_backup_running else R.string.pages_backup_now),
+            NuvoriIcons.Upload, !status.running) { viewModel.backUpToDriveNow() }
+        // Problems are live status: kept in view above the rows.
+        if (status.needsSignIn) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
+            message = stringResource(R.string.access_was_removed_or_expired_your_vault),
+            actionLabel = if (waiting) null else stringResource(R.string.pages_backup_chip_sign_in), onAction = signIn)
+        else status.lastError?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.last_backup_didn_t_finish), message = it) }
+        RecoveryKitDriveNote(viewModel)
+        SettingsGroup(null) {
+            SettingsRow(title, onClick = null, icon = NuvoriIcons.Cloud, supporting = status.account.ifEmpty { null },
+                end = RowEnd.Chip(chipKind, chipLabel, chevron = false), info = about)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.pages_backup_last), onClick = null, icon = NuvoriIcons.Upload,
+                end = RowEnd.Value(if (status.lastBackupAt > 0) relativeTime(status.lastBackupAt, now)
+                    else stringResource(R.string.pages_backup_not_yet), chevron = false))
+            SettingsRowDivider()
+            SettingsChoiceRow(everyTitle, status.interval, intervalChoices(), onSelect = { viewModel.setDriveBackupInterval(it) },
+                icon = NuvoriIcons.History)
+        }
+        DriveBackupCheckSection(viewModel, status, now)
     }
     if (askPassword) AlertDialog(
         modifier = backupDialogModifier,
@@ -173,10 +158,24 @@ internal fun DriveBackupCard(viewModel: VaultViewModel) {
         }) { Text(stringResource(R.string.turn_on)) } },
         dismissButton = { TextButton(onClick = { askPassword = false; password = "" }) { Text(stringResource(R.string.cancel)) } }
     )
+}
+
+/** Turn off Google Drive backup: a red row, last on the Backup page, while backups are on. Asks first. */
+@Composable
+internal fun DriveBackupTurnOffRow(viewModel: VaultViewModel) {
+    val status by viewModel.driveBackupStatus.collectAsStateWithLifecycle()
+    var confirmOff by remember { mutableStateOf(false) }
+    if (!status.enabled) return
+    SettingsGroup(null) {
+        SettingsRow(stringResource(R.string.pages_backup_turn_off_row), { confirmOff = true }, icon = NuvoriIcons.LogOut,
+            end = RowEnd.Action, danger = true)
+    }
     if (confirmOff) AlertDialog(onDismissRequest = { confirmOff = false },
         title = { Text(stringResource(R.string.turn_off_google_drive_backup)) },
         text = { Text(stringResource(R.string.this_phone_stops_making_backups_the_back)) },
-        confirmButton = { TextButton(onClick = { confirmOff = false; viewModel.turnOffDriveBackup() }) { Text(stringResource(R.string.turn_off)) } },
+        confirmButton = { TextButton(onClick = { confirmOff = false; viewModel.turnOffDriveBackup() }) {
+            Text(stringResource(R.string.turn_off), color = MaterialTheme.colorScheme.error)
+        } },
         dismissButton = { TextButton(onClick = { confirmOff = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
@@ -193,11 +192,12 @@ internal fun DriveRestoreSection(viewModel: VaultViewModel, primary: Boolean) {
     // Use Recovery Kit instead (SPEC 5.3): the key field replaces the password field.
     var withKit by remember { mutableStateOf(false) }
     val (waiting, signIn) = rememberDriveSignIn(viewModel) { viewModel.findDriveBackups() }
-    SettingsSection(stringResource(R.string.restore_from_google_drive),
-        description = stringResource(R.string.use_a_backup_that_nuvori_saved_in_your_g)) {
-        val label = if (waiting) "Looking in Google Drive…" else "Find backups in Google Drive"
-        if (primary) SettingsPrimaryButton(label, icon = NuvoriIcons.Cloud, enabled = !waiting, onClick = signIn)
-        else SettingsSecondaryButton(label, icon = NuvoriIcons.Cloud, enabled = !waiting, onClick = signIn)
+    val label = stringResource(if (waiting) R.string.pages_backup_drive_looking else R.string.pages_backup_drive_find)
+    // First run: the page's one main button. Otherwise a row in its own group.
+    if (primary) SettingsPrimaryButton(label, icon = NuvoriIcons.Cloud, enabled = !waiting, onClick = signIn)
+    else SettingsGroup(stringResource(R.string.restore_from_google_drive)) {
+        SettingsRow(label, signIn, icon = NuvoriIcons.Cloud, enabled = !waiting, end = RowEnd.Action,
+            supporting = stringResource(R.string.pages_backup_drive_find_supporting))
     }
     val found = backups ?: return
     LaunchedEffect(found) { selected = found.firstOrNull() }

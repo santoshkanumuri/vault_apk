@@ -128,8 +128,10 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
     var forget by remember { mutableStateOf<TrashedEntry?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.loadTrash() }
-    SettingsSection(stringResource(R.string.recently_deleted),
-        description = stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS)) {
+    val title = stringResource(R.string.recently_deleted)
+    SettingsSection(title,
+        description = LocalContext.current.resources.getQuantityString(R.plurals.pages_trash_kept_days, TrashedEntry.DAYS, TrashedEntry.DAYS),
+        info = SettingsInfo(title, stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS))) {
         if (items.isEmpty() && passkeys.isEmpty()) Text(stringResource(R.string.nothing_deleted_recently), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         items.forEachIndexed { index, item ->

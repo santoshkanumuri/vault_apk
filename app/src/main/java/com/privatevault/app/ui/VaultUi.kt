@@ -2134,22 +2134,6 @@ private fun GroupEntryDetails(
 }
 
 @Composable
-private fun SecurityChoices(title: String, explanation: String, selected: Long, choices: List<Pair<Long, String>>,
-    footnote: String? = null, onSelect: (Long) -> Unit) {
-    SettingsSection(title, description = explanation) {
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
-            choices.forEach { (value, label) ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == value, role = Role.RadioButton, onClick = { onSelect(value) }), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selected == value, onClick = null)
-                    Text(label, Modifier.padding(start = 12.dp))
-                }
-            }
-        }
-        if (footnote != null) Text(footnote, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
     copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, openPasswordHealth: (() -> Unit)? = null,
     close: () -> Unit) {
@@ -2170,6 +2154,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         else -> startPage
     }) }
     var pendingInterval by remember { mutableStateOf<Long?>(null) }
+    var confirmRemoveWatchCodes by remember { mutableStateOf(false) }
     // A page opened from a link on another page (Import > Restore a backup) goes back to that page.
     var returnTo by remember { mutableStateOf<String?>(null) }
     var authenticatorPages by remember { mutableStateOf<Map<Int, com.privatevault.app.security.AuthenticatorTransferPage>>(emptyMap()) }
@@ -2199,9 +2184,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         }
     }
     LaunchedEffect(page) {
-        if (page == "Passkeys") viewModel.refreshPasskeys()
-        if (page == "Watch codes") viewModel.refreshWatchConnection()
-        if (page != "Import authenticator codes") {
+        if (page == SettingsPages.PASSKEYS) viewModel.refreshPasskeys()
+        if (page == SettingsPages.WATCH) viewModel.refreshWatchConnection()
+        if (page != SettingsPages.IMPORT_CODES) {
             authenticatorPages = emptyMap(); authenticatorError = null; authenticatorSkipped = emptyList()
             oneAuthUri = null; oneAuthPassword = ""
         }
@@ -2319,25 +2304,44 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             PickerAction.PHOTO, PickerAction.OTHER -> Unit
         }
     }
-    val browserImportContent: @Composable () -> Unit = {
-        SettingsSection(stringResource(R.string.import_passwords),
-            description = stringResource(R.string.choose_a_password_csv_from_a_browser_or)) {
-            StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.export_files_contain_readable_passwords))
-            val chooseExport = {
-                viewModel.externalFlowActive = true
-                importPasswords.launch(arrayOf("text/*", "application/csv", "application/json", "application/vnd.ms-excel", "application/octet-stream"))
+    val chooseExport = {
+        viewModel.externalFlowActive = true
+        importPasswords.launch(arrayOf("text/*", "application/csv", "application/json", "application/vnd.ms-excel", "application/octet-stream"))
+    }
+    val importPasskeys: () -> Unit = {
+        transferBusy = true
+        viewModel.externalFlowActive = true
+        transferScope.launch {
+            try {
+                val manager = androidx.credentials.providerevents.ProviderEventsManager.create(context)
+                val request = androidx.credentials.providerevents.transfer.ImportCredentialsRequest(
+                    credentialTypes = setOf(androidx.credentials.providerevents.transfer.CredentialTypes.CREDENTIAL_TYPE_PUBLIC_KEY),
+                    knownExtensions = emptySet()
+                )
+                val response = manager.importCredentials(context, request)
+                // The vault may have locked while the other manager was open: say so.
+                if (viewModel.externalScreenReturned()) viewModel.previewCredentialTransfer(
+                    response.response.responseJson,
+                    response.callingAppInfo.packageName
+                )
+            } catch (error: androidx.credentials.providerevents.exception.ImportCredentialsException) {
+                viewModel.credentialTransferFailed(
+                    error is androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
+                )
+            } catch (_: Exception) {
+                viewModel.credentialTransferFailed(false)
+            } finally {
+                viewModel.externalFlowActive = false
+                transferBusy = false
+                viewModel.touch()
             }
-            if (initialImportChoice == FirstRunChoice.BROWSER_IMPORT)
-                SettingsPrimaryButton(stringResource(R.string.choose_password_export), onClick = chooseExport, icon = NuvoriIcons.Import)
-            else SettingsSecondaryButton(stringResource(R.string.choose_password_export), onClick = chooseExport, icon = NuvoriIcons.Import)
         }
     }
 
     // Back goes one level up: a sub-page to its page, a page to the Settings list. A page that
     // Settings was opened on (from Home, search or a banner) closes Settings again.
     val back: () -> Unit = {
-        if (page == SettingsPages.CONFIRM_INTERVAL) { page = SettingsPages.SECURITY; pendingInterval = null }
-        else if (page == null || page == startPage && startPage != null) close()
+        if (page == null || page == startPage && startPage != null) close()
         else {
             val up = SettingsPages.parent(page)
             page = up ?: returnTo
@@ -2371,247 +2375,245 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     pairedDevices = pairedDevices.count { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
                 )) { returnTo = null; page = it }
             }
-            if (page == "Appearance") {
-                SettingsSection(stringResource(R.string.theme), description = stringResource(R.string.choose_how_nuvori_looks_on_this_device)) {
-                    SettingsSwitchRow(stringResource(R.string.light_mode), lightMode, { on ->
-                        viewModel.setLightMode(on)
-                        viewModel.notify(if (on) "Light mode on" else "Dark mode on", StatusKind.SUCCESS)
-                    },
-                        description = stringResource(R.string.turn_off_for_a_black_background))
-                }
+            if (page == SettingsPages.APPEARANCE) {
                 val siteIconContext = androidx.compose.ui.platform.LocalContext.current
-                SettingsSection(stringResource(R.string.icons)) {
-                    SettingsSwitchRow(stringResource(R.string.website_icons), SiteIconSettings.enabled(siteIconContext), { on ->
+                SettingsGroup(null) {
+                    SettingsChoiceRow(stringResource(R.string.theme), lightMode, listOf(
+                        SettingsChoice(false, stringResource(R.string.settings_value_dark)),
+                        SettingsChoice(true, stringResource(R.string.settings_value_light)),
+                    ), onSelect = { on ->
+                        viewModel.setLightMode(on)
+                        viewModel.notify(context.getString(if (on) R.string.pages_light_on else R.string.pages_dark_on), StatusKind.SUCCESS)
+                    }, icon = if (lightMode) NuvoriIcons.Sun else NuvoriIcons.Moon)
+                    SettingsRowDivider()
+                    val iconsTitle = stringResource(R.string.website_icons)
+                    SettingsToggleRow(iconsTitle, SiteIconSettings.enabled(siteIconContext), { on ->
                         SiteIconSettings.set(siteIconContext, on)
-                    },
-                        description = stringResource(R.string.logos_for_popular_sites_are_built_in_ico))
+                    }, icon = NuvoriIcons.Palette,
+                        info = SettingsInfo(iconsTitle, stringResource(R.string.logos_for_popular_sites_are_built_in_ico)))
                 }
                 val storedAppearance by viewModel.appearance.collectAsStateWithLifecycle()
                 AppearanceColorSections(storedAppearance.appearance.accent, storedAppearance.appearance.surface,
                     pendingSyncNote = storedAppearance.pendingSync && pairedDevices.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name }) { accent, surface ->
                     viewModel.setAppearance(accent, surface)
                 }
+                // Use counts moved here from Autofill; Reset use counts is red and last on the page.
+                UseCountsSettings(onUsageCleared = {
+                    viewModel.notify(context.getString(R.string.pages_use_counts_reset_done), StatusKind.SUCCESS)
+                })
             }
-            if (page == "Recently deleted") RecentlyDeletedPage(viewModel)
-            if (page == "Sign-ins") SignInMethodsPage(viewModel)
+            if (page == SettingsPages.RECENTLY_DELETED) RecentlyDeletedPage(viewModel)
+            if (page == SettingsPages.SIGN_INS) SignInMethodsPage(viewModel)
             if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
                 joiningExisting = initialImportChoice == FirstRunChoice.JOIN)
             if (page == SettingsPages.HELP) HelpPage { destination ->
                 if (destination == "Vault") close() else page = SettingsPages.canonical(destination)
             }
-            if (page == "Passkeys") {
-                SettingsSection(stringResource(R.string.set_up_passkeys),
-                    description = stringResource(R.string.create_passkeys_from_a_supported_website)) {
+            if (page == SettingsPages.PASSKEYS) {
+                val useTitle = stringResource(R.string.pages_passkeys_use_nuvori)
+                val useInfo = SettingsInfo(useTitle, infoText(stringResource(R.string.create_passkeys_from_a_supported_website),
+                    stringResource(R.string.supports_es256_passkeys_for_websites_and)))
+                SettingsGroup(null) {
+                    // The same Android screen as Autofill's Passwords & passkeys in apps. Before Android 14 the row is
+                    // off and says why.
                     if (android.os.Build.VERSION.SDK_INT >= 34) {
-                        SettingsPrimaryButton(stringResource(R.string.enable_nuvori_for_passwords_and_passkeys), icon = NuvoriIcons.Passkey, onClick = {
+                        SettingsRow(useTitle, icon = NuvoriIcons.Passkey, end = RowEnd.External, info = useInfo, onClick = {
                             runCatching { androidx.credentials.CredentialManager.create(context).createSettingsPendingIntent().send() }
                         })
-                    } else StatusBanner(kind = StatusKind.INFO,
-                        message = stringResource(R.string.creating_and_using_passkeys_requires_and))
-                }
-                SettingsGroup(null) {
+                        SettingsRowDivider()
+                        PasskeySheetSection { viewModel.refreshPasskeys() }
+                    } else SettingsRow(useTitle, onClick = null, icon = NuvoriIcons.Passkey, enabled = false, end = RowEnd.Action,
+                        supporting = stringResource(R.string.pages_passkeys_needs_14), info = useInfo)
+                    SettingsRowDivider()
                     SettingsRow(stringResource(R.string.settings_passkeys_import_row), { returnTo = page; page = SettingsPages.IMPORT },
                         icon = NuvoriIcons.Import)
                 }
-                // Manager view: icon, site and account per passkey, details on tap; then the ledger and the requests.
+                // Manager view: icon, site and account per passkey, details on tap; then, folded away, the ledger and the requests.
                 val passkeyPage by viewModel.passkeyPage.collectAsStateWithLifecycle()
                 SavedPasskeysSection(passkeyPage) { info ->
                     deletePasskey = com.privatevault.app.data.PasskeySummary(info.id, info.rpId, info.username, info.createdAt)
                 }
-                PasskeyHistorySection(passkeyPage.history, viewModel::clearPasskeyHistory)
-                if (android.os.Build.VERSION.SDK_INT >= 34) PasskeySheetSection { viewModel.refreshPasskeys() }
-                if (android.os.Build.VERSION.SDK_INT >= 34) PasskeyRequestsSection()
-            }
-            if (page == "Import authenticator codes") {
-                SettingsSection(stringResource(R.string.choose_an_export),
-                    description = stringResource(R.string.in_google_authenticator_choose_transfer)) {
-                    SettingsPrimaryButton(stringResource(R.string.scan_transfer_qr), icon = NuvoriIcons.Scan, onClick = {
-                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) authenticatorScanner = true
-                        else authenticatorPermission.launch(android.Manifest.permission.CAMERA)
-                    })
-                    SettingsSecondaryButton(stringResource(R.string.choose_qr_image), icon = Icons.Outlined.PhotoLibrary,
-                        onClick = { viewModel.externalFlowActive = true; authenticatorImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                    SettingsSecondaryButton(stringResource(R.string.choose_oneauth_json_or_totp_text_file), icon = Icons.Outlined.Description,
-                        onClick = { viewModel.externalFlowActive = true; authenticatorFile.launch(arrayOf("application/json", "text/plain", "text/*", "application/octet-stream")) })
-                    Text(stringResource(R.string.you_can_also_scan_a_standard_totp_setup), style = MaterialTheme.typography.bodySmall)
-                    StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.plaintext_totp_files_contain_readable_se))
-                    authenticatorError?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
-                    SkippedCodesList(authenticatorSkipped)
+                var troubleshooting by rememberSaveable { mutableStateOf(false) }
+                SettingsGroup(null) {
+                    SettingsExpanderRow(stringResource(R.string.pages_passkeys_troubleshooting), troubleshooting,
+                        { troubleshooting = !troubleshooting }, icon = NuvoriIcons.Wrench,
+                        supporting = stringResource(R.string.pages_passkeys_troubleshooting_supporting))
                 }
+                if (troubleshooting) {
+                    PasskeyHistorySection(passkeyPage.history, viewModel::clearPasskeyHistory)
+                    if (android.os.Build.VERSION.SDK_INT >= 34) PasskeyRequestsSection()
+                }
+            }
+            if (page == SettingsPages.IMPORT_CODES) {
+                val exportTitle = stringResource(R.string.choose_an_export)
+                SettingsGroup(exportTitle, info = SettingsInfo(exportTitle, infoText(stringResource(R.string.in_google_authenticator_choose_transfer),
+                    stringResource(R.string.you_can_also_scan_a_standard_totp_setup)))) {
+                    SettingsRow(stringResource(R.string.scan_transfer_qr), icon = NuvoriIcons.Scan, end = RowEnd.Action,
+                        supporting = stringResource(R.string.pages_import_codes_scan_supporting), onClick = {
+                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) authenticatorScanner = true
+                            else authenticatorPermission.launch(android.Manifest.permission.CAMERA)
+                        })
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.choose_qr_image), icon = Icons.Outlined.PhotoLibrary, end = RowEnd.Action,
+                        onClick = { viewModel.externalFlowActive = true; authenticatorImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.choose_oneauth_json_or_totp_text_file), icon = Icons.Outlined.Description, end = RowEnd.Action,
+                        onClick = { viewModel.externalFlowActive = true; authenticatorFile.launch(arrayOf("application/json", "text/plain", "text/*", "application/octet-stream")) })
+                }
+                // A security warning about plaintext files: kept in view.
+                SettingsNote(stringResource(R.string.plaintext_totp_files_contain_readable_se), warning = true)
+                authenticatorError?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+                SkippedCodesList(authenticatorSkipped)
                 if (authenticatorPages.isNotEmpty()) {
                     val expected = authenticatorPages.values.first().batchSize
                     // A file or single QR is one complete batch: "1 of 1 QR page scanned" would be wrong for a file.
-                    SettingsSection(if (expected == 1) "Accounts to import" else "${authenticatorPages.size} of $expected QR pages scanned") {
+                    SettingsSection(if (expected == 1) stringResource(R.string.pages_import_codes_accounts)
+                        else stringResource(R.string.pages_import_codes_pages, authenticatorPages.size, expected),
+                        description = stringResource(R.string.pages_import_codes_review),
+                        info = SettingsInfo(stringResource(R.string.import_codes), stringResource(R.string.review_these_accounts_before_saving_impo))) {
                         val accounts = authenticatorPages.toSortedMap().values.flatMap { it.accounts }
                         val statuses = remember(authenticatorPages, savedAuthenticatorEntries) {
                             com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
                         }
+                        val newLabel = stringResource(R.string.pages_import_status_new)
+                        val savedLabel = stringResource(R.string.pages_import_status_saved)
+                        val conflictLabel = stringResource(R.string.pages_import_status_conflict)
                         // Up to 1,000 codes: list the first 200, then a count, so the page stays quick.
                         accounts.zip(statuses).take(200).forEach { (account, status) ->
                             val label = when (status) {
-                                com.privatevault.app.security.AuthenticatorImportStatus.NEW -> "New"
-                                com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> "Already saved"
-                                com.privatevault.app.security.AuthenticatorImportStatus.CONFLICT -> "Different setup key, skipped"
+                                com.privatevault.app.security.AuthenticatorImportStatus.NEW -> newLabel
+                                com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> savedLabel
+                                com.privatevault.app.security.AuthenticatorImportStatus.CONFLICT -> conflictLabel
                             }
                             Text("${account.issuer.ifBlank { account.account }} · ${account.account} · $label")
                         }
                         ImportCodesFooter(accounts.size - 200, authenticatorPages.values.flatMap { it.skipped })
                         if (authenticatorPages.size < expected)
                             StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.scan_the_remaining_qr_pages_to_continue))
-                        Text(stringResource(R.string.review_these_accounts_before_saving_impo), style = MaterialTheme.typography.bodySmall)
                         SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected && accounts.isNotEmpty(), onClick = {
                             viewModel.importAuthenticatorAccounts(accounts)
                             authenticatorPages = emptyMap()
                         })
-                        TextButton(onClick = { authenticatorPages = emptyMap(); authenticatorError = null },
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_scanned_pages)) }
+                        SettingsSecondaryButton(stringResource(R.string.clear_scanned_pages),
+                            onClick = { authenticatorPages = emptyMap(); authenticatorError = null })
                     }
                 }
             }
             if (page == SettingsPages.AUTOFILL) {
                 AutofillPreference(viewModel::refreshAutofillCopy,
-                    onUsageCleared = { viewModel.notify("Use counts reset. Your other devices reset when they sync.", StatusKind.SUCCESS) })
-                SettingsSection(stringResource(R.string.contactless_cards)) {
-                    NfcPreference(nfcEnabled, viewModel.nfcSupported) { on ->
-                        viewModel.setNfcEnabled(on)
-                        viewModel.notify(if (on) "NFC card import on" else "NFC card import off", StatusKind.SUCCESS)
-                    }
-                }
+                    openSignIns = { returnTo = page; page = SettingsPages.SIGN_INS },
+                    nfc = {
+                        NfcPreference(nfcEnabled, viewModel.nfcSupported) { on ->
+                            viewModel.setNfcEnabled(on)
+                            viewModel.notify(context.getString(if (on) R.string.pages_nfc_on else R.string.pages_nfc_off), StatusKind.SUCCESS)
+                        }
+                    })
             }
             if (page == SettingsPages.QUICK_COPY) {
-                SettingsSection(stringResource(R.string.quick_copy_tile),
-                    description = stringResource(R.string.copy_passwords_codes_card_details_and_se)) {
-                    SettingsSecondaryButton(stringResource(R.string.add_quick_copy_tile), icon = Icons.Outlined.AppShortcut,
-                        onClick = { requestVaultCodesTile(context) })
-                }
-                SettingsSection(stringResource(R.string.suggested_codes),
-                    description = stringResource(R.string.when_you_open_the_tile_nuvori_can_put_co)) {
+                SettingsGroup(null) {
+                    val tileTitle = stringResource(R.string.add_quick_copy_tile)
+                    SettingsRow(tileTitle, { requestVaultCodesTile(context) }, icon = Icons.Outlined.AppShortcut, end = RowEnd.Action,
+                        supporting = stringResource(R.string.pages_quick_copy_tile_supporting),
+                        info = SettingsInfo(stringResource(R.string.quick_copy_tile), stringResource(R.string.copy_passwords_codes_card_details_and_se)))
+                    SettingsRowDivider()
                     CodeAppDetectionPreference()
                 }
             }
-            if (page == "Watch codes") {
-                SettingsSection(stringResource(R.string.codes_on_your_watch),
-                    description = stringResource(R.string.install_nuvori_on_the_watch_and_connect)) {
-                    val watches = watchConnection.names
-                    val lastSent = com.privatevault.app.watch.WatchDisplay.syncedLabel(System.currentTimeMillis(),
-                        watchConnection.lastSentAt, prefix = "Last update sent")
-                    if (security.watchSyncEnabled) when {
-                        watches == null -> StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_on),
-                            message = listOfNotNull("Codes are sent after you add, edit, or delete one.", lastSent?.let { "$it." }).joinToString(" "))
-                        watches.isEmpty() -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.no_watch_connected_right_now),
-                            message = listOfNotNull("Codes reach your watch when it reconnects to this phone.", lastSent?.let { "$it." }).joinToString(" "))
-                        else -> StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.connected_to, (watches.joinToString()).toString()),
-                            message = listOfNotNull("Codes are sent after you add, edit, or delete one.", lastSent?.let { "$it." }).joinToString(" "))
-                    }
-                    else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_off),
-                        message = if (!watches.isNullOrEmpty()) "${watches.joinToString()} is connected. Connect it to see your authenticator codes there."
-                            else "Connect a Wear OS watch to see your authenticator codes there.")
-                    SettingsPrimaryButton(if (security.watchSyncEnabled) "Sync codes now" else "Connect watch and sync codes",
-                        icon = Icons.Outlined.Watch, onClick = viewModel::connectWatch)
-                    if (security.watchSyncEnabled) {
-                        if (watchConnection.legacyKey) Text(stringResource(R.string.tap_sync_codes_now_once_with_the_watch_c),
-                            style = MaterialTheme.typography.bodySmall)
-                        SettingsDangerButton(stringResource(R.string.remove_codes_from_watch), icon = Icons.Outlined.DeleteOutline,
-                            onClick = viewModel::removeWatchCodes)
-                        Text(stringResource(R.string.a_disconnected_watch_keeps_its_current_c), style = MaterialTheme.typography.bodySmall)
-                    }
+            if (page == SettingsPages.WATCH) {
+                val watches = watchConnection.names
+                val lastSent = com.privatevault.app.watch.WatchDisplay.syncedLabel(System.currentTimeMillis(),
+                    watchConnection.lastSentAt, prefix = "Last update sent")?.let { "$it." }
+                // Live status: kept in view.
+                if (security.watchSyncEnabled) when {
+                    watches == null -> StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_on),
+                        message = lastSent ?: stringResource(R.string.pages_watch_sent_after_change))
+                    watches.isEmpty() -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.no_watch_connected_right_now),
+                        message = listOfNotNull(stringResource(R.string.pages_watch_arrive_on_reconnect), lastSent).joinToString(" "))
+                    else -> StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.connected_to, watches.joinToString()),
+                        message = lastSent ?: stringResource(R.string.pages_watch_sent_after_change))
                 }
-                SettingsSection(stringResource(R.string.how_watch_sync_works)) {
-                    Text(stringResource(R.string.nuvori_sends_updated_accounts_after_you), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.on_the_watch_tap_a_code_to_show_it_full), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.sync_may_use_google_s_encrypted_wear_os), style = MaterialTheme.typography.bodySmall)
+                else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_off),
+                    message = if (!watches.isNullOrEmpty()) stringResource(R.string.pages_watch_connected_off, watches.joinToString())
+                        else stringResource(R.string.pages_watch_connect_hint))
+                SettingsPrimaryButton(stringResource(if (security.watchSyncEnabled) R.string.pages_watch_sync_now else R.string.pages_watch_connect),
+                    icon = Icons.Outlined.Watch, onClick = viewModel::connectWatch)
+                if (security.watchSyncEnabled && watchConnection.legacyKey)
+                    SettingsNote(stringResource(R.string.tap_sync_codes_now_once_with_the_watch_c))
+                SettingsGroup(null) {
+                    SettingsInfoRow(SettingsInfo(stringResource(R.string.how_watch_sync_works), infoText(
+                        stringResource(R.string.install_nuvori_on_the_watch_and_connect),
+                        stringResource(R.string.nuvori_sends_updated_accounts_after_you),
+                        stringResource(R.string.on_the_watch_tap_a_code_to_show_it_full),
+                        stringResource(R.string.sync_may_use_google_s_encrypted_wear_os))),
+                        supporting = stringResource(R.string.pages_watch_requirements))
+                }
+                if (security.watchSyncEnabled) SettingsGroup(null) {
+                    SettingsRow(stringResource(R.string.remove_codes_from_watch), { confirmRemoveWatchCodes = true },
+                        icon = Icons.Outlined.DeleteOutline, end = RowEnd.Action, danger = true)
                 }
             }
-            if (page == "Backup and import") {
+            if (page == SettingsPages.BACKUP) {
+                // A fixed order. After setup with "Restore a backup", a banner and the one main button come first.
                 val restoreFirst = initialImportChoice == FirstRunChoice.RESTORE
-                if (restoreFirst) StatusBanner(kind = StatusKind.INFO,
-                    message = stringResource(R.string.next_restore_your_backup_find_it_in_goog))
-                if (restoreFirst) DriveRestoreSection(viewModel, primary = true)
-                else DriveBackupCard(viewModel)
-                SettingsSection(stringResource(R.string.encrypted_backup),
-                    description = stringResource(R.string.save_your_vault_to_a_pvault_file_protect)) {
-                    (if (restoreFirst) listOf("restore", "export") else listOf("export", "restore")).forEach { kind ->
-                        val isExport = kind == "export"
-                        val label = if (isExport) "Export encrypted backup" else "Restore encrypted backup"
-                        val icon = if (isExport) NuvoriIcons.Upload else NuvoriIcons.History
-                        if (isExport != restoreFirst) SettingsPrimaryButton(label, icon = icon, onClick = { action = kind })
-                        else SettingsSecondaryButton(label, icon = icon, onClick = { action = kind })
-                    }
-                    Text(stringResource(R.string.a_cloud_file_provider_may_upload_an_encr), style = MaterialTheme.typography.bodySmall)
+                if (restoreFirst) {
+                    StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.pages_backup_restore_first))
+                    DriveRestoreSection(viewModel, primary = true)
                 }
-                if (restoreFirst) DriveBackupCard(viewModel)
-                else DriveRestoreSection(viewModel, primary = false)
+                DriveBackupCard(viewModel, primary = !restoreFirst)
+                val fileTitle = stringResource(R.string.encrypted_backup)
+                SettingsGroup(fileTitle, info = SettingsInfo(fileTitle, infoText(stringResource(R.string.save_your_vault_to_a_pvault_file_protect),
+                    stringResource(R.string.a_cloud_file_provider_may_upload_an_encr)))) {
+                    SettingsRow(stringResource(R.string.pages_backup_file_export), { action = "export" }, icon = NuvoriIcons.Upload,
+                        end = RowEnd.Action)
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.pages_backup_file_restore), { action = "restore" }, icon = NuvoriIcons.History,
+                        end = RowEnd.Action)
+                }
+                if (!restoreFirst) DriveRestoreSection(viewModel, primary = false)
+                DriveBackupTurnOffRow(viewModel)
             }
             if (page == SettingsPages.IMPORT) {
-                if (initialImportChoice == FirstRunChoice.BROWSER_IMPORT) StatusBanner(kind = StatusKind.INFO,
-                    message = stringResource(R.string.next_choose_a_password_csv_or_an_unencry))
-                browserImportContent()
+                // After setup with "Import passwords": a banner and the one main button come first.
+                val firstRun = initialImportChoice == FirstRunChoice.BROWSER_IMPORT
+                if (firstRun) {
+                    StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.pages_import_first))
+                    SettingsPrimaryButton(stringResource(R.string.choose_password_export), onClick = chooseExport, icon = NuvoriIcons.Import)
+                }
                 SettingsGroup(null) {
+                    if (!firstRun) {
+                        val passwordsTitle = stringResource(R.string.pages_import_passwords_row)
+                        SettingsRow(passwordsTitle, chooseExport, icon = NuvoriIcons.Password, end = RowEnd.Action,
+                            supporting = stringResource(R.string.pages_import_passwords_supporting),
+                            info = SettingsInfo(passwordsTitle, stringResource(R.string.choose_a_password_csv_from_a_browser_or)))
+                        SettingsRowDivider()
+                    }
                     SettingsRow(stringResource(R.string.settings_page_import_codes), { page = SettingsPages.IMPORT_CODES },
                         icon = NuvoriIcons.Code, supporting = stringResource(R.string.settings_import_codes_row))
+                    SettingsRowDivider()
+                    val passkeysTitle = stringResource(R.string.pages_import_passkeys_row)
+                    SettingsRow(if (transferBusy) stringResource(R.string.pages_import_passkeys_waiting) else passkeysTitle, importPasskeys,
+                        icon = NuvoriIcons.Passkey, enabled = !transferBusy, end = RowEnd.Action,
+                        info = SettingsInfo(passkeysTitle, infoText(stringResource(R.string.android_will_show_managers_that_support),
+                            stringResource(R.string.supports_es256_passkeys_for_websites_and))))
                     SettingsRowDivider()
                     SettingsRow(stringResource(R.string.settings_import_restore_row), { returnTo = page; page = SettingsPages.BACKUP },
                         icon = NuvoriIcons.History, supporting = stringResource(R.string.settings_import_restore_supporting))
                 }
-                SettingsSection(stringResource(R.string.settings_import_passkeys_title),
-                    description = stringResource(R.string.android_will_show_managers_that_support)) {
-                    SettingsSecondaryButton(if (transferBusy) "Waiting for password manager…" else "Import passkeys from another manager",
-                        icon = NuvoriIcons.Import, enabled = !transferBusy, onClick = {
-                            transferBusy = true
-                            viewModel.externalFlowActive = true
-                            transferScope.launch {
-                                try {
-                                    val manager = androidx.credentials.providerevents.ProviderEventsManager.create(context)
-                                    val request = androidx.credentials.providerevents.transfer.ImportCredentialsRequest(
-                                        credentialTypes = setOf(androidx.credentials.providerevents.transfer.CredentialTypes.CREDENTIAL_TYPE_PUBLIC_KEY),
-                                        knownExtensions = emptySet()
-                                    )
-                                    val response = manager.importCredentials(context, request)
-                                    // The vault may have locked while the other manager was open: say so.
-                                    if (viewModel.externalScreenReturned()) viewModel.previewCredentialTransfer(
-                                        response.response.responseJson,
-                                        response.callingAppInfo.packageName
-                                    )
-                                } catch (error: androidx.credentials.providerevents.exception.ImportCredentialsException) {
-                                    viewModel.credentialTransferFailed(
-                                        error is androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
-                                    )
-                                } catch (_: Exception) {
-                                    viewModel.credentialTransferFailed(false)
-                                } finally {
-                                    viewModel.externalFlowActive = false
-                                    transferBusy = false
-                                    viewModel.touch()
-                                }
-                            }
-                        })
-                    Text(stringResource(R.string.supports_es256_passkeys_for_websites_and), style = MaterialTheme.typography.bodySmall)
-                }
+                // A security warning about the files being imported: kept in view.
+                SettingsNote(stringResource(R.string.export_files_contain_readable_passwords), warning = true)
             }
             if (page == SettingsPages.EXPORT) PlainExportSection(viewModel)
-            if (page == SettingsPages.PASSWORD_TOOLS) {
-                SettingsSection(stringResource(R.string.exact_duplicate_passwords),
-                    description = stringResource(R.string.find_password_entries_whose_saved_fields)) {
-                    SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,
-                        onClick = viewModel::checkPasswordDuplicates)
+            if (page == SettingsPages.PASSWORD_TOOLS) SettingsGroup(null) {
+                openPasswordHealth?.let {
+                    PasswordHealthSettingsSection(it)
+                    SettingsRowDivider()
                 }
-                openPasswordHealth?.let { PasswordHealthSettingsSection(it) }
+                val duplicatesTitle = stringResource(R.string.pages_tools_duplicates)
+                SettingsRow(duplicatesTitle, { viewModel.checkPasswordDuplicates() }, icon = NuvoriIcons.Duplicate, end = RowEnd.Action,
+                    info = SettingsInfo(duplicatesTitle, stringResource(R.string.find_password_entries_whose_saved_fields)))
             }
-            if (page == "Security") {
-                SettingsPrimaryButton(stringResource(R.string.lock_now), icon = NuvoriIcons.Lock,
-                    onClick = { viewModel.notify("Vault locked", StatusKind.NEUTRAL); viewModel.lock(LockReason.MANUAL); close() })
-                SecurityChoices(stringResource(R.string.auto_lock_after_leaving_the_app), stringResource(R.string.the_vault_locks_after_you_switch_apps_sc),
-                    security.backgroundTimeoutMs, backgroundLockChoices, onSelect = viewModel::setBackgroundTimeout)
-                SecurityChoices(stringResource(R.string.auto_lock_after_inactivity_while_open), stringResource(R.string.the_countdown_starts_after_your_last_int),
-                    security.inactivityTimeoutMs, listOf(60_000L to "1 minute", 300_000L to "5 minutes", 900_000L to "15 minutes", 1_800_000L to "30 minutes"),
-                    onSelect = viewModel::setInactivityTimeout)
-                SecurityChoices(stringResource(R.string.require_the_master_password_again), stringResource(R.string.how_often_nuvori_asks_for_your_master_pa),
-                    security.masterPasswordIntervalMs, listOf(0L to "Every unlock", 86_400_000L to "After 1 day", 604_800_000L to "After 1 week"),
-                    footnote = stringResource(R.string.changing_this_ends_the_current_fingerpri)) { value ->
-                    if (value >= 604_800_000L) { pendingInterval = value; page = "Confirm interval" }
-                    else viewModel.setMasterPasswordInterval(value)
-                }
+            if (page == SettingsPages.SECURITY) {
                 val hasPairedDevices = pairedDevices.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name }
                 // While paired, Change master password follows the group's rules (VaultViewModel.changePassword): the
                 // managing phone changes the shared password and the other devices switch to it; any other device is
@@ -2619,47 +2621,89 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 var group by remember(hasPairedDevices) { mutableStateOf<ForgotPasswordCheck?>(null) }
                 LaunchedEffect(hasPairedDevices) { if (hasPairedDevices) group = viewModel.forgotPasswordCheck() }
                 val canChange = canChangeMasterPassword(hasPairedDevices, group?.role)
-                SettingsSection(stringResource(R.string.master_password), description = stringResource(R.string.existing_backup_files_keep_their_origina)) {
-                    if (hasPairedDevices) when (group?.role) {
-                        null -> Text(stringResource(R.string.forgot_password_checking), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
-                            message = stringResource(R.string.change_password_managing))
-                        ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
-                            message = group?.detail?.let { stringResource(R.string.change_password_other_device, it) }
-                                ?: stringResource(R.string.change_password_other_device_unnamed))
-                        ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
-                            message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
-                    }
-                    SettingsSecondaryButton(stringResource(R.string.change_master_password), icon = NuvoriIcons.Password, enabled = canChange,
-                        onClick = { action = "password" })
+                val afterLeaving = stringResource(R.string.pages_lock_after_leaving)
+                val whileOpen = stringResource(R.string.pages_lock_while_open)
+                val askPassword = stringResource(R.string.pages_lock_ask_password)
+                SettingsGroup(null) {
+                    SettingsRow(stringResource(R.string.lock_now), icon = NuvoriIcons.Lock, end = RowEnd.Action, onClick = {
+                        viewModel.notify(context.getString(R.string.pages_vault_locked), StatusKind.NEUTRAL)
+                        viewModel.lock(LockReason.MANUAL); close()
+                    })
+                    SettingsRowDivider()
+                    SettingsChoiceRow(afterLeaving, security.backgroundTimeoutMs, listOf(
+                        SettingsChoice(0L, stringResource(R.string.pages_lock_immediately)),
+                        SettingsChoice(10_000L, stringResource(R.string.pages_lock_10_seconds)),
+                        SettingsChoice(30_000L, stringResource(R.string.pages_lock_30_seconds)),
+                        SettingsChoice(60_000L, stringResource(R.string.pages_lock_1_minute)),
+                        SettingsChoice(300_000L, stringResource(R.string.pages_lock_5_minutes)),
+                    ), onSelect = { viewModel.setBackgroundTimeout(it) }, icon = NuvoriIcons.LogOut,
+                        supporting = stringResource(R.string.pages_lock_after_leaving_supporting))
+                    SettingsRowDivider()
+                    SettingsChoiceRow(whileOpen, security.inactivityTimeoutMs, listOf(
+                        SettingsChoice(60_000L, stringResource(R.string.pages_lock_1_minute)),
+                        SettingsChoice(300_000L, stringResource(R.string.pages_lock_5_minutes)),
+                        SettingsChoice(900_000L, stringResource(R.string.pages_lock_15_minutes)),
+                        SettingsChoice(1_800_000L, stringResource(R.string.pages_lock_30_minutes)),
+                    ), onSelect = { viewModel.setInactivityTimeout(it) }, icon = NuvoriIcons.History,
+                        info = SettingsInfo(whileOpen, stringResource(R.string.the_countdown_starts_after_your_last_int)))
+                }
+                SettingsGroup(stringResource(R.string.master_password)) {
+                    // 1 week asks first (the dialog below); the shorter ones apply at once, as before.
+                    SettingsChoiceRow(askPassword, security.masterPasswordIntervalMs, listOf(
+                        SettingsChoice(0L, stringResource(R.string.pages_ask_every_unlock)),
+                        SettingsChoice(86_400_000L, stringResource(R.string.pages_ask_after_day)),
+                        SettingsChoice(604_800_000L, stringResource(R.string.pages_ask_after_week)),
+                    ), onSelect = { value ->
+                        if (value >= 604_800_000L) pendingInterval = value
+                        else viewModel.setMasterPasswordInterval(value)
+                    }, icon = NuvoriIcons.Shield, note = stringResource(R.string.pages_lock_ask_note),
+                        info = SettingsInfo(askPassword, stringResource(R.string.how_often_nuvori_asks_for_your_master_pa)))
+                    SettingsRowDivider()
+                    val changeTitle = stringResource(R.string.change_master_password)
+                    SettingsRow(changeTitle, { action = "password" }, icon = NuvoriIcons.Password, enabled = canChange,
+                        end = RowEnd.Action,
+                        supporting = if (hasPairedDevices && group == null) stringResource(R.string.forgot_password_checking) else null,
+                        info = SettingsInfo(changeTitle, stringResource(R.string.existing_backup_files_keep_their_origina)))
                     if (hasPairedDevices) {
-                        TextButton(onClick = { action = "forgot" }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.forgot_password_title))
-                        }
-                        Text(stringResource(R.string.forgot_password_paired_note), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SettingsRowDivider()
+                        val forgotTitle = stringResource(R.string.pages_forgot_password_row)
+                        SettingsRow(forgotTitle, { action = "forgot" }, icon = NuvoriIcons.Question, end = RowEnd.Action,
+                            info = SettingsInfo(forgotTitle, stringResource(R.string.forgot_password_paired_note)))
                     }
+                }
+                // Why Change master password works the way it does while paired, or why it is off: kept in view.
+                if (hasPairedDevices) when (group?.role) {
+                    null -> Unit
+                    ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
+                        message = stringResource(R.string.pages_change_password_managing))
+                    ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
+                        message = group?.detail?.let { stringResource(R.string.pages_change_password_other, it) }
+                            ?: stringResource(R.string.pages_change_password_other_unnamed))
+                    ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
+                        message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
                 }
             }
             if (page == SettingsPages.RECOVERY_KIT) RecoveryKitSection(viewModel)
-            if (page == "Confirm interval") {
-                SettingsSection(stringResource(R.string.ask_for_the_master_password_less_often)) {
-                    StatusBanner(kind = StatusKind.WARNING,
-                        message = stringResource(R.string.you_ll_type_your_master_password_less_of))
-                    if (pendingInterval == 604_800_000L) StatusBanner(kind = StatusKind.WARNING,
-                        message = stringResource(R.string.for_up_to_7_days_anyone_whose_fingerprin))
-                    SettingsPrimaryButton(stringResource(R.string.confirm), onClick = { pendingInterval?.let(viewModel::setMasterPasswordInterval); pendingInterval = null; page = "Security" })
-                    SettingsSecondaryButton(stringResource(R.string.cancel), onClick = { pendingInterval = null; page = "Security" })
+            if (page == SettingsPages.ABOUT) {
+                // Header: the app and its version.
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsIconBadge(NuvoriIcons.Shield)
+                    Text(stringResource(R.string.nuvori_2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() })
+                    Text(stringResource(R.string.pages_about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            if (page == "About") {
-                SettingsSection(stringResource(R.string.nuvori_2)) {
-                    Text(stringResource(R.string.yours_by_design), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.your_vault_is_encrypted_on_this_device_t))
-                    TextButton(onClick = { showPrivacy = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.privacy_policy)) }
+                SettingsGroup(null) {
+                    CheckForUpdatesRow { page = CHECK_FOR_UPDATES_PAGE }
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.privacy_policy), { showPrivacy = true }, icon = NuvoriIcons.Note)
+                    SettingsRowDivider()
+                    SettingsInfoRow(SettingsInfo(stringResource(R.string.pages_about_protects),
+                        stringResource(R.string.your_vault_is_encrypted_on_this_device_t)), icon = NuvoriIcons.Lock)
                 }
-                CheckForUpdatesRow { page = CHECK_FOR_UPDATES_PAGE }
+                // Kept in view: a limit of the app's security.
+                SettingsNote(stringResource(R.string.pages_about_audit))
             }
             if (page == CHECK_FOR_UPDATES_PAGE) CheckForUpdatesPage(viewModel)
           }
@@ -2839,6 +2883,27 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         dismissButton = { TextButton(onClick = { action = null; password = ""; resumeBackupUri = null; restoreWithKit = false }) { Text(stringResource(R.string.cancel)) } }
     )
 
+    if (confirmRemoveWatchCodes) AlertDialog(onDismissRequest = { confirmRemoveWatchCodes = false },
+        title = { Text(stringResource(R.string.pages_watch_remove_title)) },
+        text = { Text(stringResource(R.string.a_disconnected_watch_keeps_its_current_c)) },
+        confirmButton = { TextButton(onClick = { confirmRemoveWatchCodes = false; viewModel.removeWatchCodes() }) {
+            Text(stringResource(R.string.pages_remove), color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(onClick = { confirmRemoveWatchCodes = false }) { Text(stringResource(R.string.cancel)) } })
+    // Asking for the master password only once a week: the same two warnings as before, and nothing changes until Confirm.
+    pendingInterval?.let { interval ->
+        AlertDialog(onDismissRequest = { pendingInterval = null },
+            title = { Text(stringResource(R.string.ask_for_the_master_password_less_often)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.you_ll_type_your_master_password_less_of))
+                if (interval == 604_800_000L) StatusBanner(kind = StatusKind.WARNING,
+                    message = stringResource(R.string.for_up_to_7_days_anyone_whose_fingerprin))
+            } },
+            confirmButton = { Button(onClick = { viewModel.setMasterPasswordInterval(interval); pendingInterval = null }) {
+                Text(stringResource(R.string.confirm))
+            } },
+            dismissButton = { TextButton(onClick = { pendingInterval = null }) { Text(stringResource(R.string.cancel)) } })
+    }
     if (action == "forgot") ForgotMasterPasswordDialog(viewModel, onClose = { action = null })
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
@@ -2997,11 +3062,13 @@ internal fun colorsByUsage(counts: Map<Long, Int>): List<CardColor> =
 
 private fun cardInk(background: Color): Color = inkFor(background)
 
+/** NFC card import, a row in Autofill > Cards & details. Without a reader the row is off and says why. */
 @Composable
 private fun NfcPreference(enabled: Boolean, supported: Boolean, change: (Boolean) -> Unit) {
-    SettingsSwitchRow(stringResource(R.string.nfc_card_import), enabled, change, enabled = supported,
-        description = if (supported) "Optional. Off means no card scanning. When on, tap the NFC icon in the Card label field. No CVV or payments."
-            else "This phone has no NFC reader. You can still enter cards manually.")
+    val title = stringResource(R.string.nfc_card_import)
+    SettingsToggleRow(title, enabled, change, enabled = supported, icon = NuvoriIcons.Nfc,
+        supporting = stringResource(if (supported) R.string.pages_nfc_supporting else R.string.pages_nfc_no_reader),
+        info = SettingsInfo(title, stringResource(R.string.pages_nfc_info)))
 }
 private const val CARD_ASPECT_RATIO = 1.586f
 

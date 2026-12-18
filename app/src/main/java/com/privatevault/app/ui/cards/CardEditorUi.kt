@@ -455,8 +455,6 @@ internal fun CardEditor(
                         shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
                     GroupChecks(groups.filter { it.folderType == null }, selectedGroups) { selectedGroups = it }
                 }
-
-                EditorSaveButton(saveLabel, !photoDraft.busy, save)
             }
         }
     }

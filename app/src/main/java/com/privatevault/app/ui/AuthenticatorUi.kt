@@ -384,7 +384,6 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                         GroupChecks(groups, selectedGroups) { selectedGroups = it }
                     }
                 }
-                item(key = "save") { EditorSaveButton(saveText, !photoDraft.busy, save) }
             }
         }
     }

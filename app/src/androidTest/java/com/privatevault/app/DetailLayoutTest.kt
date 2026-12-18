@@ -334,7 +334,15 @@ class DetailLayoutTest {
         for (entryType in listOf(EntryType.NOTE, EntryType.PASSWORD, EntryType.QUESTION, EntryType.CARD, EntryType.AUTHENTICATOR)) {
             compose.runOnIdle { type.value = entryType }
             val viewport = compose.onNodeWithTag("editorViewport").fetchSemanticsNode().boundsInRoot
-            for (label in listOf("Back", if (entryType == EntryType.AUTHENTICATOR) "Save authenticator" else "Save entry")) {
+            // Save in the top bar reads as what it saves (EntryEditor, AuthenticatorEditor); a new card in EntryEditor
+            // falls back to the note's label.
+            val save = when (entryType) {
+                EntryType.PASSWORD -> "Save password"
+                EntryType.QUESTION -> "Save question"
+                EntryType.AUTHENTICATOR -> "Save code"
+                else -> "Save note"
+            }
+            for (label in listOf("Back", save)) {
                 compose.onNodeWithContentDescription(label).assertIsDisplayed()
                 val bounds = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
                 assertTrue("$entryType $label must stay inside the editor viewport", bounds.top >= viewport.top && bounds.bottom <= viewport.bottom && bounds.left >= viewport.left && bounds.right <= viewport.right)
@@ -342,7 +350,7 @@ class DetailLayoutTest {
         }
         compose.runOnIdle { type.value = EntryType.NOTE }
         compose.onNodeWithText("Note title").performClick()
-        compose.onNodeWithContentDescription("Save entry").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Save note").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
 
@@ -377,7 +385,7 @@ class DetailLayoutTest {
         compose.waitUntil(30_000) { keyboardHeight.intValue > 0 }
         compose.waitForIdle()
         val viewport = compose.onRoot().fetchSemanticsNode().boundsInWindow
-        val save = compose.onNodeWithContentDescription("Save entry").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val save = compose.onNodeWithContentDescription("Save note").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue("Save must stay in the resized window above the keyboard", save.top >= viewport.top && save.bottom <= viewport.bottom)
     }
 

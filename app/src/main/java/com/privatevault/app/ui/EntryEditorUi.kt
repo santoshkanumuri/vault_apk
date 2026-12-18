@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -18,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,7 +45,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
-import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryType
@@ -65,7 +65,7 @@ import kotlinx.coroutines.yield
 /*
  * Add and edit for passwords, security questions, autofill details and notes, in the same shape as the card screen:
  * the fields that matter first, in titled sections; notes, photos, tags, folder and groups folded under More details;
- * Save in the top bar and again at the end. Save is always there to press: a missing field is named beside it, a
+ * Save in the top bar, the one main action. Save is always there to press: a missing field is named beside it, a
  * banner says what to fix, and focus moves to the first one. A password can take its name from its website and a
  * question from its question. The fields live in the view model's draft (EditorDrafts), so typing survives the
  * phone turning and the vault locking. The saved fields are the ones this editor has always saved.
@@ -194,13 +194,16 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                                     singleLine = true, shape = fieldShape,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrect = false, imeAction = ImeAction.Next),
                                     modifier = Modifier.fillMaxWidth())
+                                // Generate sits in the password field, beside Show.
                                 SecretField(stringResource(R.string.password), secondary,
                                     error = if (passwordError) stringResource(R.string.ef_error_password) else null,
                                     supporting = passwordReuseHint(existing?.id, secondary, tertiary, title, vaultEntries),
-                                    modifier = Modifier.focusRequester(passwordFocus)) { secondary = it }
-                                OutlinedButton(onClick = { showGenerator = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                    Text(stringResource(R.string.generate_password))
-                                }
+                                    modifier = Modifier.focusRequester(passwordFocus),
+                                    action = {
+                                        IconButton(onClick = { showGenerator = true }) {
+                                            Icon(GeneratePasswordIcon, contentDescription = stringResource(R.string.generate_password))
+                                        }
+                                    }) { secondary = it }
                             }
                         }
                         item(key = "name") {
@@ -236,10 +239,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     }
                     EntryType.AUTOFILL -> {
                         item(key = "profile") {
-                            EditorSection(stringResource(R.string.ef_section_profile)) {
+                            val profileSection = stringResource(R.string.ef_section_profile)
+                            EditorSection(profileSection, info = SettingsInfo(profileSection, stringResource(R.string.sc_editor_profile_hint))) {
                                 NameField(title, { title = it }, label = stringResource(R.string.ef_profile_name),
                                     placeholder = stringResource(R.string.ef_profile_name_placeholder),
-                                    hint = stringResource(R.string.sc_editor_profile_hint),
+                                    hint = null,
                                     error = if (titleError) stringResource(R.string.ef_error_name) else null, focus = titleFocus)
                                 if (profileError) StatusBanner(StatusKind.ERROR, stringResource(R.string.ef_error_profile_empty))
                             }
@@ -300,7 +304,6 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                         }
                     }
                 }
-                item(key = "save") { EditorSaveButton(saveText, !photoDraft.busy, save) }
             }
             if (noteState != null) RichNoteToolbar(noteState)
         }
@@ -356,7 +359,7 @@ private fun BirthDateField(value: String, onValue: (String) -> Unit) {
     OutlinedTextField(com.privatevault.app.autofill.birthDateLabel(value), {}, readOnly = true, singleLine = true,
         label = { Text(stringResource(R.string.birth_date)) }, shape = NuvoriShapes.Control, interactionSource = presses,
         trailingIcon = if (value.isNotBlank()) {
-            { androidx.compose.material3.TextButton({ onValue("") }) { Text(stringResource(R.string.clear)) } }
+            { IconButton(onClick = { onValue("") }) { Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.clear)) } }
         } else null,
         modifier = Modifier.fillMaxWidth().semantics { onClick(label = null) { picking = true; true } })
     if (!picking) return
@@ -369,7 +372,7 @@ private fun BirthDateField(value: String, onValue: (String) -> Unit) {
         })
     androidx.compose.material3.DatePickerDialog(onDismissRequest = { picking = false },
         confirmButton = {
-            androidx.compose.material3.TextButton({
+            TextButton(onClick = {
                 state.selectedDateMillis?.let { millis ->
                     val day = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
                     onValue("%04d-%02d-%02d".format(java.util.Locale.ROOT, day.get(java.util.Calendar.YEAR),
@@ -378,7 +381,7 @@ private fun BirthDateField(value: String, onValue: (String) -> Unit) {
                 picking = false
             }) { Text(stringResource(R.string.ok)) }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ picking = false }) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
     ) { androidx.compose.material3.DatePicker(state, title = { Text(stringResource(R.string.choose_birth_date), Modifier.padding(start = 24.dp, top = 16.dp)) }) }
 }
 

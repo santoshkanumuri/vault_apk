@@ -1,7 +1,6 @@
 package com.privatevault.app
 
 import androidx.compose.ui.res.stringResource
-import com.privatevault.app.controls.OutlinedButton
 import com.privatevault.app.controls.TextButton
 import android.Manifest
 import android.content.pm.PackageManager
@@ -110,10 +109,13 @@ internal fun rememberPhotoDraftEditor(viewModel: VaultViewModel): PhotoDraftEdit
 @Composable
 internal fun PhotoDraftControls(state: PhotoDraftEditorState, viewModel: VaultViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.photos), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = state.addFromGallery, enabled = !state.busy) { Text(stringResource(R.string.add_photo)) }
-            OutlinedButton(onClick = state.addFromCamera, enabled = !state.busy) { Text(stringResource(R.string.camera)) }
+        Text(stringResource(R.string.photos), style = MaterialTheme.typography.labelLarge)
+        // Two same-size buttons, side by side.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSecondaryButton(stringResource(R.string.add_photo), state.addFromGallery, Modifier.weight(1f),
+                icon = NuvoriIcons.AddPhoto, enabled = !state.busy, fill = false)
+            SettingsSecondaryButton(stringResource(R.string.camera), state.addFromCamera, Modifier.weight(1f),
+                icon = NuvoriIcons.Camera, enabled = !state.busy, fill = false)
         }
         state.photos.forEachIndexed { index, draft ->
             val bitmap = remember(draft) {

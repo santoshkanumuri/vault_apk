@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI cleanup phase 2: entry detail, the entry editor and the password generator. -->
+<resources>
+    <!-- Entry detail top bar and its menu -->
+    <string name="p2e_open_entry_actions">Open entry actions</string>
+    <string name="p2e_close_entry_actions">Close entry actions</string>
+    <string name="p2e_add_favorite">Add to favorites</string>
+    <string name="p2e_remove_favorite">Remove from favorites</string>
+    <string name="p2e_favorite">Favorite</string>
+
+    <!-- Photo viewer -->
+    <string name="p2e_photo">Photo</string>
+    <string name="p2e_crop_photo">Crop photo</string>
+    <string name="p2e_adjust_edges">Adjust edges</string>
+    <string name="p2e_hide_sliders">Hide sliders</string>
+    <string name="p2e_save_crop">Save crop</string>
+    <string name="p2e_saving">Saving…</string>
+    <string name="p2e_set_as_cover">Set as cover</string>
+    <string name="p2e_cover_photo">Cover photo</string>
+
+    <!-- Password generator sheet -->
+    <string name="p2e_generator_options">Options</string>
+    <string name="p2e_generator_type">Type</string>
+    <string name="p2e_generator_word_list_error">The word list could not be loaded. Use a password instead.</string>
+
+    <!-- Login editor: apps and codes -->
+    <string name="p2e_linked_apps_supporting">Only add apps you trust.</string>
+</resources>

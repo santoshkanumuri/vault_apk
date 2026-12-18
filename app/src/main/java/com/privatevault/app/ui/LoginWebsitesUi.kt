@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,21 +95,24 @@ internal fun LazyListScope.linkedWebsiteItems(entry: VaultEntry, viewModel: Vaul
     }
     val websites = linkedWebsites(entry.autofillOrigins)
     if (websites.isEmpty()) return
-    item(key = "linked-websites-title") { sectionTitle(stringResource(R.string.linked_websites_also_fills_on)) }
+    item(key = "linked-websites-title") {
+        // What the list means, and how to change it, is behind (i).
+        val title = stringResource(R.string.linked_websites_also_fills_on)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { sectionTitle(title) }
+            InfoButton(SettingsInfo(title, stringResource(R.string.linked_websites_detail_hint)))
+        }
+    }
     item(key = "linked-websites") {
         val context = LocalContext.current
         val failed = stringResource(R.string.linked_websites_cannot_open)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WebsiteList(websites) { website ->
-                if (websiteToOpen(website) != null) IconButton(onClick = {
-                    if (!openWebsite(context, website)) viewModel.notify(failed, StatusKind.WARNING)
-                }, modifier = Modifier.size(48.dp)) {
-                    Icon(OpenWebsiteIcon, contentDescription = stringResource(R.string.linked_websites_open_named, websiteLabel(website)),
-                        modifier = Modifier.size(20.dp))
-                }
+        WebsiteList(websites) { website ->
+            if (websiteToOpen(website) != null) IconButton(onClick = {
+                if (!openWebsite(context, website)) viewModel.notify(failed, StatusKind.WARNING)
+            }, modifier = Modifier.size(48.dp)) {
+                Icon(OpenWebsiteIcon, contentDescription = stringResource(R.string.linked_websites_open_named, websiteLabel(website)),
+                    modifier = Modifier.size(20.dp))
             }
-            Text(stringResource(R.string.linked_websites_detail_hint), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }
@@ -122,19 +126,24 @@ internal fun LazyListScope.linkedWebsiteItems(entry: VaultEntry, viewModel: Vaul
 internal fun LinkedWebsitesEditor(website: String, autofillOrigins: String, onChange: (String) -> Unit) {
     val websites = remember(autofillOrigins) { linkedWebsites(autofillOrigins) }
     var adding by remember { mutableStateOf(false) }
+    // One card: the linked websites, each with Remove, then Add a website as its last row.
+    val addTitle = stringResource(R.string.linked_websites_add)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (websites.isNotEmpty()) {
-            Text(stringResource(R.string.linked_websites_also_fills_on), style = MaterialTheme.typography.labelMedium)
-            WebsiteList(websites) { linked ->
-                IconButton(onClick = { onChange(withoutLinkedWebsite(autofillOrigins, linked)) }, modifier = Modifier.size(48.dp)) {
-                    Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.linked_websites_remove_named, websiteLabel(linked)),
-                        modifier = Modifier.size(20.dp))
+        if (websites.isNotEmpty()) Text(stringResource(R.string.linked_websites_also_fills_on), style = MaterialTheme.typography.labelLarge)
+        HairlineCard(Modifier.fillMaxWidth()) {
+            Column {
+                WebsiteRows(websites) { linked ->
+                    IconButton(onClick = { onChange(withoutLinkedWebsite(autofillOrigins, linked)) }, modifier = Modifier.size(48.dp)) {
+                        Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.linked_websites_remove_named, websiteLabel(linked)),
+                            modifier = Modifier.size(20.dp))
+                    }
                 }
+                if (websites.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+                SettingsRow(addTitle, { adding = true }, icon = NuvoriIcons.Add,
+                    supporting = stringResource(R.string.sc_linked_websites_editor), end = RowEnd.Action,
+                    info = SettingsInfo(addTitle, stringResource(R.string.linked_websites_editor_hint)))
             }
         }
-        OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.linked_websites_add)) }
-        TextWithInfo(stringResource(R.string.sc_linked_websites_editor), SettingsInfo(stringResource(R.string.linked_websites_add),
-            stringResource(R.string.linked_websites_editor_hint)))
     }
     if (adding) AddLinkedWebsiteDialog(website, autofillOrigins, onDismiss = { adding = false }) { origin ->
         onChange(withLinkedWebsite(autofillOrigins, origin))
@@ -177,15 +186,19 @@ private fun AppWebsiteSuggestion(entry: VaultEntry, packageName: String, viewMod
 @Composable
 private fun WebsiteList(websites: List<String>, action: @Composable (String) -> Unit) {
     HairlineCard(Modifier.fillMaxWidth()) {
-        Column {
-            websites.forEachIndexed { index, website ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(websiteLabel(website), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    action(website)
-                }
-            }
+        Column { WebsiteRows(websites, action) }
+    }
+}
+
+/** The rows of a [WebsiteList], with a line between them. */
+@Composable
+private fun WebsiteRows(websites: List<String>, action: @Composable (String) -> Unit) {
+    websites.forEachIndexed { index, website ->
+        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(websiteLabel(website), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            action(website)
         }
     }
 }

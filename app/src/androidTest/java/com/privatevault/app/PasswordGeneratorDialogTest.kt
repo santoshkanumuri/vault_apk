@@ -2,8 +2,8 @@ package com.privatevault.app
 
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,7 +20,7 @@ import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
 
-/** The generator dialog on a device: the result it hands back, the saved settings, and screenshots. */
+/** The generator sheet on a device: the result it hands back, the saved settings, and screenshots. */
 class PasswordGeneratorDialogTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -46,6 +46,8 @@ class PasswordGeneratorDialogTest {
 
     @Test fun aPassphraseIsRememberedForTheNextOneTapGeneration() {
         show(dark = true)
+        // The type is a value row: it opens a dialog with Password and Passphrase.
+        compose.onNodeWithText("Type").performClick()
         compose.onNodeWithText("Passphrase").performClick()
         compose.onNodeWithText("Strong · about 70 bits of randomness").assertExists()
         save("passphrase-dark.png")
@@ -62,7 +64,7 @@ class PasswordGeneratorDialogTest {
         compose.waitForIdle()
         val directory = File(context.getExternalFilesDir(null), "password-generator").apply { mkdirs() }
         FileOutputStream(File(directory, name)).use { output ->
-            compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+            compose.onNodeWithTag("passwordGenerator").captureToImage().asAndroidBitmap()
                 .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
         }
     }

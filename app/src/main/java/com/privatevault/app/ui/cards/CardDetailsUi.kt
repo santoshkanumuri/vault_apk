@@ -328,7 +328,7 @@ internal fun CardWalletDetails(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.cw_delete_title, entry.title)) },
-        text = { Text(stringResource(R.string.this_removes_the_item_from_this_phone_an)) },
+        text = { Text(stringResource(R.string.sc_delete_item_text)) },
         confirmButton = {
             Button(onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
@@ -394,9 +394,12 @@ private fun StatusBlock(
         }
         group == CardGroup.EXPIRED -> {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatusBanner(StatusKind.ERROR, stringResource(R.string.cw_expired_note),
-                    title = month?.let { stringResource(R.string.cw_expired_title, monthName(it, today, always = true)) })
-                RenewForm(item, today, viewModel, prefs, edit)
+                // One banner with Update card; the form opens under it, as it does for a card that expires soon.
+                StatusBanner(StatusKind.ERROR, stringResource(R.string.sc_card_expired_note),
+                    title = month?.let { stringResource(R.string.cw_expired_title, monthName(it, today, always = true)) },
+                    actionLabel = if (renewOpen) null else stringResource(R.string.sc_card_update),
+                    onAction = { renewOpen = true })
+                if (renewOpen) RenewForm(item, today, viewModel, prefs, edit)
                 HairlineCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) { KeepRow(entry.id, kept, prefs, viewModel, keptNote, undo, delete) }
                 }
@@ -434,7 +437,7 @@ private fun KeepRow(cardId: String, kept: Boolean, prefs: CardWalletPrefs, viewM
             }
         }
     } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.cw_keep_question), style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.sc_card_keep_question), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
@@ -467,8 +470,6 @@ private fun RenewForm(item: EntryWithDetails, today: LocalDate, viewModel: Vault
     HairlineCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cw_got_new_card), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.cw_renew_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(expiryDigits, { expiryDigits = it.filter(Char::isDigit).take(4) },
                 label = { Text(stringResource(R.string.cw_new_expiry)) }, placeholder = { Text(stringResource(R.string.cw_expiry_placeholder)) },
                 isError = error != null, supportingText = if (error != null) {{ Text(error) }} else null, singleLine = true,

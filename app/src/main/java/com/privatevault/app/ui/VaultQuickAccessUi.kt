@@ -106,8 +106,7 @@ internal fun ColumnScope.VaultQuickAccessContent(
         modifier = Modifier.fillMaxWidth())
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (category == QuickCategory.PASSWORDS || category == QuickCategory.CARDS) item(key = "hint") {
-            PickerHint(if (notificationsOn) "Tap a field to copy it. The other fields stay in your notifications for 2 minutes, so you don't need to open this again."
-                else "Tap a field to copy it. Turn on Nuvori notifications to copy the other fields from your notifications without opening this again.")
+            PickerHint(stringResource(if (notificationsOn) R.string.sc_quick_hint_notifications else R.string.sc_quick_hint))
         }
         if (suggested.isNotEmpty() && search.isBlank()) item(key = "suggested") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -131,7 +130,7 @@ internal fun ColumnScope.VaultQuickAccessContent(
             }
         }
         if (category == QuickCategory.PASSWORDS && accounts.isNotEmpty()) item(key = "autofill-hint") {
-            PickerHint(stringResource(R.string.to_fill_and_link_a_login_instead_return))
+            PickerHint(stringResource(R.string.sc_quick_link_hint))
         }
     }
 }

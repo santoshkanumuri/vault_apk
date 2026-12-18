@@ -49,24 +49,31 @@ internal fun LazyListScope.importExtrasItems(extras: ImportExtrasReview) {
         }
         val notes = buildList {
             if (extras.codes > 0) add(stringResource(R.string.import_codes_explained))
-            if (extras.separateCodes > 0) add(resources.getQuantityString(R.plurals.import_separate_codes, extras.separateCodes, extras.separateCodes))
+            if (extras.separateCodes > 0) add(resources.getQuantityString(R.plurals.sc_import_separate_codes, extras.separateCodes, extras.separateCodes))
             if (extras.folders > 0) add(stringResource(R.string.import_folders_explained))
             if (extras.linkedWebsites > 0) add(stringResource(R.string.import_websites_explained))
+        }
+        val warnings = buildList {
+            // Setup keys and hidden values that land in notes (shown without a tap) stay in view, not behind (i).
             extras.codesKeptInNotes.forEach { (reason, count) ->
                 add(resources.getQuantityString(R.plurals.import_codes_in_notes, count, count, codeSkipReasonText(resources, reason)))
             }
             if (extras.hiddenFieldsInNotes > 0)
                 add(resources.getQuantityString(R.plurals.import_hidden_fields, extras.hiddenFieldsInNotes, extras.hiddenFieldsInNotes))
-        }
-        val warnings = buildList {
             if (extras.codeConflicts > 0) add(resources.getQuantityString(R.plurals.import_code_conflicts, extras.codeConflicts, extras.codeConflicts))
             leftOutText(resources, extras.leftOut)?.let { add(it) }
             if (extras.leftOut.passkeys > 0) add(stringResource(R.string.import_passkeys_hint))
         }
         if (counts.isNotEmpty() || notes.isNotEmpty() || warnings.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (counts.isNotEmpty()) Text(stringResource(R.string.import_extras_also, counts.joinToString(" · ")))
-                notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                // What happens to each extra is behind one (i); what won't come in stays in view as warnings.
+                val line = if (counts.isNotEmpty()) stringResource(R.string.import_extras_also, counts.joinToString(" · "))
+                    else if (notes.isNotEmpty()) stringResource(R.string.sc_import_extras_how) else null
+                if (line != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(line, Modifier.weight(1f))
+                    if (notes.isNotEmpty()) InfoButton(SettingsInfo(stringResource(R.string.sc_import_extras_how),
+                        notes.joinToString("\n\n")))
+                }
                 warnings.forEach { StatusBanner(kind = StatusKind.WARNING, message = it) }
             }
         }

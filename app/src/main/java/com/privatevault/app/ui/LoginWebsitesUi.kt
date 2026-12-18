@@ -133,7 +133,8 @@ internal fun LinkedWebsitesEditor(website: String, autofillOrigins: String, onCh
             }
         }
         OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.linked_websites_add)) }
-        Text(stringResource(R.string.linked_websites_editor_hint), style = MaterialTheme.typography.bodySmall)
+        TextWithInfo(stringResource(R.string.sc_linked_websites_editor), SettingsInfo(stringResource(R.string.linked_websites_add),
+            stringResource(R.string.linked_websites_editor_hint)))
     }
     if (adding) AddLinkedWebsiteDialog(website, autofillOrigins, onDismiss = { adding = false }) { origin ->
         onChange(withLinkedWebsite(autofillOrigins, origin))
@@ -207,7 +208,7 @@ private fun AddLinkedWebsiteDialog(website: String, autofillOrigins: String, onD
                 NewLinkedWebsite.AlreadyLinked -> stringResource(R.string.linked_websites_add_already)
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.linked_websites_add_text))
+                Text(stringResource(R.string.sc_linked_websites_add_text))
                 OutlinedTextField(input, { input = it.take(2048) }, label = { Text(stringResource(R.string.linked_websites_add_field)) },
                     placeholder = { Text(stringResource(R.string.linked_websites_add_placeholder)) }, singleLine = true,
                     isError = check != null && ready == null,

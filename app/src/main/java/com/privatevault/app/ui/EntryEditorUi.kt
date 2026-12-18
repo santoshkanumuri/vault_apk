@@ -184,7 +184,10 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                             EditorSection(stringResource(R.string.ef_section_sign_in)) {
                                 OutlinedTextField(tertiary, { tertiary = it }, label = { Text(stringResource(R.string.ef_website)) },
                                     placeholder = { Text("https://example.com") }, singleLine = true, shape = fieldShape,
-                                    supportingText = { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) },
+                                    // Only when it matters: a website that isn't https won't be offered in browsers.
+                                    supportingText = if (tertiary.isNotBlank() && !tertiary.trim().startsWith("https://", ignoreCase = true)) {
+                                        { Text(stringResource(R.string.use_the_exact_https_website_for_browser)) }
+                                    } else null,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false, imeAction = ImeAction.Next),
                                     modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(primary, { primary = it }, label = { Text(stringResource(R.string.ef_username)) },
@@ -236,7 +239,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                             EditorSection(stringResource(R.string.ef_section_profile)) {
                                 NameField(title, { title = it }, label = stringResource(R.string.ef_profile_name),
                                     placeholder = stringResource(R.string.ef_profile_name_placeholder),
-                                    hint = stringResource(R.string.choose_which_details_to_save_nuvori_fill),
+                                    hint = stringResource(R.string.sc_editor_profile_hint),
                                     error = if (titleError) stringResource(R.string.ef_error_name) else null, focus = titleFocus)
                                 if (profileError) StatusBanner(StatusKind.ERROR, stringResource(R.string.ef_error_profile_empty))
                             }

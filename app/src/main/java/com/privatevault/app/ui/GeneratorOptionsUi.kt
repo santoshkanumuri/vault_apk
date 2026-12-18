@@ -115,7 +115,7 @@ internal fun LongPasswordDialog(account: String, passwordLength: Int, fieldLimit
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(stringResource(R.string.generator_long_password_title)) },
-        text = { Text(stringResource(R.string.generator_long_password_message, fieldLimit, account, passwordLength)) },
+        text = { Text(stringResource(R.string.sc_generator_long_password, fieldLimit, account, passwordLength)) },
         confirmButton = { Button(enabled = !busy, onClick = onFill) { Text(stringResource(R.string.generator_fill_anyway)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
     )

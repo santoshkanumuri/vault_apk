@@ -56,7 +56,7 @@
 
     <!-- Home: the backup nudge -->
     <plurals name="p2s_nudge_body">
-        <item quantity="one">Your %1$d item has no copy anywhere else.</item>
-        <item quantity="other">Your %1$d items have no copy anywhere else.</item>
+        <item quantity="one">Your %1$d item has no recent copy anywhere else.</item>
+        <item quantity="other">Your %1$d items have no recent copy anywhere else.</item>
     </plurals>
 </resources>

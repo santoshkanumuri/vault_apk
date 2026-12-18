@@ -124,13 +124,13 @@ class PickerAndRestoreUiTest {
         compose.onNodeWithText("This device will leave its sync group.").assertIsDisplayed()
         compose.onNodeWithText("Move managing role first").assertDoesNotExist()
         compose.onNodeWithText("unlock with your current master password, not the backup's.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Export a backup first").performClick()
+        compose.onNodeWithText("Export a backup first").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(exported) }
         compose.onNodeWithText("Replace vault").performClick()
         compose.runOnIdle { assertTrue(replaced); impact.value = RestoreSyncImpact(RestoreGroupRole.MANAGER, 1) }
         compose.onNodeWithText("This device will leave its sync group without a managing device.").assertIsDisplayed()
         compose.onNodeWithText("Restore anyway").assertIsDisplayed()
-        compose.onNodeWithText("Move managing role first").performClick()
+        compose.onNodeWithText("Move managing role first").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(moved); impact.value = RestoreSyncImpact.NONE }
         compose.onNodeWithText("This device will leave its sync group.", substring = true).assertDoesNotExist()
     }

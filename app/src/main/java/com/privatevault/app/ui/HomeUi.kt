@@ -287,7 +287,7 @@ internal fun HomeHeader(itemCount: Int, onLock: () -> Unit, modifier: Modifier =
         Column(Modifier.weight(1f)) {
             Text(greeting(hour), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            Text("$itemCount ${if (itemCount == 1) "item" else "items"} in your vault",
+            Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.sc_home_item_count, itemCount, itemCount),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onLock, modifier = Modifier.size(48.dp)) {

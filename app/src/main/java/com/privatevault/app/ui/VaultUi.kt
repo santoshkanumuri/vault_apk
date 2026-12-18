@@ -346,29 +346,38 @@ fun PrivateVaultApp(
 @Composable
 private fun SetupScreen(viewModel: VaultViewModel, firstRunChoice: FirstRunChoice, onBack: () -> Unit) {
     var password by remember { mutableStateOf("") }
-    var enableNfc by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
     val strength = rememberMasterPasswordCheck(password, remember { viewModel.masterPasswordContext() })
     val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && password == confirm && strength.acceptable
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
-    val description = when (firstRunChoice) {
-        FirstRunChoice.NEW, FirstRunChoice.LOST_PHONE -> "Your master password cannot be recovered. To pair this empty device with an existing vault, use that vault's master password."
-        FirstRunChoice.JOIN -> "Use the same master password as your other phone or tablet. Next, you'll scan a QR code on that device to copy your vault here. If the passwords differ, you can change this one on the pairing screen."
-        FirstRunChoice.RESTORE -> "Create a password for this phone. You will enter the backup's original password next."
-        FirstRunChoice.BROWSER_IMPORT -> "Create your encrypted vault first. Then choose a password export from your browser or password manager."
-        FirstRunChoice.FROM_PC -> stringResource(R.string.phone_gone_setup_pc)
+    val description = stringResource(when (firstRunChoice) {
+        FirstRunChoice.NEW, FirstRunChoice.LOST_PHONE -> R.string.sc_setup_new
+        FirstRunChoice.JOIN -> R.string.sc_setup_join
+        FirstRunChoice.RESTORE -> R.string.sc_setup_restore
+        FirstRunChoice.BROWSER_IMPORT -> R.string.sc_setup_import
+        FirstRunChoice.FROM_PC -> R.string.phone_gone_setup_pc
+    })
+    // The rest of what used to be in the subtitle, one tap away.
+    val more = when (firstRunChoice) {
+        FirstRunChoice.NEW, FirstRunChoice.LOST_PHONE -> stringResource(R.string.sc_setup_new_info)
+        FirstRunChoice.JOIN -> stringResource(R.string.sc_setup_join_info)
+        else -> null
     }
     CenteredAuthCard(stringResource(R.string.create_your_private_vault), description, onBack = onBack) {
-        val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), enableNfc); password = ""; confirm = "" } }
+        // NFC card scanning stays off here, as the switch's default was; it is in Settings > Autofill.
+        val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), false); password = ""; confirm = "" } }
         SecretField(stringResource(R.string.master_password), password, supporting = strength.hint) { password = it }
         SecretField(stringResource(R.string.confirm_password), confirm,
-            error = if (confirm.isNotEmpty() && confirm != password) "Passwords don't match." else null, onDone = create) { confirm = it }
-        Text(stringResource(R.string.master_password_check_rule, PasswordCrypto.MIN_PASSWORD_LENGTH), style = MaterialTheme.typography.bodySmall)
-        NfcPreference(enableNfc, viewModel.nfcSupported) { enableNfc = it }
-        Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            error = if (confirm.isNotEmpty() && confirm != password) stringResource(R.string.forgot_password_mismatch) else null,
+            onDone = create) { confirm = it }
+        TextWithInfo(stringResource(R.string.sc_setup_rule, PasswordCrypto.MIN_PASSWORD_LENGTH),
+            SettingsInfo(stringResource(R.string.sc_setup_rule_info_title),
+                listOfNotNull(stringResource(R.string.sc_setup_rule_info), more).joinToString("\n\n")))
+        Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             if (checking) PasswordCheckProgress(stringResource(R.string.creating_vault))
-            else Text(if (firstRunChoice == FirstRunChoice.JOIN || firstRunChoice == FirstRunChoice.FROM_PC) "Create and continue" else "Create vault")
+            else Text(stringResource(if (firstRunChoice == FirstRunChoice.JOIN || firstRunChoice == FirstRunChoice.FROM_PC)
+                R.string.sc_setup_create_continue else R.string.sc_setup_create))
         }
     }
 }
@@ -379,32 +388,32 @@ internal fun UnlockScreen(viewModel: VaultViewModel, state: VaultStatus.Locked, 
     var usePassword by remember(canUseBiometric) { mutableStateOf(!canUseBiometric) }
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     LaunchedEffect(canUseBiometric) { if (canUseBiometric) biometric() }
-    val reason = when (state.reason) {
-        LockReason.STARTUP -> if (state.canUseBiometric) "Use fingerprint or face, or enter the master password." else "Enter the master password to unlock."
-        LockReason.INACTIVITY -> "The vault locked after inactivity. ${if (canUseBiometric) "Use fingerprint or face to continue." else "Enter the master password."}"
-        LockReason.SCREEN_OFF -> "The vault locked when the screen turned off. ${if (canUseBiometric) "Use fingerprint or face to continue." else "Enter the master password."}"
-        LockReason.BACKGROUND -> "The vault locked when you left the app. ${if (canUseBiometric) "Use fingerprint or face to continue." else "Enter the master password."}"
-        LockReason.MANUAL -> "The vault locked. ${if (canUseBiometric) "Use fingerprint or face to continue." else "Enter the master password."}"
-        LockReason.RESTORED -> "The backup was restored. Unlock with your current master password, not the backup's."
-    }
-    CenteredAuthCard(stringResource(R.string.unlock_vault), reason) {
+    // One short line: why it locked. The buttons below say how to unlock.
+    val reason = stringResource(when (state.reason) {
+        LockReason.STARTUP -> if (state.canUseBiometric) R.string.sc_lock_startup_biometric else R.string.sc_lock_startup
+        LockReason.INACTIVITY -> R.string.sc_lock_inactivity
+        LockReason.SCREEN_OFF -> R.string.sc_lock_screen_off
+        LockReason.BACKGROUND -> R.string.sc_lock_background
+        LockReason.MANUAL -> R.string.sc_lock_manual
+        LockReason.RESTORED -> R.string.sc_lock_restored
+    })
+    CenteredAuthCard(stringResource(R.string.unlock_vault), reason, tagline = false) {
         if (canUseBiometric) {
-            OutlinedButton(onClick = { password = ""; biometric() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            OutlinedButton(onClick = { password = ""; biometric() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.use_fingerprint_or_face))
             }
         }
         if (usePassword) {
             val unlock = { if (password.isNotEmpty() && !checking) { viewModel.unlock(password.toCharArray()); password = "" } }
             SecretField(stringResource(R.string.master_password), password, onDone = unlock) { password = it }
-            Button(onClick = unlock, enabled = password.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Button(onClick = unlock, enabled = password.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 if (checking) PasswordCheckProgress(stringResource(R.string.unlocking)) else Text(stringResource(R.string.unlock))
             }
             ForgotPasswordLink(canUseBiometric, onUseRecoveryKit = rememberRecoveryKitUnlock(viewModel)) {
                 viewModel.requestForgotPasswordAfterUnlock(); password = ""; biometric()
             }
         } else {
-            Text(stringResource(R.string.if_the_prompt_doesn_t_appear_tap_use_fin), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f))
-            OutlinedButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.use_master_password)) }
+            OutlinedButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.use_master_password)) }
         }
     }
 }
@@ -424,17 +433,20 @@ internal fun RestoreReviewDialog(summary: String, impact: com.privatevault.app.b
             // The sync warning sits right under the summary so it is on screen without scrolling.
             if (impact.role != com.privatevault.app.backup.RestoreGroupRole.NONE) StatusBanner(kind = StatusKind.WARNING,
                 message = if (manager) "This device will leave its sync group without a managing device." else "This device will leave its sync group.")
-            if (manager && canMoveRole) OutlinedButton(onClick = onMoveRole, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.move_managing_role_first))
-            }
-            Text(stringResource(R.string.everything_in_this_vault_now_is_replaced))
+            StatusBanner(kind = StatusKind.ERROR, message = stringResource(R.string.everything_in_this_vault_now_is_replaced))
             // The restore re-encrypts the backup under this vault's key; the master password does not change.
-            Text(stringResource(R.string.afterward_unlock_with_your_current_maste))
-            OutlinedButton(onClick = onExportFirst, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.export_a_backup_first))
+            Text(stringResource(R.string.afterward_unlock_with_your_current_maste), style = MaterialTheme.typography.bodySmall)
+            // Optional steps before replacing, as rows (each closes this review and opens its page).
+            SettingsGroup(stringResource(R.string.sc_restore_before)) {
+                if (manager && canMoveRole) {
+                    SettingsRow(stringResource(R.string.move_managing_role_first), onClick = onMoveRole, icon = NuvoriIcons.Devices)
+                    SettingsRowDivider()
+                }
+                SettingsRow(stringResource(R.string.export_a_backup_first), onClick = onExportFirst, icon = NuvoriIcons.Download)
             }
         } },
-        confirmButton = { Button(onClick = onReplace) { Text(if (manager) "Restore anyway" else "Replace vault") } },
+        confirmButton = { DeleteButton(onClick = onReplace,
+            label = stringResource(if (manager) R.string.sc_restore_anyway else R.string.sc_restore_replace)) },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } })
 }
 
@@ -448,7 +460,8 @@ internal fun PasswordCheckProgress(label: String) {
 }
 
 @Composable
-internal fun CenteredAuthCard(title: String, subtitle: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun CenteredAuthCard(title: String, subtitle: String, onBack: (() -> Unit)? = null, tagline: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit) {
     // The bottom padding keeps the card clear of the "Privacy policy" button drawn at the bottom of the screen.
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
         .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 56.dp), contentAlignment = Alignment.Center) {
@@ -459,7 +472,8 @@ internal fun CenteredAuthCard(title: String, subtitle: String, onBack: (() -> Un
                     NuvoriLogo(Modifier.size(44.dp))
                     Column {
                         Text(stringResource(R.string.nuvori), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.yours_by_design), style = MaterialTheme.typography.labelSmall,
+                        // The lock screen leaves the tagline out, so the card is mostly what it asks for.
+                        if (tagline) Text(stringResource(R.string.yours_by_design), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
                     }
                 }
@@ -865,9 +879,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         AlertDialog(onDismissRequest = { pendingNavigation = null },
             title = { Text(stringResource(R.string.discard_this_draft)) },
             text = { Text(stringResource(R.string.your_unsaved_changes_will_be_lost)) },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { DeleteButton(onClick = {
                 editing = null; addType = null; pendingNavigation = null; action()
-            }) { Text(stringResource(R.string.discard)) } },
+            }, label = stringResource(R.string.discard)) },
             dismissButton = { TextButton(onClick = { pendingNavigation = null }) { Text(stringResource(R.string.keep_editing)) } })
     }
     EditorDraftPrompts(viewModel)
@@ -914,7 +928,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     folderToDelete?.let { folder -> AlertDialog(properties = wideDialogProperties,
         onDismissRequest = { folderToDelete = null },
         title = { Text(stringResource(R.string.delete_2, folder.name.toString())) },
-        text = { Text(stringResource(R.string.the_entries_in_this_folder_will_remain_i)) },
+        text = { Text(stringResource(R.string.sc_folder_delete_text)) },
         confirmButton = { DeleteButton(onClick = { viewModel.deleteGroup(folder); selectedFolderId = null; folderToDelete = null }, label = stringResource(R.string.delete_folder)) },
         dismissButton = { TextButton(onClick = { folderToDelete = null }) { Text(stringResource(R.string.cancel)) } }) }
     importPreview?.let { preview ->
@@ -933,6 +947,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         if (preview.duplicateRows > 0) add("${preview.duplicateRows} repeated export rows consolidated")
                     }.joinToString(" · "))
                 }
+                // Kept in view at the top: the export file itself holds every password in plain text.
+                item { StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.the_export_file_contains_readable_passwo)) }
                 importExtrasItems(preview.extras)
                 item {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -948,7 +964,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 if (preview.conflictCount > 0) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.changed_passwords_default_to_keeping_the), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.sc_import_changed), fontWeight = FontWeight.SemiBold)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { viewModel.setAllPasswordImportDecisions(PasswordImportDecision.KEEP_SAVED) }) { Text(stringResource(R.string.keep_all_saved)) }
                                 OutlinedButton(onClick = { viewModel.setAllPasswordImportDecisions(PasswordImportDecision.USE_IMPORTED) }) { Text(stringResource(R.string.use_all_imported)) }
@@ -957,7 +973,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                     }
                 }
                 if (preview.ambiguousCount > 0) item {
-                    Text(stringResource(R.string.ambiguous_accounts_match_more_than_one_s), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.sc_import_ambiguous), style = MaterialTheme.typography.bodySmall)
                 }
                 item { HorizontalDivider() }
                 items(visibleImportItems, key = { it.rowId }) { item ->
@@ -997,7 +1013,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                     }
                 }
                 importedCardItems(preview.extras.cards, viewModel::setImportedCardSelected)
-                item { Text(stringResource(R.string.the_export_file_contains_readable_passwo), style = MaterialTheme.typography.bodySmall) }
             } },
             confirmButton = { Button(
                 enabled = preview.items.filter { it.status == PasswordImportStatus.PASSWORD_DIFFERS }.all { it.decision != null },
@@ -1018,7 +1033,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             title = { Text(stringResource(R.string.match_password_columns)) },
             text = {
                 Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.match_each_heading_samples_are_masked_an))
+                    Text(stringResource(R.string.sc_import_match_columns))
                     PasswordColumnPicker(stringResource(R.string.website), website, request.columns, required = true) { website = it }
                     PasswordColumnPicker(stringResource(R.string.username), username, request.columns, required = true) { username = it }
                     PasswordColumnPicker(stringResource(R.string.password), password, request.columns, required = true) { password = it }
@@ -1633,6 +1648,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 }
                 DropdownMenu(expanded = actionsMenuExpanded, onDismissRequest = { actionsMenuExpanded = false }) {
                     OpenWebsiteMenuItem(item.entry, viewModel) { actionsMenuExpanded = false }
+                    // A note's Copy text lives here, not as a button in the middle of the note.
+                    if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.copy_text)) },
+                        onClick = { actionsMenuExpanded = false; copy("Note", RichNotes.plainText(note.document)) },
+                        leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_photo)) }, onClick = { actionsMenuExpanded = false; addPhoto() },
                         leadingIcon = { Icon(NuvoriIcons.AddPhoto, null, Modifier.size(18.dp)) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.camera)) }, onClick = { actionsMenuExpanded = false; openCamera() },
@@ -1741,11 +1760,6 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                             item.groups.map { it.id }.toSet())
                     },
                     onLink = { pendingLink = it })
-                item {
-                    TextButton(onClick = { copy("Note", RichNotes.plainText(note.document)) }) {
-                        Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.copy_text))
-                    }
-                }
             }
             if (item.groups.isNotEmpty()) {
                 item { SectionTitle(if (item.entry.type == EntryType.CARD) "Groups" else "Folders and groups") }
@@ -1778,7 +1792,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         properties = wideDialogProperties,
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.delete_2, item.entry.title.toString())) },
-        text = { Text(stringResource(R.string.this_removes_the_item_from_this_phone_an)) },
+        text = { Text(stringResource(R.string.sc_delete_item_text)) },
         confirmButton = { DeleteButton(onClick = { viewModel.deleteEntry(item); confirmDelete = false; close() }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
@@ -1927,32 +1941,32 @@ private fun AutofillFormAvailability(refreshCopy: () -> Unit) {
     val preferences = remember(context) { context.getSharedPreferences("vault_preferences", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(preferences.getBoolean("autofill_unlocked_profiles", false)) }
     var offerLocked by remember { mutableStateOf(com.privatevault.app.autofill.AutofillPreferences.offerLockedProfiles(context)) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.form_filling))
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.offer_to_fill_contact_details), Modifier.weight(1f))
-            Switch(checked = offerLocked, onCheckedChange = { selected ->
+    // The same two settings as Settings > Autofill, for every saved profile; their explanations are behind (i).
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsGroup(stringResource(R.string.form_filling)) {
+            SettingsToggleRow(stringResource(R.string.offer_to_fill_contact_details), offerLocked, { selected ->
                 offerLocked = selected
                 com.privatevault.app.autofill.AutofillPreferences.setOfferLockedProfiles(context, selected)
-            })
-        }
-        Text(stringResource(R.string.forms_show_unlock_to_fill_your_details_a),
-            style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.fill_without_vault_unlock), Modifier.weight(1f))
-            Switch(checked = enabled, onCheckedChange = { selected ->
+            }, info = SettingsInfo(stringResource(R.string.offer_to_fill_contact_details),
+                stringResource(R.string.forms_show_unlock_to_fill_your_details_a)))
+            SettingsRowDivider(inset = false)
+            SettingsToggleRow(stringResource(R.string.fill_without_vault_unlock), enabled, { selected ->
                 enabled = selected
                 preferences.edit().putBoolean("autofill_unlocked_profiles", selected).apply()
                 if (selected) refreshCopy()
                 else com.privatevault.app.autofill.UnlockedProfileStore(context).clear()
-            })
+            }, info = SettingsInfo(stringResource(R.string.fill_without_vault_unlock),
+                stringResource(R.string.on_forms_fill_these_details_from_an_encr)))
+            SettingsRowDivider(inset = false)
+            SettingsRow(stringResource(R.string.choose_nuvori_for_autofill), onClick = {
+                runCatching {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                        android.net.Uri.parse("package:${context.packageName}")))
+                }
+            }, end = RowEnd.External)
         }
-        Text(stringResource(R.string.on_forms_fill_these_details_from_an_encr),
-            style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = {
-            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                android.net.Uri.parse("package:${context.packageName}")))
-        }) { Text(stringResource(R.string.choose_nuvori_for_autofill)) }
+        // Kept in view while it's on: these details then fill without the master password.
+        if (enabled) SettingsNote(stringResource(R.string.sc_profile_unlocked_warning), warning = true)
     }
 }
 
@@ -1988,8 +2002,13 @@ internal fun GroupManager(
                 if (selected == null) {
                     OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.find_a_group)) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item { Text(stringResource(R.string.keep_each_bank_or_service_together_cards), style = MaterialTheme.typography.bodyMedium) }
-                        if (groups.isEmpty()) item { Text(stringResource(R.string.tap_to_create_your_first_group)) }
+                        // What a group is for, only until there is one.
+                        if (groups.isEmpty()) item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.keep_each_bank_or_service_together_cards), style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.tap_to_create_your_first_group))
+                            }
+                        }
                         items(groups.filter { it.name.contains(search, true) || it.notes.contains(search, true) }, key = { it.id }) { group ->
                             val members = entries.filter { item -> item.groups.any { it.id == group.id } }
                             Card(Modifier.fillMaxWidth().clickable { selectedId = group.id }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -2018,13 +2037,13 @@ internal fun GroupManager(
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (selected.notes.isNotBlank()) item { Text(selected.notes) }
+                        // Linked entries as one row that opens the checklist, instead of a button inside a card.
                         item {
-                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.linked_entries, linked.size.toString()), style = MaterialTheme.typography.titleMedium)
-                                    if (selected.notes.isNotBlank()) Text(selected.notes)
-                                    OutlinedButton(onClick = { links = linked.map { it.entry.id }.toSet(); managingLinks = true }) { Text(stringResource(R.string.manage_linked_entries)) }
-                                }
+                            SettingsGroup(null) {
+                                SettingsRow(stringResource(R.string.linked_entries, linked.size.toString()),
+                                    onClick = { links = linked.map { it.entry.id }.toSet(); managingLinks = true },
+                                    icon = NuvoriIcons.Folder, supporting = stringResource(R.string.manage_linked_entries))
                             }
                         }
                         if (linked.isEmpty()) item { Text(stringResource(R.string.link_entries_to_bring_this_group_s_detai)) }
@@ -2067,7 +2086,7 @@ internal fun GroupManager(
         confirmButton = { Button(onClick = { viewModel.setGroupEntries(selected, links); managingLinks = false }) { Text(stringResource(R.string.save_links)) } },
         dismissButton = { TextButton(onClick = { managingLinks = false }) { Text(stringResource(R.string.cancel)) } })
     if (confirmDelete && selected != null) AlertDialog(properties = wideDialogProperties, onDismissRequest = { confirmDelete = false },
-        title = { Text(stringResource(R.string.delete_2, selected.name.toString())) }, text = { Text(stringResource(R.string.only_this_group_and_its_notes_are_delete)) },
+        title = { Text(stringResource(R.string.delete_2, selected.name.toString())) }, text = { Text(stringResource(R.string.sc_group_delete_text)) },
         confirmButton = { DeleteButton(onClick = { viewModel.deleteGroup(selected); selectedId = null; confirmDelete = false }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } })
 }

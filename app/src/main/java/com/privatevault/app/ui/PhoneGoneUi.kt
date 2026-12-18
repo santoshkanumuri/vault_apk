@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,7 +51,7 @@ private fun PhoneGoneNext.firstRunChoice() = when (this) {
 internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> Unit) {
     var survivor by rememberSaveable { mutableStateOf(PhoneGoneSurvivor.PHONE_OR_TABLET) }
     BackHandler(onBack = onBack)
-    CenteredAuthCard(stringResource(R.string.phone_gone_title), stringResource(R.string.phone_gone_text), onBack = onBack) {
+    CenteredAuthCard(stringResource(R.string.phone_gone_title), stringResource(R.string.sc_phone_gone_text), onBack = onBack) {
         Text(stringResource(R.string.phone_gone_ask), style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() })
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,7 +88,7 @@ internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> U
         }
         Text(stringResource(note), style = MaterialTheme.typography.bodySmall)
         Button(onClick = { onChoose(PhoneGoneRules.next(survivor).firstRunChoice()) },
-            modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(R.string.phone_gone_continue))
         }
     }
@@ -97,8 +97,10 @@ internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> U
 /** Devices & sync right after "Only a Windows PC": the PC's side of pairing. */
 @Composable
 internal fun PairPcAfterPhoneGone() {
+    // One line in the banner; the steps are behind (i).
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.phone_gone_pair_pc_title),
-        message = stringResource(R.string.phone_gone_pair_pc))
+        message = stringResource(R.string.sc_pair_pc_short),
+        info = SettingsInfo(stringResource(R.string.phone_gone_pair_pc_title), stringResource(R.string.sc_pair_pc_steps)))
 }
 
 /** Devices & sync after a restore, until it is dismissed or a device pairs ([PhoneGoneRules.showReconnect]). */
@@ -112,8 +114,10 @@ internal fun RestoreReconnectNotice(pairedDevices: Int) {
         if (state.loaded && state.pending && pairedDevices > 0) RestoreReconnectStore.done(context.applicationContext)
     }
     if (!state.loaded || !PhoneGoneRules.showReconnect(state.pending, pairedDevices)) return
+    // One line in the banner; the steps for each kind of device are behind (i).
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.restore_reconnect_title),
-        message = stringResource(R.string.restore_reconnect_text),
+        message = stringResource(R.string.sc_reconnect_short),
+        info = SettingsInfo(stringResource(R.string.restore_reconnect_title), stringResource(R.string.sc_reconnect_steps)),
         actionLabel = stringResource(R.string.restore_reconnect_done),
         onAction = { RestoreReconnectStore.done(context.applicationContext) })
 }
@@ -123,7 +127,7 @@ internal fun RestoreReconnectNotice(pairedDevices: Int) {
 internal fun PairingHotspotHint() {
     val context = LocalContext.current
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.pairing_hotspot_title),
-        message = stringResource(R.string.pairing_hotspot_text),
+        message = stringResource(R.string.sc_hotspot_text),
         actionLabel = stringResource(R.string.pairing_hotspot_open), onAction = { openHotspotSettings(context) })
 }
 

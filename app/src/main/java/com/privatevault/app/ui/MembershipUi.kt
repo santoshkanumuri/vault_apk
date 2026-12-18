@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,14 +116,13 @@ internal fun MembershipNoticeBanner(notice: MembershipNotice, onDismiss: () -> U
         append(". Your items stay on this device and no longer sync.")
         if (notice.pendingLeave) append(" The managing device is told the next time it can be reached.")
     }
-    Column(modifier) {
-        StatusBanner(kind = if (removed) StatusKind.WARNING else StatusKind.INFO,
-            title = if (removed) "Removed from sync" else "Left the sync group", message = message,
-            actionLabel = stringResource(R.string.dismiss), onAction = onDismiss)
-        if (onOpenDevices != null) TextButton(onClick = onOpenDevices, modifier = Modifier.heightIn(min = 40.dp)) {
-            Text(stringResource(R.string.open_devices_sync))
-        }
-    }
+    // Both actions sit inside the banner: Open Devices & sync (on Home), then Dismiss.
+    StatusBanner(kind = if (removed) StatusKind.WARNING else StatusKind.INFO, modifier = modifier,
+        title = if (removed) "Removed from sync" else "Left the sync group", message = message,
+        actionLabel = if (onOpenDevices != null) stringResource(R.string.open_devices_sync) else stringResource(R.string.dismiss),
+        onAction = onOpenDevices ?: onDismiss,
+        secondaryActionLabel = if (onOpenDevices != null) stringResource(R.string.dismiss) else null,
+        onSecondaryAction = if (onOpenDevices != null) onDismiss else null)
 }
 
 /**

@@ -145,20 +145,22 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
     val state = listState ?: rememberLazyListState()
     // "1 private note", "2 private notes".
     fun counted(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+    val noneSaved = stringResource(R.string.sc_more_none_saved)
     val vault = listOf(
         MoreRow("Notes", counted(entries.count { it.entry.type == EntryType.NOTE }, "private note", "private notes"), EntryType.NOTE.icon, tint(EntryType.NOTE.tintIndex), notes),
         MoreRow("Security questions", counted(entries.count { it.entry.type == EntryType.QUESTION }, "saved question", "saved questions"), EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex), questions),
         MoreRow("Autofill details", counted(entries.count { it.entry.type == EntryType.AUTOFILL }, "saved profile", "saved profiles"), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),
-        MoreRow("Passkeys", if (passkeyCount == 0) "Website sign-in without passwords" else "$passkeyCount saved", NuvoriIcons.Passkey, tint(0), passkeys),
-        MoreRow("Sign-ins", if (signInCount == 0) "Which “Continue with” account you used on a site"
+        MoreRow("Passkeys", if (passkeyCount == 0) noneSaved else "$passkeyCount saved", NuvoriIcons.Passkey, tint(0), passkeys),
+        MoreRow("Sign-ins", if (signInCount == 0) noneSaved
             else counted(signInCount, "saved sign-in", "saved sign-ins"), NuvoriIcons.LogIn, tint(0), signIns),
-        MoreRow("Groups", "${counted(groupCount, "group", "groups")} · linked accounts in one place", NuvoriIcons.Folder, tint(1), groups),
+        MoreRow("Groups", counted(groupCount, "group", "groups"), NuvoriIcons.Folder, tint(1), groups),
     )
     val manage = listOfNotNull(
         MoreRow("Devices & sync", devicesSubtitle, NuvoriIcons.Devices, tint(0), devices),
         MoreRow("Settings", "Security, autofill, backup and appearance", NuvoriIcons.Settings, tint(0), settings),
         MoreRow("Help", "Answers and shortcuts", NuvoriIcons.Question, tint(0), help),
-        lock?.let { MoreRow("Lock vault", "Lock now. Unlock with fingerprint, face or password.", NuvoriIcons.Lock, tint(0), it) },
+        // The title says it all.
+        lock?.let { MoreRow("Lock vault", null, NuvoriIcons.Lock, tint(0), it) },
     )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), state = state,
@@ -179,7 +181,7 @@ internal fun devicesSubtitle(sync: HomeSync): String = when {
         if (sync.conflicts > 0 || sync.rejected > 0) " · needs attention" else ""
 }
 
-private data class MoreRow(val title: String, val subtitle: String, val icon: ImageVector, val tint: Tint, val open: () -> Unit)
+private data class MoreRow(val title: String, val subtitle: String?, val icon: ImageVector, val tint: Tint, val open: () -> Unit)
 
 @Composable
 private fun MoreCaption(text: String) {
@@ -197,7 +199,7 @@ private fun MoreItem(row: MoreRow, index: Int, count: Int) {
         TintedIcon(row.icon, row.tint, size = 34.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2)
+            row.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2) }
         }
         Icon(NuvoriIcons.ChevronRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
@@ -228,6 +230,8 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
     var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
     var error by remember { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
+    // Set once a QR image was read, so the warning to delete that image shows when it applies.
+    var imageImported by rememberSaveable { mutableStateOf(false) }
     // Screen state only: nothing typed. Kept when the phone turns.
     var tried by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(!usualCodeSettings(algorithm, digits, period)) }
@@ -249,7 +253,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (viewModel.pickerReturned(com.privatevault.app.PickerAction.PHOTO, uri) && uri != null) scope.launch {
             runCatching { readQrImage(context, uri) }
-                .onSuccess { acceptQr(it) }.onFailure { error = "Couldn't read that QR image. Try scanning it or entering the setup key." }
+                .onSuccess { acceptQr(it); imageImported = true }.onFailure { error = "Couldn't read that QR image. Try scanning it or entering the setup key." }
         }
     }
 
@@ -302,8 +306,8 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                 error?.let { message -> item(key = "qr-error") { StatusBanner(StatusKind.ERROR, message) } }
                 item(key = "scan") {
                     EditorSection(stringResource(R.string.ef_section_scan)) {
-                        Text(stringResource(R.string.scan_the_setup_qr_then_enter_a_generated), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextWithInfo(stringResource(R.string.sc_auth_scan), SettingsInfo(stringResource(R.string.ef_section_scan),
+                            stringResource(R.string.scan_the_setup_qr_then_enter_a_generated)))
                         val scan = @Composable { modifier: Modifier ->
                             OutlinedButton(onClick = {
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner = true
@@ -314,12 +318,14 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                         }
                         val image = @Composable { modifier: Modifier ->
                             OutlinedButton(onClick = { viewModel.externalFlowActive = true; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                modifier = modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ef_import_qr)) }
+                                modifier = modifier.heightIn(min = 48.dp)) {
+                                Icon(NuvoriIcons.AddPhoto, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ef_import_qr))
+                            }
                         }
                         if (largeText) { scan(Modifier.fillMaxWidth()); image(Modifier.fillMaxWidth()) }
                         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { scan(Modifier.weight(1f)); image(Modifier.weight(1f)) }
-                        Text(stringResource(R.string.nuvori_doesn_t_save_camera_images_an_imp), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // The imported image still holds the setup key: say so once it applies, as a warning.
+                        if (imageImported) StatusBanner(StatusKind.WARNING, stringResource(R.string.sc_auth_qr_image_warning))
                     }
                 }
                 item(key = "details") {
@@ -335,7 +341,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                             modifier = Modifier.fillMaxWidth())
                         SecretField(stringResource(R.string.setup_key), secret,
                             error = if (keyError) stringResource(R.string.ef_error_setup_key) else null,
-                            supporting = stringResource(R.string.ef_setup_key_hint),
+                            supporting = stringResource(R.string.sc_auth_key_hint),
                             modifier = Modifier.focusRequester(keyFocus)) { secret = it }
                         Column {
                             FoldRow(stringResource(R.string.ef_code_settings), stringResource(R.string.ef_code_settings_hint), settingsOpen,

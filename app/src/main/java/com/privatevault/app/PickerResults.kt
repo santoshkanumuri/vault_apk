@@ -23,8 +23,9 @@ internal data class PendingPick(val action: PickerAction, val uri: android.net.U
 internal object PickerResults {
     /** The settings page that continues [action] after unlock, or null when it cannot continue. */
     fun settingsPage(action: PickerAction): String? = when (action) {
-        PickerAction.EXPORT_BACKUP, PickerAction.RESTORE_BACKUP, PickerAction.IMPORT_PASSWORDS -> "Backup and import"
-        PickerAction.AUTHENTICATOR_IMAGE, PickerAction.AUTHENTICATOR_FILE -> "Import authenticator codes"
+        PickerAction.EXPORT_BACKUP, PickerAction.RESTORE_BACKUP -> SettingsPages.BACKUP
+        PickerAction.IMPORT_PASSWORDS -> SettingsPages.IMPORT
+        PickerAction.AUTHENTICATOR_IMAGE, PickerAction.AUTHENTICATOR_FILE -> SettingsPages.IMPORT_CODES
         PickerAction.PHOTO, PickerAction.OTHER -> null
     }
 

@@ -136,6 +136,14 @@ internal object NuvoriIcons {
         path("M12 16v-4")
         path("M12 8h.01")
     } }
+    val ExternalLink by lazy { lucide("external-link") {
+        path("M15 3h6v6")
+        path("M10 14L21 3")
+        path("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")
+    } }
+    val Wrench by lazy { lucide("wrench") {
+        path("M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z")
+    } }
     val Progress by lazy { lucide("loader-circle") { path("M21 12a9 9 0 1 1-6.219-8.56") } }
     val Warning by lazy { lucide("triangle-alert") {
         path("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3")

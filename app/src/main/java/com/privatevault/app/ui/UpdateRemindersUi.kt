@@ -59,7 +59,7 @@ import java.util.Date
  */
 
 /** The Settings page that Check for updates opens (see SettingsDialog). */
-internal const val CHECK_FOR_UPDATES_PAGE = "Check for updates"
+internal const val CHECK_FOR_UPDATES_PAGE = SettingsPages.CHECK_FOR_UPDATES
 
 /**
  * Call once in [PrivateVaultApp]: asks Google Play each time Nuvori comes to the front when [UpdateRules.checkOnOpen]

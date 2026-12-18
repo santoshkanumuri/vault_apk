@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout: the shared rows and (i) sheets (ui/SettingsKit.kt), the Settings list's groups, page titles and row values. -->
+<resources>
+    <!-- Kit -->
+    <string name="settings_kit_more_about">More about %1$s</string>
+    <string name="settings_kit_opens_outside">Opens outside Nuvori</string>
+    <string name="settings_kit_custom">Custom</string>
+
+    <!-- The Settings list: groups -->
+    <string name="settings_group_autofill">Autofill &amp; passkeys</string>
+    <string name="settings_group_devices">Devices</string>
+    <string name="settings_group_data">Data</string>
+
+    <!-- Page titles (also the rows of the Settings list) -->
+    <string name="settings_page_lock">Lock &amp; unlock</string>
+    <string name="settings_page_autofill">Autofill</string>
+    <string name="settings_page_quick_copy">Quick copy</string>
+    <string name="settings_page_backup">Backup &amp; restore</string>
+    <string name="settings_page_import">Import</string>
+    <string name="settings_page_import_codes">Authenticator codes</string>
+    <string name="settings_page_export">Export</string>
+    <string name="settings_page_password_tools">Password tools</string>
+    <string name="settings_page_check_for_updates">Check for updates</string>
+
+    <!-- Row values -->
+    <string name="settings_value_on">On</string>
+    <string name="settings_value_off">Off</string>
+    <string name="settings_value_light">Light</string>
+    <string name="settings_value_dark">Dark</string>
+    <string name="settings_value_none">None</string>
+    <string name="settings_value_not_paired">Not paired</string>
+    <string name="settings_value_version">v%1$s</string>
+    <plurals name="settings_value_saved">
+        <item quantity="one">%d saved</item>
+        <item quantity="other">%d saved</item>
+    </plurals>
+    <plurals name="settings_value_paired">
+        <item quantity="one">%d paired</item>
+        <item quantity="other">%d paired</item>
+    </plurals>
+    <string name="settings_lock_at_once">Locks at once</string>
+    <string name="settings_lock_seconds">Locks in %d s</string>
+    <string name="settings_lock_minutes">Locks in %d min</string>
+
+    <!-- Import page -->
+    <string name="settings_import_codes_row">Google Authenticator, OneAuth or a QR</string>
+    <string name="settings_import_restore_row">Restore a backup</string>
+    <string name="settings_import_restore_supporting">Google Drive or a .pvault file</string>
+    <string name="settings_import_passkeys_title">Passkeys</string>
+    <string name="settings_passkeys_import_row">Import from another manager</string>
+    <!-- Search everything: the new Settings pages. -->
+    <string name="settings_search_lock">Lock now, auto-lock and master password</string>
+    <string name="settings_search_recovery_kit">Get back in if you forget your master password</string>
+    <string name="settings_search_recovery_kit_words">recovery kit forgot master password key reset</string>
+    <string name="settings_search_quick_copy">The Quick Settings tile and suggested codes</string>
+    <string name="settings_search_quick_copy_words">quick copy tile quick settings suggested codes clipboard</string>
+    <string name="settings_search_import">Passwords, codes and passkeys from other apps</string>
+    <string name="settings_search_import_words">import csv browser chrome passwords passkeys move</string>
+    <string name="settings_search_export">A readable copy of your passwords</string>
+    <string name="settings_search_export_words">export csv json readable passwords</string>
+    <string name="settings_search_backup">Google Drive and encrypted backup files</string>
+    <string name="settings_search_password_tools">Duplicate logins and password health</string>
+    <string name="settings_search_password_tools_words">duplicates duplicate weak reused password health</string>
+</resources>

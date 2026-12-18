@@ -70,7 +70,7 @@ private val allHelpAnswers = listOf(
             "1. On the new phone, choose Join an existing vault when you set it up, and use the old phone's master password.\n" +
             "2. Put both phones on the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. Within 2 minutes, tap Scan QR on the new phone and confirm the matching code on both. If you chose a different password, tap Change this empty vault's password at the password step.\n" +
             "3. If the old phone is the managing device, tap Offer to [new phone] under Managing role on it. Let both sync, tap Accept managing role on the new phone, then tap Complete transfer on the old phone.\n" +
-            "4. On the new phone, turn on Google Drive backup in Backup and import. Set up autofill, Google Drive sync and your watch again if you use them.\n" +
+            "4. On the new phone, turn on Google Drive backup in Backup & restore. Set up autofill, Google Drive sync and your watch again if you use them.\n" +
             "5. On the old phone, open Devices & sync and tap Remove this device from the group. Choose Leave and empty this device, then Leave and empty. If it asks you to sync first, tap Sync now and try again.\n" +
             "Emptied items stay in the old phone's Recently deleted for 30 days, so uninstall Nuvori or reset that phone before you give it away. " +
             "If the old phone is your only device, you can instead turn on Google Drive backup there, tap Back up now, then choose Restore a backup on the new phone.",
@@ -78,12 +78,12 @@ private val allHelpAnswers = listOf(
     HelpAnswer("Google Drive sync and backup",
         "Nuvori can use your Google Drive in two separate ways. Both store only encrypted files, in a hidden Nuvori folder.\n\n" +
             "Google Drive sync, in Devices & sync, carries changes between your paired devices when they aren't on the same Wi-Fi. Use the same Google account on each device. It isn't a backup: it can't bring the vault back if every device is gone.\n\n" +
-            "Google Drive backup, in Backup and import, saves the whole vault on a schedule while Nuvori is unlocked, with or without paired devices. If a backup comes due while Nuvori is locked, it runs at the next unlock. A new phone restores from it.\n" +
-            "1. Open Backup and import and choose how often under Back up every.\n" +
+            "Google Drive backup, in Backup & restore, saves the whole vault on a schedule while Nuvori is unlocked, with or without paired devices. If a backup comes due while Nuvori is locked, it runs at the next unlock. A new phone restores from it.\n" +
+            "1. Open Backup & restore and choose how often under Back up every.\n" +
             "2. Tap Turn on Google Drive backup and sign in to Google.\n" +
             "3. Enter your master password and tap Turn on.\n" +
             "Check Last backup on that card now and then. Tap Check a backup there after a password change and every few months: it opens your newest backup with the password you enter, without changing your vault. A backup opens with the master password the device had when the backup was made, so keep that password safe. Nuvori keeps each device's newest backup and the one before it. To restore, choose Restore a backup when you set up a new phone.",
-        "Backup and import", "Open Backup and import"),
+        SettingsPages.BACKUP, "Open Backup & restore"),
     HelpAnswer("How do I pair a new phone or tablet?",
         "Set up an empty vault on the new device with the same master password. Connect both devices to the same Wi-Fi. On the managing device, open Devices & sync and tap Create QR. On the new device, tap Scan QR, then confirm the matching code on both. The new device receives a vault copy after confirmation.",
         "Android devices", "Open Devices & sync", "Pairing and syncing"),
@@ -151,17 +151,17 @@ private val allHelpAnswers = listOf(
         "Automatic sync keeps a listener running on Wi-Fi so paired devices can connect. Android needs one notification while it runs. Its text does not change, so it never pops up again. On Android 13 and later, tap Hide Auto sync notification in Devices & sync: sync keeps running and Nuvori shows under Active apps in Quick Settings. When you pause sync, no notification stays. The Auto sync tile shows On or Paused. Sync now and opening Nuvori check once without a notification.",
         "Android devices", "Open Devices & sync"),
     HelpAnswer("How do I enable password autofill?",
-        "Open Autofill and codes. If it says Nuvori is not your Autofill service, tap Choose Nuvori autofill and select Nuvori in Android. If you use Chrome or Brave, set the browser to use an external Autofill service too. Nuvori still checks the saved website or app before offering a login.",
+        "Open Settings > Autofill. If it says Nuvori is not your Autofill service, tap Choose Nuvori autofill and select Nuvori in Android. If you use Chrome or Brave, set the browser to use an external Autofill service too. Nuvori still checks the saved website or app before offering a login.",
         "Autofill and codes", "Open Autofill settings", "Autofill and codes"),
     HelpAnswer("Why is my login missing from Autofill?",
         "Unlock Nuvori and check the login's saved website or authorized app. Browser forms must expose Android autofill fields. A different subdomain or an unverified app will not receive that login.",
         "Autofill and codes", "Open Autofill settings"),
     HelpAnswer("How do I fill and link a login?",
-        "Choose Nuvori Autofill from the app's sign-in field. After unlocking, pick a login and confirm the destination. If the login has a linked authenticator, Nuvori copies its code after you pick the login in the account picker. Turn this off with Copy linked code after filling in Autofill and codes. To link an app or authenticator manually, edit that login and open its Autofill apps or linked code options.",
+        "Choose Nuvori Autofill from the app's sign-in field. After unlocking, pick a login and confirm the destination. If the login has a linked authenticator, Nuvori copies its code after you pick the login in the account picker. Turn this off with Copy linked code after filling in Settings > Autofill. To link an app or authenticator manually, edit that login and open its Autofill apps or linked code options.",
         "Autofill and codes", "Open Autofill settings"),
     HelpAnswer("How do I add the Quick copy tile?",
-        "Open Autofill and codes and tap Add Quick copy tile. On older Android versions, open Quick Settings, tap Edit, and drag Quick copy into the tiles. The tile works with any Autofill provider. It has buttons for Passwords, Codes, Cards and Questions. Tap a field to copy it. The other fields of that item stay in your notifications for 2 minutes, so you can paste them one by one without opening the tile again. The notification closes after the last field is copied.",
-        "Autofill and codes", "Open tile settings"),
+        "Open Settings > Quick copy and tap Add Quick copy tile. On older Android versions, open Quick Settings, tap Edit, and drag Quick copy into the tiles. The tile works with any Autofill provider. It has buttons for Passwords, Codes, Cards and Questions. Tap a field to copy it. The other fields of that item stay in your notifications for 2 minutes, so you can paste them one by one without opening the tile again. The notification closes after the last field is copied.",
+        SettingsPages.QUICK_COPY, "Open Quick copy"),
     HelpAnswer("How do I search my vault?",
         "Tap the round search button at the bottom right. It finds passwords, cards, codes, notes, folders, passkeys, sign-ins, settings and help. Tap a type above the results to narrow them. On a tablet, Search is the first item in the side rail, and with a keyboard, Ctrl+K or / opens it. Each list's row of filters under its title sorts it and picks a folder. The Quick copy tile has its own search after you unlock it.",
         "Vault", "Open vault", "Vault and items"),
@@ -178,31 +178,31 @@ private val allHelpAnswers = listOf(
         "The app or website may use an unsupported passkey flow, or Nuvori may not be enabled as a provider. Check Passkeys settings. Android 13 and earlier cannot create or use passkeys here.",
         "Passkeys", "Open Passkeys"),
     HelpAnswer("How do fingerprint or face unlock and timing work?",
-        "Security settings control when the vault locks and when the master password is required again. Fingerprint or face still checks it's you each time. Switching apps never extends the inactivity timer. A file or photo picker that Nuvori opens counts as time in the app, for up to 10 minutes. Turning off the screen always locks.",
-        "Security", "Open Security", "Security and backup"),
+        "Lock & unlock settings control when the vault locks and when the master password is required again. Fingerprint or face still checks it's you each time. Switching apps never extends the inactivity timer. A file or photo picker that Nuvori opens counts as time in the app, for up to 10 minutes. Turning off the screen always locks.",
+        SettingsPages.SECURITY, "Open Lock & unlock", "Security and backup"),
     HelpAnswer("How do I unlock Nuvori?",
         "Enter this device's master password on the lock screen. If you turned on fingerprint or face unlock, you can use it until the master password is required again. After a reboot or session expiry, enter the master password again.",
-        "Security", "Open Security"),
+        SettingsPages.SECURITY, "Open Lock & unlock"),
     HelpAnswer("Why is the master password important?",
         "It protects this device's vault key. A forgotten password can't be recovered unless you made a Recovery Kit on this device. Make one in Settings > Security > Recovery Kit. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
-        "Security", "Open Security"),
+        SettingsPages.SECURITY, "Open Lock & unlock"),
     HelpAnswer("How do I change my master password?",
-        "Open Security and choose Change master password. While devices share a vault, they all use one master password: change it on the managing device, and your other devices ask for the new one the next time they open and sync. On any other device, Change master password stays off and names the managing device. To give only this device its own password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
+        "Open Settings > Lock & unlock and choose Change master password. While devices share a vault, they all use one master password: change it on the managing device, and your other devices ask for the new one the next time they open and sync. On any other device, Change master password stays off and names the managing device. To give only this device its own password, first open Devices & sync and tap Remove this device from the group, under Leave the group. It keeps its own copy. A new empty device can change its password during pairing. " +
             "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, it can't be recovered unless you made a Recovery Kit on this device: tap Forgot it?, then Use your Recovery Kit, and type the key. Make a kit in Settings > Security > Recovery Kit before you need it.",
-        "Security", "Open Security"),
-    HelpAnswer("", "", "Security", "Open Security",
+        SettingsPages.SECURITY, "Open Lock & unlock"),
+    HelpAnswer("", "", SettingsPages.RECOVERY_KIT, "Open Recovery Kit",
         questionId = R.string.recovery_kit_help_question, answerId = R.string.recovery_kit_help_answer),
-    HelpAnswer("", "", "Security", "Open Security",
+    HelpAnswer("", "", SettingsPages.RECOVERY_KIT, "Open Recovery Kit",
         questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
     HelpAnswer("How do I restore or import data?",
-        "Open Backup and import for encrypted Nuvori backups or a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
-        "Backup and import", "Open Backup and import"),
+        "Open Backup & restore for encrypted Nuvori backups, or Import for a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
+        SettingsPages.BACKUP, "Open Backup & restore"),
     HelpAnswer("How do I change the theme?",
         "Open Appearance and use the Light mode switch. With it off, Nuvori uses a black background.",
         "Appearance", "Open Appearance", "Appearance and cards"),
     HelpAnswer("What does NFC card import read?",
-        "If your phone has NFC, turn on NFC card import in Cards and NFC, then tap the NFC icon in a card's label field. It does not make payments or read a card's CVV. You can always enter card details manually.",
-        "Cards and NFC", "Open Cards and NFC")
+        "If your phone has NFC, turn on NFC card import in Settings > Autofill, then tap the NFC icon in a card's label field. It does not make payments or read a card's CVV. You can always enter card details manually.",
+        SettingsPages.AUTOFILL, "Open Autofill settings")
 )
 
 /** The help answers for Search everything: each one's place in the list, its question and its answer, as shown. */

@@ -2155,17 +2155,23 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
     close: () -> Unit) {
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
+    val recoveryKit by viewModel.recoveryKit.collectAsStateWithLifecycle()
     val savedAuthenticatorEntries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeyTransfer by viewModel.passkeyTransferPreview.collectAsStateWithLifecycle()
     val passwordDuplicateReview by viewModel.passwordDuplicateReview.collectAsStateWithLifecycle()
     var deletePasskey by remember { mutableStateOf<com.privatevault.app.data.PasskeySummary?>(null) }
     var confirmPasswordDuplicateDelete by remember { mutableStateOf(false) }
+    // Old page names (from Help, search or a saved link) open the page that holds their settings now.
+    val startPage = SettingsPages.canonical(initialPage)
     var page by remember { mutableStateOf<String?>(when (initialImportChoice) {
-        FirstRunChoice.JOIN, FirstRunChoice.FROM_PC -> "Android devices"
-        FirstRunChoice.RESTORE, FirstRunChoice.BROWSER_IMPORT -> "Backup and import"
-        else -> initialPage
+        FirstRunChoice.JOIN, FirstRunChoice.FROM_PC -> SettingsPages.DEVICES
+        FirstRunChoice.RESTORE -> SettingsPages.BACKUP
+        FirstRunChoice.BROWSER_IMPORT -> SettingsPages.IMPORT
+        else -> startPage
     }) }
     var pendingInterval by remember { mutableStateOf<Long?>(null) }
+    // A page opened from a link on another page (Import > Restore a backup) goes back to that page.
+    var returnTo by remember { mutableStateOf<String?>(null) }
     var authenticatorPages by remember { mutableStateOf<Map<Int, com.privatevault.app.security.AuthenticatorTransferPage>>(emptyMap()) }
     var authenticatorBatchId by remember { mutableIntStateOf(0) }
     var authenticatorScanner by remember { mutableStateOf(false) }
@@ -2327,11 +2333,16 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
         }
     }
 
+    // Back goes one level up: a sub-page to its page, a page to the Settings list. A page that
+    // Settings was opened on (from Home, search or a banner) closes Settings again.
     val back: () -> Unit = {
-        if (page == "Confirm interval") { page = "Security"; pendingInterval = null }
-        else if (page == CHECK_FOR_UPDATES_PAGE && initialPage != CHECK_FOR_UPDATES_PAGE) page = "About"
-        else if (page == null || page == initialPage && initialPage != null) close()
-        else page = null
+        if (page == SettingsPages.CONFIRM_INTERVAL) { page = SettingsPages.SECURITY; pendingInterval = null }
+        else if (page == null || page == startPage && startPage != null) close()
+        else {
+            val up = SettingsPages.parent(page)
+            page = up ?: returnTo
+            if (up == null) returnTo = null
+        }
     }
     BackHandler(onBack = back)
       Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -2352,7 +2363,13 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     lightMode = lightMode,
                     nfcEnabled = nfcEnabled,
                     nfcSupported = viewModel.nfcSupported,
-                )) { page = it }
+                    recoveryKitOn = when (recoveryKit) {
+                        is RecoveryKitInfo.On -> true
+                        RecoveryKitInfo.None -> false
+                        else -> null
+                    },
+                    pairedDevices = pairedDevices.count { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
+                )) { returnTo = null; page = it }
             }
             if (page == "Appearance") {
                 SettingsSection(stringResource(R.string.theme), description = stringResource(R.string.choose_how_nuvori_looks_on_this_device)) {
@@ -2380,8 +2397,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
                 joiningExisting = initialImportChoice == FirstRunChoice.JOIN)
-            if (page == "Help") HelpPage { destination ->
-                if (destination == "Vault") close() else page = destination
+            if (page == SettingsPages.HELP) HelpPage { destination ->
+                if (destination == "Vault") close() else page = SettingsPages.canonical(destination)
             }
             if (page == "Passkeys") {
                 SettingsSection(stringResource(R.string.set_up_passkeys),
@@ -2393,39 +2410,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     } else StatusBanner(kind = StatusKind.INFO,
                         message = stringResource(R.string.creating_and_using_passkeys_requires_and))
                 }
-                SettingsSection(stringResource(R.string.import_from_another_manager),
-                    description = stringResource(R.string.android_will_show_managers_that_support)) {
-                    SettingsSecondaryButton(if (transferBusy) "Waiting for password manager…" else "Import passkeys from another manager",
-                        icon = NuvoriIcons.Import, enabled = !transferBusy, onClick = {
-                            transferBusy = true
-                            viewModel.externalFlowActive = true
-                            transferScope.launch {
-                                try {
-                                    val manager = androidx.credentials.providerevents.ProviderEventsManager.create(context)
-                                    val request = androidx.credentials.providerevents.transfer.ImportCredentialsRequest(
-                                        credentialTypes = setOf(androidx.credentials.providerevents.transfer.CredentialTypes.CREDENTIAL_TYPE_PUBLIC_KEY),
-                                        knownExtensions = emptySet()
-                                    )
-                                    val response = manager.importCredentials(context, request)
-                                    // The vault may have locked while the other manager was open: say so.
-                                    if (viewModel.externalScreenReturned()) viewModel.previewCredentialTransfer(
-                                        response.response.responseJson,
-                                        response.callingAppInfo.packageName
-                                    )
-                                } catch (error: androidx.credentials.providerevents.exception.ImportCredentialsException) {
-                                    viewModel.credentialTransferFailed(
-                                        error is androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
-                                    )
-                                } catch (_: Exception) {
-                                    viewModel.credentialTransferFailed(false)
-                                } finally {
-                                    viewModel.externalFlowActive = false
-                                    transferBusy = false
-                                    viewModel.touch()
-                                }
-                            }
-                        })
-                    Text(stringResource(R.string.supports_es256_passkeys_for_websites_and), style = MaterialTheme.typography.bodySmall)
+                SettingsGroup(null) {
+                    SettingsRow(stringResource(R.string.settings_passkeys_import_row), { returnTo = page; page = SettingsPages.IMPORT },
+                        icon = NuvoriIcons.Import)
                 }
                 // Manager view: icon, site and account per passkey, details on tap; then the ledger and the requests.
                 val passkeyPage by viewModel.passkeyPage.collectAsStateWithLifecycle()
@@ -2435,12 +2422,6 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 PasskeyHistorySection(passkeyPage.history, viewModel::clearPasskeyHistory)
                 if (android.os.Build.VERSION.SDK_INT >= 34) PasskeySheetSection { viewModel.refreshPasskeys() }
                 if (android.os.Build.VERSION.SDK_INT >= 34) PasskeyRequestsSection()
-            }
-            if (page == "Cards and NFC") SettingsSection(stringResource(R.string.contactless_cards)) {
-                NfcPreference(nfcEnabled, viewModel.nfcSupported) { on ->
-                    viewModel.setNfcEnabled(on)
-                    viewModel.notify(if (on) "NFC card import on" else "NFC card import off", StatusKind.SUCCESS)
-                }
             }
             if (page == "Import authenticator codes") {
                 SettingsSection(stringResource(R.string.choose_an_export),
@@ -2488,9 +2469,17 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     }
                 }
             }
-            if (page == "Autofill and codes") {
+            if (page == SettingsPages.AUTOFILL) {
                 AutofillPreference(viewModel::refreshAutofillCopy,
                     onUsageCleared = { viewModel.notify("Use counts reset. Your other devices reset when they sync.", StatusKind.SUCCESS) })
+                SettingsSection(stringResource(R.string.contactless_cards)) {
+                    NfcPreference(nfcEnabled, viewModel.nfcSupported) { on ->
+                        viewModel.setNfcEnabled(on)
+                        viewModel.notify(if (on) "NFC card import on" else "NFC card import off", StatusKind.SUCCESS)
+                    }
+                }
+            }
+            if (page == SettingsPages.QUICK_COPY) {
                 SettingsSection(stringResource(R.string.quick_copy_tile),
                     description = stringResource(R.string.copy_passwords_codes_card_details_and_se)) {
                     SettingsSecondaryButton(stringResource(R.string.add_quick_copy_tile), icon = Icons.Outlined.AppShortcut,
@@ -2538,11 +2527,6 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 val restoreFirst = initialImportChoice == FirstRunChoice.RESTORE
                 if (restoreFirst) StatusBanner(kind = StatusKind.INFO,
                     message = stringResource(R.string.next_restore_your_backup_find_it_in_goog))
-                if (initialImportChoice == FirstRunChoice.BROWSER_IMPORT) {
-                    StatusBanner(kind = StatusKind.INFO,
-                        message = stringResource(R.string.next_choose_a_password_csv_or_an_unencry))
-                    browserImportContent()
-                }
                 if (restoreFirst) DriveRestoreSection(viewModel, primary = true)
                 else DriveBackupCard(viewModel)
                 SettingsSection(stringResource(R.string.encrypted_backup),
@@ -2558,8 +2542,55 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 }
                 if (restoreFirst) DriveBackupCard(viewModel)
                 else DriveRestoreSection(viewModel, primary = false)
-                if (initialImportChoice != FirstRunChoice.BROWSER_IMPORT) browserImportContent()
-                PlainExportSection(viewModel)
+            }
+            if (page == SettingsPages.IMPORT) {
+                if (initialImportChoice == FirstRunChoice.BROWSER_IMPORT) StatusBanner(kind = StatusKind.INFO,
+                    message = stringResource(R.string.next_choose_a_password_csv_or_an_unencry))
+                browserImportContent()
+                SettingsGroup(null) {
+                    SettingsRow(stringResource(R.string.settings_page_import_codes), { page = SettingsPages.IMPORT_CODES },
+                        icon = NuvoriIcons.Code, supporting = stringResource(R.string.settings_import_codes_row))
+                    SettingsRowDivider()
+                    SettingsRow(stringResource(R.string.settings_import_restore_row), { returnTo = page; page = SettingsPages.BACKUP },
+                        icon = NuvoriIcons.History, supporting = stringResource(R.string.settings_import_restore_supporting))
+                }
+                SettingsSection(stringResource(R.string.settings_import_passkeys_title),
+                    description = stringResource(R.string.android_will_show_managers_that_support)) {
+                    SettingsSecondaryButton(if (transferBusy) "Waiting for password manager…" else "Import passkeys from another manager",
+                        icon = NuvoriIcons.Import, enabled = !transferBusy, onClick = {
+                            transferBusy = true
+                            viewModel.externalFlowActive = true
+                            transferScope.launch {
+                                try {
+                                    val manager = androidx.credentials.providerevents.ProviderEventsManager.create(context)
+                                    val request = androidx.credentials.providerevents.transfer.ImportCredentialsRequest(
+                                        credentialTypes = setOf(androidx.credentials.providerevents.transfer.CredentialTypes.CREDENTIAL_TYPE_PUBLIC_KEY),
+                                        knownExtensions = emptySet()
+                                    )
+                                    val response = manager.importCredentials(context, request)
+                                    // The vault may have locked while the other manager was open: say so.
+                                    if (viewModel.externalScreenReturned()) viewModel.previewCredentialTransfer(
+                                        response.response.responseJson,
+                                        response.callingAppInfo.packageName
+                                    )
+                                } catch (error: androidx.credentials.providerevents.exception.ImportCredentialsException) {
+                                    viewModel.credentialTransferFailed(
+                                        error is androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
+                                    )
+                                } catch (_: Exception) {
+                                    viewModel.credentialTransferFailed(false)
+                                } finally {
+                                    viewModel.externalFlowActive = false
+                                    transferBusy = false
+                                    viewModel.touch()
+                                }
+                            }
+                        })
+                    Text(stringResource(R.string.supports_es256_passkeys_for_websites_and), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (page == SettingsPages.EXPORT) PlainExportSection(viewModel)
+            if (page == SettingsPages.PASSWORD_TOOLS) {
                 SettingsSection(stringResource(R.string.exact_duplicate_passwords),
                     description = stringResource(R.string.find_password_entries_whose_saved_fields)) {
                     SettingsSecondaryButton(stringResource(R.string.check_for_exact_duplicates), icon = NuvoriIcons.Copy,
@@ -2610,8 +2641,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                RecoveryKitSection(viewModel)
             }
+            if (page == SettingsPages.RECOVERY_KIT) RecoveryKitSection(viewModel)
             if (page == "Confirm interval") {
                 SettingsSection(stringResource(R.string.ask_for_the_master_password_less_often)) {
                     StatusBanner(kind = StatusKind.WARNING,
@@ -2899,10 +2930,22 @@ internal fun SecretField(label: String, value: String, error: String? = null, su
 private fun spokenLabel(label: String): String =
     if (label.length > 1 && label.all { it.isUpperCase() }) label else label.lowercase(Locale.ROOT)
 
-/** Settings pages keep their internal names; a few show the name shared with Windows. */
+/** Settings pages keep their internal names (see [SettingsPages]); the title is the name the Settings list shows. */
+@Composable
 private fun settingsPageTitle(page: String?): String = when (page) {
-    null -> "Settings"
-    "Android devices" -> "Devices & sync"
+    null -> stringResource(R.string.settings)
+    SettingsPages.SECURITY -> stringResource(R.string.settings_page_lock)
+    SettingsPages.RECOVERY_KIT -> stringResource(R.string.recovery_kit_title)
+    SettingsPages.AUTOFILL -> stringResource(R.string.settings_page_autofill)
+    SettingsPages.QUICK_COPY -> stringResource(R.string.settings_page_quick_copy)
+    SettingsPages.DEVICES -> stringResource(R.string.devices_sync)
+    SettingsPages.WATCH -> stringResource(R.string.watch)
+    SettingsPages.BACKUP -> stringResource(R.string.settings_page_backup)
+    SettingsPages.IMPORT -> stringResource(R.string.settings_page_import)
+    SettingsPages.IMPORT_CODES -> stringResource(R.string.settings_page_import_codes)
+    SettingsPages.EXPORT -> stringResource(R.string.settings_page_export)
+    SettingsPages.PASSWORD_TOOLS -> stringResource(R.string.settings_page_password_tools)
+    SettingsPages.CHECK_FOR_UPDATES -> stringResource(R.string.settings_page_check_for_updates)
     else -> page
 }
 

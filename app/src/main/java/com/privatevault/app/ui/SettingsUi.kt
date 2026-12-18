@@ -1,5 +1,6 @@
 package com.privatevault.app
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.OutlinedButton
@@ -68,13 +69,11 @@ internal val backgroundLockChoices = listOf(
     0L to "Immediately", 10_000L to "10 seconds", 30_000L to "30 seconds", 60_000L to "1 minute", 300_000L to "5 minutes"
 )
 
-private fun autoLockStatus(backgroundTimeoutMs: Long): String = when (backgroundTimeoutMs) {
-    0L -> "Locks at once"
-    10_000L -> "Locks in 10 s"
-    30_000L -> "Locks in 30 s"
-    60_000L -> "Locks in 1 min"
-    300_000L -> "Locks in 5 min"
-    else -> "Custom lock"
+@Composable
+private fun autoLockStatus(backgroundTimeoutMs: Long): String = when {
+    backgroundTimeoutMs <= 0L -> stringResource(R.string.settings_lock_at_once)
+    backgroundTimeoutMs < 60_000L -> stringResource(R.string.settings_lock_seconds, (backgroundTimeoutMs / 1000L).toInt())
+    else -> stringResource(R.string.settings_lock_minutes, (backgroundTimeoutMs / 60_000L).toInt())
 }
 
 private fun autofillServiceEnabled(context: Context): Boolean =
@@ -96,7 +95,7 @@ internal fun rememberAutofillServiceEnabled(): Boolean {
     return enabled
 }
 
-/** Facts the hub shows as status chips. Nothing here is secret. */
+/** Facts the hub shows beside each row. Nothing here is secret. */
 internal data class SettingsHubSummary(
     val backgroundTimeoutMs: Long,
     val watchSyncEnabled: Boolean,
@@ -104,85 +103,77 @@ internal data class SettingsHubSummary(
     val lightMode: Boolean,
     val nfcEnabled: Boolean,
     val nfcSupported: Boolean,
+    /** Null while unknown or when this phone can't hold a Recovery Kit. */
+    val recoveryKitOn: Boolean? = null,
+    /** Paired devices that are still active, or null while unknown. */
+    val pairedDevices: Int? = null,
 )
 
+/**
+ * The Settings list: five groups of short rows. Each row opens one page by its
+ * stable page name (see [SettingsPages]); the value at the end shows its state.
+ */
 @Composable
 internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
     val autofillEnabled = rememberAutofillServiceEnabled()
+    val on = stringResource(R.string.settings_value_on)
+    val off = stringResource(R.string.settings_value_off)
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        SettingsHubGroup(stringResource(R.string.security)) {
-            SettingsHubRow(stringResource(R.string.security), stringResource(R.string.lock_now_auto_lock_and_master_password), NuvoriIcons.Lock,
-                listOf(StatusKind.NEUTRAL to autoLockStatus(summary.backgroundTimeoutMs))) { open("Security") }
+        SettingsGroup(stringResource(R.string.security)) {
+            SettingsRow(stringResource(R.string.settings_page_lock), { open(SettingsPages.SECURITY) }, icon = NuvoriIcons.Lock,
+                end = RowEnd.Value(autoLockStatus(summary.backgroundTimeoutMs)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.recovery_kit_title), { open(SettingsPages.RECOVERY_KIT) }, icon = NuvoriIcons.Shield,
+                end = when (summary.recoveryKitOn) {
+                    true -> RowEnd.Value(on)
+                    false -> RowEnd.Value(off)
+                    null -> RowEnd.Chevron
+                })
         }
-        SettingsHubGroup(stringResource(R.string.autofill_and_passkeys)) {
-            SettingsHubRow(stringResource(R.string.autofill_and_codes), stringResource(R.string.fill_logins_and_open_codes_quickly), NuvoriIcons.Password,
-                listOf(if (autofillEnabled) StatusKind.SUCCESS to "On" else StatusKind.WARNING to "Off")) { open("Autofill and codes") }
-            SettingsHubDivider()
-            SettingsHubRow(stringResource(R.string.passkeys), stringResource(R.string.sign_in_without_passwords_android_14_or), NuvoriIcons.Passkey,
-                listOf(StatusKind.NEUTRAL to if (summary.passkeys == 0) "None saved" else "${summary.passkeys} saved")) { open("Passkeys") }
+        SettingsGroup(stringResource(R.string.settings_group_autofill)) {
+            SettingsRow(stringResource(R.string.settings_page_autofill), { open(SettingsPages.AUTOFILL) }, icon = NuvoriIcons.Password,
+                end = if (autofillEnabled) RowEnd.Value(on) else RowEnd.Chip(StatusKind.WARNING, off))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.passkeys), { open(SettingsPages.PASSKEYS) }, icon = NuvoriIcons.Passkey,
+                end = RowEnd.Value(if (summary.passkeys == 0) stringResource(R.string.settings_value_none)
+                    else pluralStringResource(R.plurals.settings_value_saved, summary.passkeys, summary.passkeys)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.settings_page_quick_copy), { open(SettingsPages.QUICK_COPY) }, icon = NuvoriIcons.Copy)
         }
-        // Devices & sync is on the More page (and the tablet rail), not here.
-        SettingsHubGroup(stringResource(R.string.watch)) {
-            SettingsHubRow(stringResource(R.string.watch_codes), stringResource(R.string.show_authenticator_codes_on_wear_os), NuvoriIcons.Watch,
-                listOf(if (summary.watchSyncEnabled) StatusKind.SUCCESS to "On" else StatusKind.NEUTRAL to "Off")) { open("Watch codes") }
+        SettingsGroup(stringResource(R.string.settings_group_devices)) {
+            SettingsRow(stringResource(R.string.devices_sync), { open(SettingsPages.DEVICES) }, icon = NuvoriIcons.Devices,
+                end = summary.pairedDevices.let { n ->
+                    when {
+                        n == null -> RowEnd.Chevron
+                        n == 0 -> RowEnd.Value(stringResource(R.string.settings_value_not_paired))
+                        else -> RowEnd.Value(pluralStringResource(R.plurals.settings_value_paired, n, n))
+                    }
+                })
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.watch), { open(SettingsPages.WATCH) }, icon = NuvoriIcons.Watch,
+                end = RowEnd.Value(if (summary.watchSyncEnabled) on else off))
         }
-        SettingsHubGroup(stringResource(R.string.backup_and_data)) {
-            SettingsHubRow(stringResource(R.string.backup_and_import), stringResource(R.string.encrypted_backups_and_password_exports), NuvoriIcons.Import) { open("Backup and import") }
-            SettingsHubDivider()
-            SettingsHubRow(stringResource(R.string.import_authenticator_codes), stringResource(R.string.move_codes_from_another_app), NuvoriIcons.Code) { open("Import authenticator codes") }
-            SettingsHubDivider()
-            SettingsHubRow(stringResource(R.string.recently_deleted), stringResource(R.string.restore_items_deleted_in_the_last_30_day), NuvoriIcons.Delete) { open("Recently deleted") }
+        SettingsGroup(stringResource(R.string.settings_group_data)) {
+            SettingsRow(stringResource(R.string.settings_page_backup), { open(SettingsPages.BACKUP) }, icon = NuvoriIcons.Cloud)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.settings_page_import), { open(SettingsPages.IMPORT) }, icon = NuvoriIcons.Import)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.settings_page_export), { open(SettingsPages.EXPORT) }, icon = NuvoriIcons.Upload)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.settings_page_password_tools), { open(SettingsPages.PASSWORD_TOOLS) }, icon = NuvoriIcons.Wrench)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.recently_deleted), { open(SettingsPages.RECENTLY_DELETED) }, icon = NuvoriIcons.Delete)
         }
-        SettingsHubGroup(stringResource(R.string.app)) {
-            SettingsHubRow(stringResource(R.string.appearance), stringResource(R.string.light_or_dark_colors_and_website_icons), if (summary.lightMode) NuvoriIcons.Sun else NuvoriIcons.Moon,
-                listOf(StatusKind.NEUTRAL to if (summary.lightMode) "Light" else "Dark")) { open("Appearance") }
-            SettingsHubDivider()
-            SettingsHubRow(stringResource(R.string.cards_and_nfc), stringResource(R.string.optional_contactless_card_scanning), NuvoriIcons.Nfc,
-                listOf(when {
-                    !summary.nfcSupported -> StatusKind.NEUTRAL to "No NFC"
-                    summary.nfcEnabled -> StatusKind.SUCCESS to "NFC on"
-                    else -> StatusKind.NEUTRAL to "NFC off"
-                })) { open("Cards and NFC") }
+        SettingsGroup(stringResource(R.string.app)) {
+            SettingsRow(stringResource(R.string.appearance), { open(SettingsPages.APPEARANCE) },
+                icon = if (summary.lightMode) NuvoriIcons.Sun else NuvoriIcons.Moon,
+                end = RowEnd.Value(stringResource(if (summary.lightMode) R.string.settings_value_light else R.string.settings_value_dark)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.help), { open(SettingsPages.HELP) }, icon = NuvoriIcons.Question)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.about), { open(SettingsPages.ABOUT) }, icon = NuvoriIcons.Info,
+                end = RowEnd.Value(stringResource(R.string.settings_value_version, BuildConfig.VERSION_NAME)))
         }
-        SettingsHubGroup(stringResource(R.string.support)) {
-            SettingsHubRow(stringResource(R.string.help), stringResource(R.string.answers_and_shortcuts_for_common_tasks), NuvoriIcons.Question) { open("Help") }
-            SettingsHubDivider()
-            SettingsHubRow(stringResource(R.string.about), stringResource(R.string.privacy_and_security_limits), NuvoriIcons.Info) { open("About") }
-        }
-    }
-}
-
-@Composable
-private fun SettingsHubGroup(title: String, rows: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        HairlineCard(Modifier.fillMaxWidth()) { Column(content = rows) }
-    }
-}
-
-@Composable
-private fun SettingsHubDivider() {
-    HorizontalDivider(Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.hairline)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsHubRow(title: String, description: String, icon: ImageVector,
-    chips: List<Pair<StatusKind, String>> = emptyList(), onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tappable(pressedScale = .985f, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsIconBadge(icon)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                chips.forEach { (kind, label) -> StatusChip(kind, label) }
-            }
-            Text(description, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-        }
-        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -199,11 +190,14 @@ internal fun SettingsIconBadge(icon: ImageVector, modifier: Modifier = Modifier)
 /** A page card: heading, a short explanation, then the actions. */
 @Composable
 internal fun SettingsSection(title: String, modifier: Modifier = Modifier, description: String? = null,
-    content: @Composable ColumnScope.() -> Unit) {
+    info: SettingsInfo? = null, content: @Composable ColumnScope.() -> Unit) {
     HairlineCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                if (info != null) InfoButton(info)
+            }
             if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             content()
@@ -220,16 +214,17 @@ internal fun SettingsHeading(text: String, modifier: Modifier = Modifier) {
 /** The whole row toggles, so the label is part of the switch for screen readers. */
 @Composable
 internal fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier, description: String? = null, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, description: String? = null, enabled: Boolean = true, info: SettingsInfo? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = checked, enabled = enabled,
         role = Role.Switch, onValueChange = onCheckedChange),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (info != null) 4.dp else 16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
             if (description != null) Text(description, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (info != null) InfoButton(info)
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }

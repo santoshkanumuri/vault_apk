@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +23,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.privatevault.app.security.CodeSkipReason
 import com.privatevault.app.security.ImportExtrasReview
 import com.privatevault.app.security.ImportLeftOut
@@ -32,49 +60,193 @@ import com.privatevault.app.security.SkippedCode
 import com.privatevault.app.security.websiteLabel
 
 /*
- * The parts of the password import review beyond the logins: how many codes, folders, cards, favorites and linked
- * websites the file brings, what stays behind, and the cards to tick. Card numbers show their last four digits only.
+ * The password import review, a full page: how many logins, codes, folders, cards, favorites and linked websites the
+ * file brings, what stays behind, the logins and cards to tick, and one Import button. Card numbers show their last
+ * four digits only.
  */
 
-/** Counts and notes, shown under the login summary. Nothing when the file holds only plain logins. */
-internal fun LazyListScope.importExtrasItems(extras: ImportExtrasReview) {
-    item(key = "import-extras") {
-        val resources = LocalContext.current.resources
-        val counts = buildList {
-            if (extras.codes > 0) add(resources.getQuantityString(R.plurals.import_count_codes, extras.codes, extras.codes))
-            if (extras.folders > 0) add(resources.getQuantityString(R.plurals.import_count_folders, extras.folders, extras.folders))
-            if (extras.cards.isNotEmpty()) add(resources.getQuantityString(R.plurals.import_count_cards, extras.cards.size, extras.cards.size))
-            if (extras.favorites > 0) add(resources.getQuantityString(R.plurals.import_count_favorites, extras.favorites, extras.favorites))
-            if (extras.linkedWebsites > 0) add(resources.getQuantityString(R.plurals.import_count_linked_websites, extras.linkedWebsites, extras.linkedWebsites))
+/** The review's extras in words: the counts as rows, how each kind comes in (behind one (i)), and the warnings. */
+private class ImportExtrasText(val rows: List<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, Int>>,
+    val notes: List<String>, val warnings: List<String>)
+
+@Composable
+private fun importExtrasText(extras: ImportExtrasReview): ImportExtrasText {
+    val resources = LocalContext.current.resources
+    val rows = listOf(
+        Triple(R.string.p2s_import_row_codes, NuvoriIcons.Code, extras.codes),
+        Triple(R.string.p2s_import_row_folders, NuvoriIcons.Folder, extras.folders),
+        Triple(R.string.p2s_import_row_cards, NuvoriIcons.Card, extras.cards.size),
+        Triple(R.string.p2s_import_row_favorites, NuvoriIcons.Star, extras.favorites),
+        Triple(R.string.p2s_import_row_websites, NuvoriIcons.ExternalLink, extras.linkedWebsites),
+    ).filter { it.third > 0 }
+    val notes = buildList {
+        if (extras.codes > 0) add(stringResource(R.string.import_codes_explained))
+        if (extras.separateCodes > 0) add(resources.getQuantityString(R.plurals.sc_import_separate_codes, extras.separateCodes, extras.separateCodes))
+        if (extras.folders > 0) add(stringResource(R.string.import_folders_explained))
+        if (extras.linkedWebsites > 0) add(stringResource(R.string.import_websites_explained))
+    }
+    val warnings = buildList {
+        // Setup keys and hidden values that land in notes (shown without a tap) stay in view, not behind (i).
+        extras.codesKeptInNotes.forEach { (reason, count) ->
+            add(resources.getQuantityString(R.plurals.import_codes_in_notes, count, count, codeSkipReasonText(resources, reason)))
         }
-        val notes = buildList {
-            if (extras.codes > 0) add(stringResource(R.string.import_codes_explained))
-            if (extras.separateCodes > 0) add(resources.getQuantityString(R.plurals.sc_import_separate_codes, extras.separateCodes, extras.separateCodes))
-            if (extras.folders > 0) add(stringResource(R.string.import_folders_explained))
-            if (extras.linkedWebsites > 0) add(stringResource(R.string.import_websites_explained))
-        }
-        val warnings = buildList {
-            // Setup keys and hidden values that land in notes (shown without a tap) stay in view, not behind (i).
-            extras.codesKeptInNotes.forEach { (reason, count) ->
-                add(resources.getQuantityString(R.plurals.import_codes_in_notes, count, count, codeSkipReasonText(resources, reason)))
-            }
-            if (extras.hiddenFieldsInNotes > 0)
-                add(resources.getQuantityString(R.plurals.import_hidden_fields, extras.hiddenFieldsInNotes, extras.hiddenFieldsInNotes))
-            if (extras.codeConflicts > 0) add(resources.getQuantityString(R.plurals.import_code_conflicts, extras.codeConflicts, extras.codeConflicts))
-            leftOutText(resources, extras.leftOut)?.let { add(it) }
-            if (extras.leftOut.passkeys > 0) add(stringResource(R.string.import_passkeys_hint))
-        }
-        if (counts.isNotEmpty() || notes.isNotEmpty() || warnings.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // What happens to each extra is behind one (i); what won't come in stays in view as warnings.
-                val line = if (counts.isNotEmpty()) stringResource(R.string.import_extras_also, counts.joinToString(" · "))
-                    else if (notes.isNotEmpty()) stringResource(R.string.sc_import_extras_how) else null
-                if (line != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(line, Modifier.weight(1f))
-                    if (notes.isNotEmpty()) InfoButton(SettingsInfo(stringResource(R.string.sc_import_extras_how),
-                        notes.joinToString("\n\n")))
+        if (extras.hiddenFieldsInNotes > 0)
+            add(resources.getQuantityString(R.plurals.import_hidden_fields, extras.hiddenFieldsInNotes, extras.hiddenFieldsInNotes))
+        if (extras.codeConflicts > 0) add(resources.getQuantityString(R.plurals.import_code_conflicts, extras.codeConflicts, extras.codeConflicts))
+        leftOutText(resources, extras.leftOut)?.let { add(it) }
+        if (extras.leftOut.passkeys > 0) add(stringResource(R.string.import_passkeys_hint))
+    }
+    return ImportExtrasText(rows, notes, warnings)
+}
+
+/**
+ * The password import review as its own page over the app: what the file holds as rows of counts, the warnings that
+ * must stay in view, the choices for changed passwords, every login (new ones ticked), the cards, and one Import
+ * button pinned at the bottom. Close, Back and Cancel all cancel the import, as the dialog did.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PasswordImportReviewPage(preview: PasswordImportPreview, viewModel: VaultViewModel) {
+    var filter by remember { mutableStateOf(PasswordImportFilter.ALL) }
+    val visible = preview.items.filter { filter.matches(it.status) }
+    val canImport = preview.items.filter { it.status == PasswordImportStatus.PASSWORD_DIFFERS }.all { it.decision != null }
+    val extras = importExtrasText(preview.extras)
+    val scheme = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = viewModel::cancelPasswordImport, properties = DialogProperties(usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        Surface(Modifier.fillMaxSize(), color = scheme.background) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = viewModel::cancelPasswordImport, modifier = Modifier.size(48.dp)) {
+                        Icon(NuvoriIcons.Close, contentDescription = stringResource(R.string.p2s_import_close), modifier = Modifier.size(22.dp))
+                    }
+                    Text(stringResource(R.string.p2s_import_title), Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                warnings.forEach { StatusBanner(kind = StatusKind.WARNING, message = it) }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
+                        // Kept in view at the top: the export file itself holds every password in plain text.
+                        item(key = "readable") {
+                            StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.the_export_file_contains_readable_passwo))
+                        }
+                        item(key = "summary") {
+                            ImportSummary(preview, extras, Modifier.padding(top = 16.dp))
+                        }
+                        // What won't come in, or lands in notes, stays in view.
+                        itemsIndexed(extras.warnings, key = { index, _ -> "warning-$index" }) { _, warning ->
+                            StatusBanner(kind = StatusKind.WARNING, message = warning, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        if (preview.conflictCount > 0) item(key = "changed") {
+                            val heading = stringResource(R.string.p2s_import_changed_heading)
+                            SettingsGroup(heading, Modifier.padding(top = 16.dp),
+                                info = SettingsInfo(heading, stringResource(R.string.sc_import_changed))) {
+                                SettingsRow(stringResource(R.string.keep_all_saved),
+                                    { viewModel.setAllPasswordImportDecisions(PasswordImportDecision.KEEP_SAVED) },
+                                    icon = NuvoriIcons.Check, end = RowEnd.Action)
+                                SettingsRowDivider()
+                                SettingsRow(stringResource(R.string.use_all_imported),
+                                    { viewModel.setAllPasswordImportDecisions(PasswordImportDecision.USE_IMPORTED) },
+                                    icon = NuvoriIcons.Import, end = RowEnd.Action)
+                            }
+                        }
+                        item(key = "logins-head") {
+                            Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(stringResource(R.string.p2s_import_logins_heading), Modifier.padding(horizontal = 4.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PasswordImportFilter.entries.forEach { option ->
+                                        val count = preview.items.count { option.matches(it.status) }
+                                        FilterChip(selected = filter == option, onClick = { filter = option }, shape = NuvoriShapes.Chip,
+                                            label = { Text(stringResource(R.string.p2s_import_filter_count, option.label, count), maxLines = 1) })
+                                    }
+                                }
+                            }
+                        }
+                        if (visible.isEmpty()) item(key = "logins-none") {
+                            Text(stringResource(R.string.p2s_import_none_shown), Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        }
+                        itemsIndexed(visible, key = { _, item -> item.rowId }) { index, item ->
+                            ImportLoginRow(item, index, visible.size, viewModel)
+                        }
+                        importedCardItems(preview.extras.cards, viewModel::setImportedCardSelected)
+                    }
+                }
+                HorizontalDivider(color = scheme.hairline)
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    SettingsPrimaryButton(stringResource(R.string.p2s_import_action), onClick = viewModel::confirmPasswordImport,
+                        icon = NuvoriIcons.Import, enabled = canImport, modifier = Modifier.widthIn(max = 720.dp))
+                }
+            }
+        }
+    }
+}
+
+/** "In this file": one row per kind with its count. How the extras come in is behind the group's (i). */
+@Composable
+private fun ImportSummary(preview: PasswordImportPreview, extras: ImportExtrasText, modifier: Modifier = Modifier) {
+    val title = stringResource(R.string.p2s_import_in_file)
+    val rows = listOf(
+        Triple(R.string.p2s_import_row_new, NuvoriIcons.Add, preview.newCount),
+        Triple(R.string.p2s_import_row_saved, NuvoriIcons.Check, preview.alreadySavedCount),
+        Triple(R.string.p2s_import_row_changed, NuvoriIcons.Password, preview.conflictCount),
+        Triple(R.string.p2s_import_row_ambiguous, NuvoriIcons.Warning, preview.ambiguousCount),
+        Triple(R.string.p2s_import_row_repeated, NuvoriIcons.Duplicate, preview.duplicateRows),
+    ).filterIndexed { index, row -> index < 2 || row.third > 0 } + extras.rows
+    SettingsGroup(title, modifier, info = if (extras.notes.isEmpty()) null
+        else SettingsInfo(stringResource(R.string.sc_import_extras_how), extras.notes.joinToString("\n\n"))) {
+        rows.forEachIndexed { index, (label, icon, count) ->
+            if (index > 0) SettingsRowDivider()
+            SettingsRow(stringResource(label), onClick = null, icon = icon, end = RowEnd.Value(count.toString(), chevron = false))
+        }
+    }
+}
+
+/** One login of the file: a tick for a new one, its state, its extras, and Keep saved / Use imported when it changed. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportLoginRow(item: PasswordImportItem, index: Int, count: Int, viewModel: VaultViewModel) {
+    val scheme = MaterialTheme.colorScheme
+    val selectLabel = stringResource(R.string.p2s_import_select, item.label)
+    val tick = if (item.status == PasswordImportStatus.NEW) Modifier.toggleable(value = item.selected, role = Role.Checkbox,
+        onValueChange = { viewModel.setPasswordImportSelected(item.rowId, it) }).semantics { contentDescription = selectLabel }
+        else Modifier
+    Column(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline).clip(segmentShape(index, count))) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(tick)
+            .padding(start = if (item.status == PasswordImportStatus.NEW) 4.dp else 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (item.status == PasswordImportStatus.NEW) Checkbox(checked = item.selected, onCheckedChange = null,
+                modifier = Modifier.padding(horizontal = 4.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.label, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                ImportedLoginExtras(item)
+                if (item.status == PasswordImportStatus.AMBIGUOUS) Text(stringResource(R.string.p2s_import_ambiguous_row),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            StatusChip(when (item.status) {
+                PasswordImportStatus.NEW -> StatusKind.INFO
+                PasswordImportStatus.ALREADY_SAVED -> StatusKind.NEUTRAL
+                PasswordImportStatus.PASSWORD_DIFFERS, PasswordImportStatus.AMBIGUOUS -> StatusKind.WARNING
+            }, stringResource(when (item.status) {
+                PasswordImportStatus.NEW -> R.string.p2s_import_status_new
+                PasswordImportStatus.ALREADY_SAVED -> R.string.p2s_import_status_saved
+                PasswordImportStatus.PASSWORD_DIFFERS -> R.string.p2s_import_status_differs
+                PasswordImportStatus.AMBIGUOUS -> R.string.p2s_import_status_ambiguous
+            }))
+        }
+        if (item.status == PasswordImportStatus.PASSWORD_DIFFERS) {
+            val choices = listOf(PasswordImportDecision.KEEP_SAVED to R.string.p2s_import_keep_saved,
+                PasswordImportDecision.USE_IMPORTED to R.string.p2s_import_use_imported)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                choices.forEachIndexed { position, (decision, label) ->
+                    SegmentedButton(selected = item.decision == decision,
+                        onClick = { viewModel.setPasswordImportDecision(item.rowId, decision) },
+                        shape = SegmentedButtonDefaults.itemShape(index = position, count = choices.size)) {
+                        Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
@@ -103,16 +275,22 @@ internal fun codeSkipReasonText(resources: Resources, reason: CodeSkipReason): S
     CodeSkipReason.OVER_LIMIT -> R.string.import_code_reason_over_limit
 })
 
-/** The cards in the file, after the logins. New cards are ticked; already saved ones are listed but not imported. */
+/**
+ * The cards in the file, after the logins, in one group. New cards are ticked; already saved ones are listed but not
+ * imported. What "already saved" means is behind the heading's (i).
+ */
 internal fun LazyListScope.importedCardItems(cards: List<ImportedCardRow>, onSelected: (Int, Boolean) -> Unit) {
     if (cards.isEmpty()) return
     item(key = "import-cards-heading") {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.import_cards_heading), fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.import_cards_explained), style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.import_cards_heading), Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            InfoButton(SettingsInfo(stringResource(R.string.p2s_import_cards_info_title), stringResource(R.string.import_cards_explained)))
         }
     }
-    items(cards, key = { "import-card-${it.index}" }) { card ->
+    itemsIndexed(cards, key = { _, card -> "import-card-${card.index}" }) { position, card ->
+        val scheme = MaterialTheme.colorScheme
         val digits = listOf(card.network, card.lastDigits).filter(String::isNotEmpty).let { parts ->
             if (card.lastDigits.isEmpty()) parts.joinToString(" ") else stringResource(R.string.import_card_digits, card.network, card.lastDigits).trim()
         }
@@ -122,12 +300,14 @@ internal fun LazyListScope.importedCardItems(cards: List<ImportedCardRow>, onSel
         val selectLabel = stringResource(R.string.import_card_select, label)
         val rowModifier = if (card.alreadySaved) Modifier else Modifier.toggleable(value = card.selected, role = Role.Checkbox,
             onValueChange = { onSelected(card.index, it) }).semantics { contentDescription = selectLabel }
-        Row(rowModifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (!card.alreadySaved) Checkbox(checked = card.selected, onCheckedChange = null)
-            Text(label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(if (card.alreadySaved) R.string.import_card_already_saved else R.string.import_card_new),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth().groupedSegment(position, cards.size, scheme.raised, scheme.hairline)
+            .clip(segmentShape(position, cards.size)).then(rowModifier).heightIn(min = 56.dp)
+            .padding(start = if (card.alreadySaved) 16.dp else 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!card.alreadySaved) Checkbox(checked = card.selected, onCheckedChange = null, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            StatusChip(if (card.alreadySaved) StatusKind.NEUTRAL else StatusKind.INFO,
+                stringResource(if (card.alreadySaved) R.string.import_card_already_saved else R.string.import_card_new))
         }
     }
 }

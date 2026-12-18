@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 2 cleanup of Home, the lists, search, groups, codes, More and the import review. -->
+<resources>
+    <!-- Import review (full page) -->
+    <string name="p2s_import_title">Review import</string>
+    <string name="p2s_import_close">Cancel import</string>
+    <string name="p2s_import_in_file">In this file</string>
+    <string name="p2s_import_row_new">New logins</string>
+    <string name="p2s_import_row_saved">Already saved</string>
+    <string name="p2s_import_row_changed">Changed passwords</string>
+    <string name="p2s_import_row_ambiguous">Multiple matches</string>
+    <string name="p2s_import_row_repeated">Repeated rows merged</string>
+    <string name="p2s_import_row_codes">2FA codes</string>
+    <string name="p2s_import_row_folders">Folders</string>
+    <string name="p2s_import_row_cards">Cards</string>
+    <string name="p2s_import_row_favorites">Favorites</string>
+    <string name="p2s_import_row_websites">Linked websites</string>
+    <string name="p2s_import_changed_heading">Changed passwords</string>
+    <string name="p2s_import_logins_heading">Logins</string>
+    <string name="p2s_import_filter_count">%1$s (%2$d)</string>
+    <string name="p2s_import_status_new">New</string>
+    <string name="p2s_import_status_saved">Already saved</string>
+    <string name="p2s_import_status_differs">Password differs</string>
+    <string name="p2s_import_status_ambiguous">Multiple matches</string>
+    <string name="p2s_import_ambiguous_row">Matches several saved logins. Won\'t be changed.</string>
+    <string name="p2s_import_keep_saved">Keep saved</string>
+    <string name="p2s_import_use_imported">Use imported</string>
+    <string name="p2s_import_select">Import %1$s</string>
+    <string name="p2s_import_none_shown">Nothing in this filter</string>
+    <string name="p2s_import_action">Import</string>
+    <string name="p2s_import_cards_info_title">Cards already saved</string>
+
+    <!-- More -->
+    <string name="p2s_more_not_paired">Not paired</string>
+
+    <!-- Codes -->
+    <string name="p2s_code_show">Show code</string>
+    <string name="p2s_code_hide">Hide code</string>
+
+    <!-- Search -->
+    <string name="p2s_search_tips_title">What search finds</string>
+
+    <!-- Quick copy -->
+    <string name="p2s_quick_hint">Tap a field to copy it.</string>
+    <string name="p2s_quick_info_title">Copying from here</string>
+
+    <!-- Cards wallet -->
+    <string name="p2s_cards_empty_info_title">About cards</string>
+
+    <!-- Groups -->
+    <string name="p2s_groups_title">Groups</string>
+    <string name="p2s_groups_empty">No groups yet</string>
+    <string name="p2s_groups_new">New group</string>
+    <string name="p2s_groups_info_title">About groups</string>
+    <string name="p2s_group_edit">Edit group</string>
+
+    <!-- Home: the backup nudge -->
+    <plurals name="p2s_nudge_body">
+        <item quantity="one">Your %1$d item has no copy anywhere else.</item>
+        <item quantity="other">Your %1$d items have no copy anywhere else.</item>
+    </plurals>
+</resources>

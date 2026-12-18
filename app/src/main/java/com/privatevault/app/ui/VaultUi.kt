@@ -216,7 +216,6 @@ import com.privatevault.app.security.PasswordCrypto
 import com.privatevault.app.security.LoginSource
 import kotlinx.coroutines.launch
 import java.util.UUID
-import java.util.Calendar
 import java.util.Locale
 
 @Composable
@@ -3108,34 +3107,6 @@ private fun groupSummary(entries: List<EntryWithDetails>): String {
     val passwords = entries.count { it.entry.type == EntryType.PASSWORD }
     val notes = entries.count { it.entry.type == EntryType.NOTE }
     return "$cards ${if (cards == 1) "card" else "cards"} · $questions ${if (questions == 1) "question" else "questions"} · $passwords ${if (passwords == 1) "password" else "passwords"} · $notes ${if (notes == 1) "note" else "notes"}"
-}
-
-private enum class ExpiryState(val label: String) {
-    OK("Valid"), SOON("Expires soon"), EXPIRED("Expired")
-}
-
-private fun expirySortKey(value: String): Long {
-    val parts = value.trim().split('/', '-', ' ')
-    val month = parts.getOrNull(0)?.toIntOrNull() ?: return Long.MAX_VALUE
-    var year = parts.getOrNull(1)?.toIntOrNull() ?: return Long.MAX_VALUE
-    if (year < 100) year += 2000
-    if (month !in 1..12) return Long.MAX_VALUE
-    return Calendar.getInstance(Locale.US).apply {
-        clear()
-        set(year, month, 1)
-        add(Calendar.MILLISECOND, -1)
-    }.timeInMillis
-}
-
-private fun expiryState(value: String): ExpiryState {
-    val expiry = expirySortKey(value)
-    if (expiry == Long.MAX_VALUE) return ExpiryState.OK
-    val now = System.currentTimeMillis()
-    return when {
-        expiry < now -> ExpiryState.EXPIRED
-        expiry - now <= 90L * 24 * 60 * 60 * 1000 -> ExpiryState.SOON
-        else -> ExpiryState.OK
-    }
 }
 
 /** How often every synced device used this login, and how many of those uses were on this phone. Nothing when 0. */

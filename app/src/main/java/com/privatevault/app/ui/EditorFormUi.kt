@@ -123,16 +123,6 @@ internal fun MoreDetails(open: Boolean, hint: String, reduceMotion: Boolean, onT
     }
 }
 
-/** A full-width Save button for the end of a form, the same action as Save in the top bar. */
-@Composable
-internal fun EditorSaveButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-        Icon(NuvoriIcons.Check, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
-}
-
 /** Groups to link an item to, each a 48 dp row with a checkbox. Nothing when there are none. */
 @Composable
 internal fun GroupChecks(groups: List<VaultGroup>, selected: Set<String>, onChange: (Set<String>) -> Unit) {

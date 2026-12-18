@@ -99,10 +99,10 @@ internal fun passwordReuseHint(editingId: String?, password: String, website: St
 /** Settings, next to the exact duplicates check: opens Password health. */
 @Composable
 internal fun PasswordHealthSettingsSection(open: () -> Unit) {
-    SettingsSection(stringResource(R.string.password_health_title),
-        description = stringResource(R.string.password_health_settings_text)) {
-        SettingsSecondaryButton(stringResource(R.string.password_health_open), icon = NuvoriIcons.Shield, onClick = open)
-    }
+    // A row in Settings > Password tools; the page itself opens over the vault.
+    val title = stringResource(R.string.password_health_title)
+    SettingsRow(title, open, icon = NuvoriIcons.Shield, supporting = stringResource(R.string.pages_tools_health_supporting),
+        info = SettingsInfo(title, stringResource(R.string.password_health_settings_text)))
 }
 
 /**
@@ -157,11 +157,12 @@ private fun PasswordHealthPage(viewModel: VaultViewModel, openLogin: (String) ->
             BackIcon(close)
             Text(stringResource(R.string.password_health_title), Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            InfoButton(SettingsInfo(stringResource(R.string.password_health_title), stringResource(R.string.password_health_intro)))
         }
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth().align(Alignment.CenterHorizontally).weight(1f),
             contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "intro") {
-                Text(stringResource(R.string.password_health_intro), style = MaterialTheme.typography.bodyMedium,
+                Text(stringResource(R.string.sc_health_caption), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             }
             val current = report
@@ -182,15 +183,15 @@ private fun LazyListScope.healthSections(report: PasswordHealthReport, byId: Map
     item(key = "summary") {
         val attention = report.needsAttention
         if (attention == 0) StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.password_health_all_good_title),
-            message = stringResource(R.string.password_health_all_good_text))
+            message = stringResource(R.string.sc_health_all_good))
         else StatusBanner(kind = StatusKind.WARNING,
             title = LocalContext.current.resources.getQuantityString(R.plurals.password_health_attention, attention, attention),
-            message = stringResource(R.string.password_health_attention_text))
+            message = stringResource(R.string.sc_health_attention))
     }
 
     val groups = report.reused.map { group -> group to group.shownIds.mapNotNull(byId::get) }.filter { it.second.isNotEmpty() }
     if (groups.isNotEmpty()) {
-        sectionHeader("reused", R.string.password_health_reused_title, R.string.password_health_reused_text)
+        sectionHeader("reused", R.string.password_health_reused_title, R.string.sc_health_reused, R.string.password_health_reused_text)
         groups.forEach { (group, shown) ->
             item(key = "reused-group:${group.loginIds.first()}") {
                 val resources = LocalContext.current.resources
@@ -209,7 +210,7 @@ private fun LazyListScope.healthSections(report: PasswordHealthReport, byId: Map
 
     val weak = report.weak.mapNotNull(byId::get)
     if (weak.isNotEmpty()) {
-        sectionHeader("weak", R.string.password_health_weak_title, R.string.password_health_weak_text)
+        sectionHeader("weak", R.string.password_health_weak_title, R.string.sc_health_weak, R.string.password_health_weak_text)
         loginRows("weak", weak, ignoredIds, viewModel, openLogin, setIgnored) { item ->
             stringResource(R.string.password_health_strength, PASSWORD_STRENGTH_LABELS[passwordStrengthScore(item.entry.secondaryValue)])
         }
@@ -218,7 +219,7 @@ private fun LazyListScope.healthSections(report: PasswordHealthReport, byId: Map
     val old = report.old.filter { it.loginId in byId }
     if (old.isNotEmpty()) {
         val oldById = old.associateBy { it.loginId }
-        sectionHeader("old", R.string.password_health_old_title, R.string.password_health_old_text)
+        sectionHeader("old", R.string.password_health_old_title, R.string.sc_health_old, R.string.password_health_old_text)
         loginRows("old", old.mapNotNull { byId[it.loginId] }, ignoredIds, viewModel, openLogin, setIgnored) { item ->
             val aged = oldById.getValue(item.entry.id)
             val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(aged.setAt))
@@ -228,7 +229,7 @@ private fun LazyListScope.healthSections(report: PasswordHealthReport, byId: Map
 
     val ignored = report.ignored.mapNotNull(byId::get)
     if (ignored.isNotEmpty()) {
-        sectionHeader("ignored", R.string.password_health_ignored_title, R.string.password_health_ignored_text)
+        sectionHeader("ignored", R.string.password_health_ignored_title, R.string.sc_health_ignored, R.string.password_health_ignored_text)
         loginRows("ignored", ignored, ignoredIds, viewModel, openLogin, setIgnored) { item ->
             report.issues[item.entry.id].orEmpty().map { issue ->
                 stringResource(when (issue) {
@@ -241,12 +242,16 @@ private fun LazyListScope.healthSections(report: PasswordHealthReport, byId: Map
     }
 }
 
-private fun LazyListScope.sectionHeader(key: String, title: Int, text: Int) {
+/** A section's title, one short line under it, and (i) for the longer explanation ([more]). */
+private fun LazyListScope.sectionHeader(key: String, title: Int, text: Int, more: Int) {
     item(key = "header:$key") {
-        Column(Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold)
-            Text(stringResource(text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(top = 16.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Text(stringResource(text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            InfoButton(SettingsInfo(stringResource(title), stringResource(more)))
         }
     }
 }

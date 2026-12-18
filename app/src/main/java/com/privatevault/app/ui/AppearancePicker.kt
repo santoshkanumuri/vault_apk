@@ -50,39 +50,43 @@ internal fun ColumnScope.AppearanceColorSections(accentId: String, surfaceId: St
     onChange: (accent: String, surface: String) -> Unit) {
     val accent = AppearancePalette.accent(accentId)
     val surface = AppearancePalette.surface(surfaceId)
-    SettingsSection(stringResource(R.string.colors), description = stringResource(R.string.pick_an_accent_and_a_background_the_whol)) {
-        AppearancePreview()
-        Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(Modifier.fillMaxWidth()) {
-            AppearancePalette.accents.forEach { option ->
-                SwatchButton(option.name, selected = option.id == accent.id, CircleShape, onClick = { onChange(option.id, surface.id) }) {
-                    Box(Modifier.size(SwatchSize).clip(CircleShape).background(Color(option.swatch)), contentAlignment = Alignment.Center) {
-                        if (option.id == accent.id) CheckMark(Color(option.swatch))
+    val title = stringResource(R.string.colors)
+    // While another device hasn't got the colors yet, say so in one line; the details are behind (i).
+    SettingsGroup(title, info = if (pendingSyncNote) SettingsInfo(title, stringResource(R.string.saved_on_this_device_your_other_devices)) else null) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppearancePreview()
+            Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            FlowRow(Modifier.fillMaxWidth()) {
+                AppearancePalette.accents.forEach { option ->
+                    SwatchButton(option.name, selected = option.id == accent.id, CircleShape, onClick = { onChange(option.id, surface.id) }) {
+                        Box(Modifier.size(SwatchSize).clip(CircleShape).background(Color(option.swatch)), contentAlignment = Alignment.Center) {
+                            if (option.id == accent.id) CheckMark(Color(option.swatch))
+                        }
+                    }
+                }
+            }
+            Text(stringResource(R.string.background), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            FlowRow(Modifier.fillMaxWidth()) {
+                AppearancePalette.surfaces.forEach { option ->
+                    SwatchButton(stringResource(R.string.background_2, option.name.toString()), selected = option.id == surface.id, RoundedCornerShape(14.dp), onClick = { onChange(accent.id, option.id) }) {
+                        Box(Modifier.size(SwatchSize).clip(RoundedCornerShape(10.dp)).background(Color(option.swatch))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center) {
+                            if (option.id == surface.id) CheckMark(Color(option.swatch))
+                            else Box(Modifier.size(12.dp).clip(CircleShape).background(Color(accent.swatch)))
+                        }
                     }
                 }
             }
         }
-        Text(stringResource(R.string.background), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(Modifier.fillMaxWidth()) {
-            AppearancePalette.surfaces.forEach { option ->
-                SwatchButton(stringResource(R.string.background_2, option.name.toString()), selected = option.id == surface.id, RoundedCornerShape(14.dp), onClick = { onChange(accent.id, option.id) }) {
-                    Box(Modifier.size(SwatchSize).clip(RoundedCornerShape(10.dp)).background(Color(option.swatch))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center) {
-                        if (option.id == surface.id) CheckMark(Color(option.swatch))
-                        else Box(Modifier.size(12.dp).clip(CircleShape).background(Color(accent.swatch)))
-                    }
-                }
-            }
+        if (accent.id != AppearancePalette.DEFAULT_ACCENT || surface.id != AppearancePalette.DEFAULT_SURFACE) {
+            SettingsRowDivider(inset = false)
+            SettingsRow(stringResource(R.string.reset_to_nuvori_green), { onChange(AppearancePalette.DEFAULT_ACCENT, AppearancePalette.DEFAULT_SURFACE) },
+                icon = NuvoriIcons.Palette, end = RowEnd.Action)
         }
-        if (accent.id != AppearancePalette.DEFAULT_ACCENT || surface.id != AppearancePalette.DEFAULT_SURFACE)
-            TextButton(onClick = { onChange(AppearancePalette.DEFAULT_ACCENT, AppearancePalette.DEFAULT_SURFACE) }) {
-                Text(stringResource(R.string.reset_to_nuvori_green))
-            }
-        if (pendingSyncNote)
-            Text(stringResource(R.string.saved_on_this_device_your_other_devices),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (pendingSyncNote) SettingsNote(stringResource(R.string.pages_colors_pending))
 }
 
 @Composable

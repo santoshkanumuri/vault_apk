@@ -344,7 +344,7 @@ internal fun SearchEverythingPanel(
                     item(key = "goto-head") { GroupHead(stringResource(R.string.search_go_to), null) }
                     item(key = "goto") { GoToGrid(onGoTo) }
                     item(key = "hint") {
-                        Text(stringResource(R.string.search_hint), Modifier.padding(top = 10.dp, bottom = 2.dp),
+                        Text(stringResource(R.string.sc_search_hint), Modifier.padding(top = 10.dp, bottom = 2.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

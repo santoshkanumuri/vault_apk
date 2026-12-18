@@ -117,7 +117,7 @@ internal fun PasswordGeneratorDialog(onDismiss: () -> Unit, onUse: (String) -> U
                     GeneratorSwitch(stringResource(R.string.include_a_number), stringResource(R.string.many_websites_ask_for_one), settings.includeNumber) { change(settings.copy(includeNumber = it)) }
                 }
                 if (!passphrase) GeneratorSymbolOptions(settings, ::change)
-                Text(stringResource(R.string.this_replaces_the_password_in_this_form),
+                Text(stringResource(R.string.sc_generator_note),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

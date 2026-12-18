@@ -27,15 +27,14 @@ internal object SettingsPages {
     const val CHECK_FOR_UPDATES = "Check for updates"
     const val SIGN_INS = "Sign-ins"
 
-    /** Pages that were merged into another one. */
-    private val moved = mapOf("Cards and NFC" to AUTOFILL)
+    /** Pages that were merged into another one. Confirm interval is a dialog on Lock & unlock now. */
+    private val moved = mapOf("Cards and NFC" to AUTOFILL, CONFIRM_INTERVAL to SECURITY)
 
     /** The page to show for [page]: itself, or the page that holds its settings now. */
     fun canonical(page: String?): String? = page?.let { moved[it] ?: it }
 
     /** The page Back returns to from [page]; null is the Settings list. */
     fun parent(page: String?): String? = when (page) {
-        CONFIRM_INTERVAL -> SECURITY
         IMPORT_CODES -> IMPORT
         CHECK_FOR_UPDATES -> ABOUT
         else -> null

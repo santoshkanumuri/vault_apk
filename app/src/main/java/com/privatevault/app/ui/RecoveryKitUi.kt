@@ -74,41 +74,49 @@ private val kitDialogProperties = DialogProperties(usePlatformDefaultWidth = fal
 
 internal fun recoveryKitDate(time: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time))
 
-/** Settings > Security: this device's kit, and the one card that introduces kits (SPEC 7.1). */
+/**
+ * Settings > Recovery Kit: this device's kit as a status row, then its actions; Remove kit is last and red, and
+ * confirms with the master password (SPEC 7.1). What a kit is, and that it is for this device only, is behind (i).
+ */
 @Composable
 internal fun RecoveryKitSection(viewModel: VaultViewModel) {
     val info by viewModel.recoveryKit.collectAsStateWithLifecycle()
-    val setupCard by viewModel.recoveryKitSetupCard.collectAsStateWithLifecycle()
     var flow by remember { mutableStateOf<RecoveryKitFlow?>(null) }
     val current = info ?: return
-    SettingsSection(stringResource(R.string.recovery_kit_title), description = stringResource(R.string.recovery_kit_description)) {
-        if (setupCard) StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.recovery_kit_setup_card_title),
-            message = stringResource(R.string.recovery_kit_setup_card),
-            actionLabel = stringResource(R.string.recovery_kit_setup_card_dismiss), onAction = viewModel::dismissRecoveryKitSetupCard)
-        when (current) {
-            RecoveryKitInfo.None -> {
-                SettingsPrimaryButton(stringResource(R.string.recovery_kit_make), icon = NuvoriIcons.Shield,
-                    onClick = { flow = RecoveryKitFlow.MAKE })
-                TextButton(onClick = { flow = RecoveryKitFlow.ADD }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.recovery_kit_add_link))
-                }
+    val title = stringResource(R.string.recovery_kit_title)
+    val about = SettingsInfo(title, infoText(stringResource(R.string.recovery_kit_description),
+        stringResource(R.string.recovery_kit_this_device_only)))
+    // The page itself now says what a kit is (the status row and its (i)), so the one-time introduction card is not shown.
+    when (current) {
+        // Made by a newer Nuvori: kept as it is, and nothing is offered over it.
+        RecoveryKitInfo.Unsupported -> StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.recovery_kit_unsupported_record))
+        RecoveryKitInfo.None -> SettingsGroup(null) {
+            SettingsRow(title, onClick = null, icon = NuvoriIcons.Shield, supporting = stringResource(R.string.pages_kit_supporting),
+                end = RowEnd.Value(stringResource(R.string.settings_value_off), chevron = false), info = about)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.recovery_kit_make), { flow = RecoveryKitFlow.MAKE }, icon = NuvoriIcons.Add,
+                end = RowEnd.Action)
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.recovery_kit_add_link), { flow = RecoveryKitFlow.ADD }, icon = NuvoriIcons.Import,
+                end = RowEnd.Action)
+        }
+        is RecoveryKitInfo.On -> {
+            SettingsGroup(null) {
+                SettingsRow(title, onClick = null, icon = NuvoriIcons.Shield,
+                    supporting = stringResource(R.string.recovery_kit_on_detail, current.kitId, recoveryKitDate(current.createdAt)),
+                    end = RowEnd.Chip(StatusKind.SUCCESS, stringResource(R.string.recovery_kit_on), chevron = false), info = about)
+                SettingsRowDivider()
+                SettingsRow(stringResource(R.string.recovery_kit_check), { flow = RecoveryKitFlow.CHECK }, icon = NuvoriIcons.Check,
+                    end = RowEnd.Action)
+                SettingsRowDivider()
+                SettingsRow(stringResource(R.string.recovery_kit_make_new), { flow = RecoveryKitFlow.REPLACE }, icon = NuvoriIcons.Add,
+                    end = RowEnd.Action)
             }
-            // Made by a newer Nuvori: kept as it is, and nothing is offered over it.
-            RecoveryKitInfo.Unsupported -> StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.recovery_kit_unsupported_record))
-            is RecoveryKitInfo.On -> {
-                StatusChip(StatusKind.SUCCESS, stringResource(R.string.recovery_kit_on))
-                Text(stringResource(R.string.recovery_kit_on_detail, current.kitId, recoveryKitDate(current.createdAt)),
-                    style = MaterialTheme.typography.bodyMedium)
-                SettingsSecondaryButton(stringResource(R.string.recovery_kit_check), icon = NuvoriIcons.Check,
-                    onClick = { flow = RecoveryKitFlow.CHECK })
-                SettingsSecondaryButton(stringResource(R.string.recovery_kit_make_new), icon = NuvoriIcons.Shield,
-                    onClick = { flow = RecoveryKitFlow.REPLACE })
-                SettingsDangerButton(stringResource(R.string.recovery_kit_remove), icon = NuvoriIcons.Delete,
-                    onClick = { flow = RecoveryKitFlow.REMOVE })
+            SettingsGroup(null) {
+                SettingsRow(stringResource(R.string.recovery_kit_remove), { flow = RecoveryKitFlow.REMOVE }, icon = NuvoriIcons.Delete,
+                    end = RowEnd.Action, danger = true)
             }
         }
-        Text(stringResource(R.string.recovery_kit_this_device_only), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     flow?.let { RecoveryKitFlowDialog(viewModel, it, onClose = { flow = null }) }
 }
@@ -442,7 +450,7 @@ internal fun RecoveryKitDriveNote(viewModel: VaultViewModel) {
     val due by viewModel.recoveryKitDriveNote.collectAsStateWithLifecycle()
     if (!due) return
     StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.recovery_kit_title),
-        message = stringResource(R.string.recovery_kit_drive_note),
+        message = stringResource(R.string.pages_kit_drive_note),
         actionLabel = stringResource(R.string.recovery_kit_drive_note_dismiss), onAction = viewModel::dismissRecoveryKitDriveNote)
 }
 

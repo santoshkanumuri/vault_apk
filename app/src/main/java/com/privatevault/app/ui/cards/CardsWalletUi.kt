@@ -597,7 +597,7 @@ private fun EmptyWallet(onAdd: () -> Unit, modifier: Modifier) {
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.cw_empty_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.cw_empty_body), style = MaterialTheme.typography.bodyMedium,
+            Text(stringResource(R.string.sc_cards_empty_body), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.cw_empty_sync), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

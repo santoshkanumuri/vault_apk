@@ -82,9 +82,9 @@ internal fun EditorDraftPrompts(viewModel: VaultViewModel) {
 private fun RestoreDraftDialog(kept: EditorDraftData, restore: () -> Unit, discard: () -> Unit) {
     val name = kept.fields["title"]?.trim().orEmpty()
     val message = when {
-        name.isEmpty() -> stringResource(R.string.keep_drafts_restore_unnamed)
-        kept.entryId != null -> stringResource(R.string.keep_drafts_restore_saved_item, name)
-        else -> stringResource(R.string.keep_drafts_restore_new_item, name)
+        name.isEmpty() -> stringResource(R.string.sc_draft_unnamed)
+        kept.entryId != null -> stringResource(R.string.sc_draft_saved_item, name)
+        else -> stringResource(R.string.sc_draft_new_item, name)
     }
     // A choice is needed: back and a tap outside don't discard what was typed by accident.
     AlertDialog(onDismissRequest = {},

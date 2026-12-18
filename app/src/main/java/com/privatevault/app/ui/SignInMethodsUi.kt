@@ -214,15 +214,22 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
     val providers = remember(items) { SignInMethodsLogic.providersOf(items) }
     val accounts = remember(items) { SignInMethodsLogic.accountsOf(items) }
 
-    Text(stringResource(R.string.when_you_sign_in_to_a_site_with_google_a),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // One line, and the rest (where these come from, what is kept) behind (i).
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.pages_signins_intro), Modifier.weight(1f).padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        InfoButton(SettingsInfo(stringResource(R.string.pages_signins_title), infoText(
+            stringResource(R.string.when_you_sign_in_to_a_site_with_google_a),
+            stringResource(R.string.on_your_pc_sign_in_to_a_site_with_contin),
+            stringResource(R.string.kept_in_your_encrypted_vault_nuvori_neve))))
+    }
     if (items.isEmpty()) {
         HairlineCard(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TintedIcon(NuvoriIcons.LogIn, tint(EntryType.PASSWORD.tintIndex), size = 48.dp)
                 Text(stringResource(R.string.no_sign_in_methods_yet), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Text(stringResource(R.string.on_your_pc_sign_in_to_a_site_with_contin),
+                Text(stringResource(R.string.pages_signins_empty),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
@@ -293,8 +300,6 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
             }
         }
     }
-    Text(stringResource(R.string.kept_in_your_encrypted_vault_nuvori_neve),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     forget?.let { method ->
         val who = if (method.account.isEmpty()) "" else " (${method.account})"
         AlertDialog(onDismissRequest = { forget = null },
@@ -302,7 +307,8 @@ internal fun SignInMethodsPage(viewModel: VaultViewModel) {
             text = { Text(stringResource(R.string.nuvori_stops_reminding_you_about_it_on_a)) },
             confirmButton = {
                 Button(onClick = { viewModel.deleteSignInMethod(method); forget = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAD4248), contentColor = Color.White)) { Text(stringResource(R.string.forget)) }
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.forget)) }
             },
             dismissButton = { TextButton(onClick = { forget = null }) { Text(stringResource(R.string.cancel)) } })
     }

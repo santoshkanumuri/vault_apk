@@ -69,7 +69,7 @@ internal fun ColumnScope.CardFillContent(cards: List<VaultEntry>, asksForCode: B
             item(key = "empty") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     PickerSectionHeader(stringResource(R.string.no_cards_saved_yet))
-                    PickerHint(stringResource(R.string.add_a_card_in_nuvori_nuvori_can_then_fil))
+                    PickerHint(stringResource(R.string.sc_picker_no_cards))
                 }
             }
         } else {
@@ -82,7 +82,7 @@ internal fun ColumnScope.CardFillContent(cards: List<VaultEntry>, asksForCode: B
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.also_fill_the_security_code), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.asks_for_your_fingerprint_or_face_if_nuv),
+                        Text(stringResource(R.string.sc_picker_code_hint),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = includeCode, onCheckedChange = onIncludeCode, enabled = !busy)
@@ -90,7 +90,7 @@ internal fun ColumnScope.CardFillContent(cards: List<VaultEntry>, asksForCode: B
             }
             item(key = "header") { PickerSectionHeader(if (query.isBlank()) "Your cards" else "${shown.size} matching") }
             items(shown, key = { it.id }) { card -> CardChoiceRow(card, !busy) { onFill(card) } }
-            item(key = "hint") { PickerHint(stringResource(R.string.choose_a_card_only_the_card_fields_this)) }
+            item(key = "hint") { PickerHint(stringResource(R.string.sc_picker_choose)) }
         }
         item(key = "open-nuvori") {
             TextButton(onClick = onOpenNuvori, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

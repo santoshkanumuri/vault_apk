@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -64,7 +63,7 @@ internal fun WelcomeScreen(onStart: (FirstRunChoice) -> Unit, onPrivacy: () -> U
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading() })
-                Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyLarge,
+                Text(stringResource(R.string.sc_welcome_body), style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.welcome_choose), style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp).semantics { heading() })
@@ -80,10 +79,13 @@ internal fun WelcomeScreen(onStart: (FirstRunChoice) -> Unit, onPrivacy: () -> U
                     ChoiceRow(FirstRunChoice.LOST_PHONE, choice, NuvoriIcons.Phone, stringResource(R.string.welcome_gone_title),
                         stringResource(R.string.welcome_gone_text)) { choice = it }
                 }
-                TextButton(onClick = onPrivacy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.privacy_policy)) }
             }
             Button(onClick = { onStart(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.welcome_continue))
+            }
+            // A footer link under Continue, instead of a button in the middle of the choices.
+            TextButton(onClick = onPrivacy, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.privacy_policy))
             }
         }
     }
@@ -99,13 +101,13 @@ internal fun JoinSetupScreen(viewModel: VaultViewModel, onBack: () -> Unit) {
     val checking by viewModel.checkingPassword.collectAsStateWithLifecycle()
     val valid = password.length >= PasswordCrypto.MIN_PASSWORD_LENGTH
     BackHandler(onBack = onBack)
-    CenteredAuthCard(stringResource(R.string.join_setup_title), stringResource(R.string.join_setup_text), onBack = onBack) {
+    CenteredAuthCard(stringResource(R.string.join_setup_title), stringResource(R.string.sc_join_text), onBack = onBack) {
         val create = { if (valid && !checking) { viewModel.setup(password.toCharArray(), keepForJoin = true); password = "" } }
         SecretField(stringResource(R.string.join_setup_password), password,
             supporting = if (password.isNotEmpty() && !valid)
                 stringResource(R.string.join_setup_short, PasswordCrypto.MIN_PASSWORD_LENGTH) else null,
             onDone = create) { password = it }
-        Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        Button(onClick = create, enabled = valid && !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             if (checking) PasswordCheckProgress(stringResource(R.string.join_setup_creating))
             else Text(stringResource(R.string.join_setup_continue))
         }

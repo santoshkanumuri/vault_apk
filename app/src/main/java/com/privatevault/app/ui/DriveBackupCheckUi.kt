@@ -68,11 +68,13 @@ internal fun DriveBackupCheckSection(viewModel: VaultViewModel, status: DriveBac
             actionLabel = if (status.running) null else stringResource(R.string.check_backup_action), onAction = start)
         BackupCheckSuggestion.NONE -> Unit
     }
-    Text(if (facts.lastCheckedAt > 0) stringResource(R.string.check_backup_last_checked, relativeTime(facts.lastCheckedAt, now))
-        else stringResource(R.string.check_backup_never_checked), style = MaterialTheme.typography.bodyMedium)
     // A backup that is being written can't be checked yet; the check takes the newest one once it's there.
-    SettingsSecondaryButton(stringResource(R.string.check_backup_action), icon = NuvoriIcons.Shield,
-        enabled = !status.running, onClick = start)
+    SettingsGroup(null) {
+        SettingsRow(stringResource(R.string.check_backup_action), start, icon = NuvoriIcons.Shield, enabled = !status.running,
+            end = RowEnd.Action, supporting = if (facts.lastCheckedAt > 0)
+                stringResource(R.string.check_backup_last_checked, relativeTime(facts.lastCheckedAt, now))
+                else stringResource(R.string.check_backup_never_checked))
+    }
     if (open) DriveBackupCheckDialog(state,
         onCheck = viewModel::checkDriveBackup,
         onTryAgain = viewModel::cancelDriveBackupCheck,

@@ -7,13 +7,14 @@ import org.junit.Test
 class SettingsPagesTest {
     @Test fun oldPageNamesOpenThePageThatHoldsTheirSettings() {
         assertEquals(SettingsPages.AUTOFILL, SettingsPages.canonical("Cards and NFC"))
+        // The 1 week confirmation is a dialog on Lock & unlock now; its old page name opens that page.
+        assertEquals(SettingsPages.SECURITY, SettingsPages.canonical(SettingsPages.CONFIRM_INTERVAL))
         assertEquals(SettingsPages.SECURITY, SettingsPages.canonical("Security"))
         assertEquals("Something new", SettingsPages.canonical("Something new"))
         assertNull(SettingsPages.canonical(null))
     }
 
     @Test fun backGoesOneLevelUp() {
-        assertEquals(SettingsPages.SECURITY, SettingsPages.parent(SettingsPages.CONFIRM_INTERVAL))
         assertEquals(SettingsPages.IMPORT, SettingsPages.parent(SettingsPages.IMPORT_CODES))
         assertEquals(SettingsPages.ABOUT, SettingsPages.parent(SettingsPages.CHECK_FOR_UPDATES))
         // Recovery Kit and the Data pages are rows on the Settings list itself.

@@ -77,7 +77,7 @@ private fun reasonText(reason: Reason?): Int = when (reason) {
     Reason.TOO_SHORT, Reason.TOO_SIMPLE, null -> R.string.master_password_check_reason_too_simple
     Reason.PERSONAL -> R.string.master_password_check_reason_personal
     Reason.COMMON_PASSWORD -> R.string.master_password_check_reason_common_password
-    Reason.COMMON_WITH_CHANGES -> R.string.master_password_check_reason_common_with_changes
+    Reason.COMMON_WITH_CHANGES -> R.string.sc_weak_reason_common_with_changes
     Reason.WORD_AND_YEAR -> R.string.master_password_check_reason_word_and_year
     Reason.WORD_AND_NUMBERS -> R.string.master_password_check_reason_word_and_numbers
     Reason.SINGLE_WORD -> R.string.master_password_check_reason_single_word
@@ -104,8 +104,8 @@ internal fun WeakMasterPasswordPrompt(viewModel: VaultViewModel, openSecurity: (
         onDismissRequest = viewModel::dismissWeakMasterPasswordPrompt,
         title = { Text(stringResource(R.string.master_password_check_prompt_title)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.master_password_check_prompt_body))
-            Text(stringResource(R.string.master_password_check_prompt_note), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.sc_weak_body))
+            Text(stringResource(R.string.sc_weak_note), style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { Button(onClick = { viewModel.dismissWeakMasterPasswordPrompt(); openSecurity() }) {
             Text(stringResource(R.string.master_password_check_prompt_change))

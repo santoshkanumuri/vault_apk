@@ -1626,16 +1626,24 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     val detailContent: @Composable (PaddingValues) -> Unit = { contentPadding ->
     pendingLink?.let { link -> LinkConfirmDialog(link) { pendingLink = null } }
     Column(Modifier.fillMaxSize().padding(contentPadding).background(MaterialTheme.colorScheme.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The top bar: back, the item (icon, name, kind), Edit, and one menu for everything else (Delete last, in red).
+        val favoriteAccent = statusColors(StatusKind.WARNING).accent
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             BackIcon(close)
-            EntryLeading(item.entry, size = 40.dp)
+            EntryLeading(item.entry, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.entry.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                Text(listOfNotNull(item.entry.type.itemLabel,
-                    if (item.entry.type == EntryType.PASSWORD) accountSiteLabel(item.entry) else null).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // A favourite shows as a small star here; adding or removing it is in the menu.
+                    if (item.entry.favorite) Icon(NuvoriIcons.StarFilled, contentDescription = stringResource(R.string.p2e_favorite),
+                        tint = favoriteAccent, modifier = Modifier.size(14.dp))
+                    Text(listOfNotNull(item.entry.type.itemLabel,
+                        if (item.entry.type == EntryType.PASSWORD) accountSiteLabel(item.entry) else null).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             IconButton(onClick = edit, modifier = Modifier.size(48.dp)) {
                 Icon(NuvoriIcons.Edit, contentDescription = stringResource(R.string.edit), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1643,7 +1651,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             Box {
                 IconButton(onClick = { actionsMenuExpanded = !actionsMenuExpanded }, modifier = Modifier.size(48.dp)) {
                     Icon(NuvoriIcons.More,
-                        contentDescription = if (actionsMenuExpanded) "Close entry actions" else "Open entry actions",
+                        contentDescription = stringResource(if (actionsMenuExpanded) R.string.p2e_close_entry_actions else R.string.p2e_open_entry_actions),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = actionsMenuExpanded, onDismissRequest = { actionsMenuExpanded = false }) {
@@ -1652,6 +1660,13 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.copy_text)) },
                         onClick = { actionsMenuExpanded = false; copy("Note", RichNotes.plainText(note.document)) },
                         leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (item.entry.favorite) R.string.p2e_remove_favorite else R.string.p2e_add_favorite)) },
+                        onClick = { actionsMenuExpanded = false; viewModel.toggleFavorite(item.entry) },
+                        leadingIcon = {
+                            if (item.entry.favorite) Icon(NuvoriIcons.StarFilled, null, Modifier.size(18.dp), tint = favoriteAccent)
+                            else Icon(NuvoriIcons.Star, null, Modifier.size(18.dp))
+                        })
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_photo)) }, onClick = { actionsMenuExpanded = false; addPhoto() },
                         leadingIcon = { Icon(NuvoriIcons.AddPhoto, null, Modifier.size(18.dp)) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.camera)) }, onClick = { actionsMenuExpanded = false; openCamera() },
@@ -1659,16 +1674,11 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (item.entry.type != EntryType.AUTHENTICATOR) DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) },
                         onClick = { actionsMenuExpanded = false; viewModel.duplicateEntry(item); close() },
                         leadingIcon = { Icon(NuvoriIcons.Duplicate, null, Modifier.size(18.dp)) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { actionsMenuExpanded = false; confirmDelete = true },
-                        leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp)) })
-                }
-            }
-            IconButton(onClick = { viewModel.toggleFavorite(item.entry) }, modifier = Modifier.size(48.dp)) {
-                AnimatedContent(item.entry.favorite, label = "favorite") { favorite ->
-                    Icon(if (favorite) NuvoriIcons.StarFilled else NuvoriIcons.Star,
-                        contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
-                        tint = if (favorite) statusColors(StatusKind.WARNING).accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+                    val danger = MaterialTheme.colorScheme.error
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = danger) },
+                        onClick = { actionsMenuExpanded = false; confirmDelete = true },
+                        leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp), tint = danger) })
                 }
             }
         }
@@ -1677,49 +1687,34 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cards use the calm wallet details (ui/cards); the older card rows below are no longer reached.
+            // Cards use the calm wallet details (ui/cards).
             if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
                 CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
-            } else if (item.entry.type == EntryType.CARD) {
-                item {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CardFace(item.entry, Modifier.widthIn(max = 560.dp).fillMaxWidth().aspectRatio(CARD_ASPECT_RATIO), copy, authenticate) {}
-                    }
-                }
-                val expiry = expiryState(item.entry.tertiaryValue)
-                if (expiry != ExpiryState.OK) item {
-                    StatusBanner(kind = if (expiry == ExpiryState.EXPIRED) StatusKind.ERROR else StatusKind.WARNING, message = expiry.label)
-                }
-                item { SectionTitle(stringResource(R.string.card)) }
-                item { PlainRow(stringResource(R.string.card_type), item.entry.cardKind.label()) }
-                item { SecretRow(stringResource(R.string.card_number), item.entry.primaryValue, revealed.contains("primary"), { revealed = toggle(revealed, "primary") }, copy) }
-                item { PlainRow(stringResource(R.string.name_on_card), item.entry.secondaryValue, copy) }
-                item { PlainRow(stringResource(R.string.expiry), item.entry.tertiaryValue, copy) }
-                item { SectionTitle(stringResource(R.string.security)) }
-                item {
-                    SecretRow(
-                        stringResource(R.string.cvv),
-                        item.entry.fourthValue,
-                        revealed.contains("fourth"),
-                        {
-                            if ("fourth" in revealed) revealed = revealed - "fourth"
-                            else authenticate { revealed = revealed + "fourth" }
-                        },
-                        { label, value -> authenticate { copy(label, value) } }
-                    )
-                }
             } else if (item.entry.type == EntryType.AUTHENTICATOR) {
                 item { TotpTile(item.entry, copy, {}) }
-                item { PlainRow(stringResource(R.string.account), item.entry.primaryValue) }
-                item { PlainRow(stringResource(R.string.code_settings), stringResource(R.string.digits_seconds, item.entry.totpDigits.toString(), item.entry.totpPeriod.toString(), item.entry.totpAlgorithm.toString())) }
+                item {
+                    FieldGroup {
+                        PlainRow(stringResource(R.string.account), item.entry.primaryValue, inGroup = true)
+                        FieldDivider()
+                        PlainRow(stringResource(R.string.code_settings), stringResource(R.string.digits_seconds, item.entry.totpDigits.toString(), item.entry.totpPeriod.toString(), item.entry.totpAlgorithm.toString()), inGroup = true)
+                    }
+                }
             } else if (item.entry.type == EntryType.PASSWORD) {
                 item { SectionTitle(stringResource(R.string.login)) }
-                item { PlainRow(stringResource(R.string.username), item.entry.primaryValue, copy, emptyText = stringResource(R.string.no_username)) }
-                if (item.entry.tertiaryValue.isNotBlank()) item { PlainRow(stringResource(R.string.website), item.entry.tertiaryValue, copy) }
+                item {
+                    // One card for the sign-in fields: username, website and password, each copied from its own row.
+                    FieldGroup {
+                        PlainRow(stringResource(R.string.username), item.entry.primaryValue, copy, emptyText = stringResource(R.string.no_username), inGroup = true)
+                        if (item.entry.tertiaryValue.isNotBlank()) {
+                            FieldDivider()
+                            PlainRow(stringResource(R.string.website), item.entry.tertiaryValue, copy, inGroup = true)
+                        }
+                        FieldDivider()
+                        SecretRow(stringResource(R.string.password), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy, inGroup = true)
+                    }
+                }
                 // "Used 11 times · 2 on this phone, 9 on your other devices", unless "Show use counts" is off here.
                 item { UseCountRow(item.entry.id) }
-                item { SectionTitle(stringResource(R.string.security)) }
-                item { SecretRow(stringResource(R.string.password), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy) }
                 item { PreviousPasswords(viewModel, item.entry.id, item.entry.updatedAt, copy) }
                 linkedWebsiteItems(item.entry, viewModel) { SectionTitle(it) }
                 val linked = vaultEntries.firstOrNull { it.entry.id == item.entry.linkedAuthenticatorId && it.entry.type == EntryType.AUTHENTICATOR }?.entry
@@ -1733,21 +1728,32 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 if (item.entry.tertiaryValue.isNotBlank()) item { LoginSignInMethods(viewModel, item.entry.tertiaryValue) }
             } else if (item.entry.type == EntryType.QUESTION) {
                 item { SectionTitle(stringResource(R.string.security_question)) }
-                item { PlainRow(stringResource(R.string.question), item.entry.primaryValue) }
-                item { SecretRow(stringResource(R.string.answer), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy) }
+                item {
+                    FieldGroup {
+                        PlainRow(stringResource(R.string.question), item.entry.primaryValue, inGroup = true)
+                        FieldDivider()
+                        SecretRow(stringResource(R.string.answer), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy, inGroup = true)
+                    }
+                }
             } else if (item.entry.type == EntryType.AUTOFILL) {
                 val profile = item.entry.autofillProfile()
                 item { SectionTitle(stringResource(R.string.contact_details)) }
                 if (profile != null) {
-                    listOf("Full name" to profile.name, "Email" to profile.email,
+                    val fields = listOf("Full name" to profile.name, "Email" to profile.email,
                         "Mobile number" to profile.phone, "Birth date" to com.privatevault.app.autofill.birthDateLabel(profile.birthDate),
                         "Address line 1" to profile.address1,
                         "Address line 2" to profile.address2, "Flat or unit" to profile.unit,
                         "City" to profile.city, "State or region" to profile.state,
                         "PIN or postal code" to profile.postalCode, "Country" to profile.country)
-                        .filter { it.second.isNotBlank() }.forEach { (label, value) ->
-                            item { PlainRow(label, value, copy) }
+                        .filter { it.second.isNotBlank() }
+                    if (fields.isNotEmpty()) item {
+                        FieldGroup {
+                            fields.forEachIndexed { index, (label, value) ->
+                                if (index > 0) FieldDivider()
+                                PlainRow(label, value, copy, inGroup = true)
+                            }
                         }
+                    }
                 }
                 item { AutofillFormAvailability(viewModel::refreshAutofillCopy) }
             } else if (note != null) {
@@ -1760,10 +1766,6 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                             item.groups.map { it.id }.toSet())
                     },
                     onLink = { pendingLink = it })
-            }
-            if (item.groups.isNotEmpty()) {
-                item { SectionTitle(if (item.entry.type == EntryType.CARD) "Groups" else "Folders and groups") }
-                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { item.groups.forEach { GroupLabel(it.name) } } }
             }
             if (item.photos.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.photos)) }
@@ -1779,9 +1781,15 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.notes)) }
                 item { PlainRow(stringResource(R.string.additional_details), item.entry.notes) }
             }
-            if (item.entry.tags.isNotBlank()) {
+            // Folders, groups and tags are labels: chips that open nothing.
+            if (item.groups.isNotEmpty()) {
+                item { SectionTitle(if (item.entry.type == EntryType.CARD) "Groups" else "Folders and groups") }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { item.groups.forEach { GroupLabel(it.name) } } }
+            }
+            val tagLabels = item.entry.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tagLabels.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.tags)) }
-                item { Text(item.entry.tags, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f)) }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tagLabels.forEach { GroupLabel(it) } } }
             }
         }
     }
@@ -1844,7 +1852,8 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
             Column(Modifier.fillMaxSize().padding(safeInsets)) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = back, enabled = !busy, modifier = Modifier.size(48.dp)) { Icon(NuvoriIcons.Back, stringResource(R.string.back), Modifier.size(22.dp)) }
-                    Text(if (cropping) "Crop photo" else "Photo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(stringResource(if (cropping) R.string.p2e_crop_photo else R.string.p2e_photo), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).semantics { heading() })
                 }
                 if (cropping) Text(stringResource(R.string.drag_the_edges_or_corners_drag_inside_to), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
@@ -1857,16 +1866,21 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
                     )
                 }
                 if (cropping && edgeControls) CropEdgeControls(crop) { if (!busy) crop = it }
+                // One row of same-size buttons: the edits, then Delete last and in red. Cropping has one main action, Save crop.
                 FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cropping) {
-                        TextButton(onClick = { crop = com.privatevault.app.security.PhotoCrop() }, enabled = !busy, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.reset)) }
-                        TextButton(onClick = { edgeControls = !edgeControls }, enabled = !busy, modifier = Modifier.height(48.dp)) { Text(if (edgeControls) "Hide sliders" else "Adjust edges") }
-                        Button(onClick = { transform(region = crop) }, enabled = !busy, modifier = Modifier.height(48.dp)) { Text(if (busy) "Saving…" else "Save crop") }
+                        SettingsSecondaryButton(stringResource(R.string.reset), { crop = com.privatevault.app.security.PhotoCrop() }, enabled = !busy, fill = false)
+                        SettingsSecondaryButton(stringResource(if (edgeControls) R.string.p2e_hide_sliders else R.string.p2e_adjust_edges),
+                            { edgeControls = !edgeControls }, enabled = !busy, fill = false)
+                        SettingsPrimaryButton(stringResource(if (busy) R.string.p2e_saving else R.string.p2e_save_crop), { transform(region = crop) },
+                            enabled = !busy, fill = false)
                     } else {
-                        OutlinedButton(onClick = { transform(rotation = 90f) }, enabled = !busy && bitmap != null, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.rotate)) }
-                        OutlinedButton(onClick = { crop = com.privatevault.app.security.PhotoCrop(); cropping = true }, enabled = !busy && bitmap != null, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.crop)) }
-                        FilledTonalButton(onClick = { viewModel.setCoverPhoto(photo) }, enabled = !busy && !photo.isCover, modifier = Modifier.height(48.dp)) { Text(if (photo.isCover) "Cover photo" else "Set as cover") }
-                        DeleteButton(onClick = { viewModel.deletePhoto(photo); close() }, enabled = !busy, modifier = Modifier.height(48.dp))
+                        SettingsSecondaryButton(stringResource(R.string.rotate), { transform(rotation = 90f) }, enabled = !busy && bitmap != null, fill = false)
+                        SettingsSecondaryButton(stringResource(R.string.crop), { crop = com.privatevault.app.security.PhotoCrop(); cropping = true },
+                            enabled = !busy && bitmap != null, fill = false)
+                        SettingsSecondaryButton(stringResource(if (photo.isCover) R.string.p2e_cover_photo else R.string.p2e_set_as_cover),
+                            { viewModel.setCoverPhoto(photo) }, enabled = !busy && !photo.isCover, fill = false)
+                        SettingsDangerButton(stringResource(R.string.delete), { viewModel.deletePhoto(photo); close() }, enabled = !busy, fill = false)
                     }
                 }
             }
@@ -1880,11 +1894,27 @@ private fun SectionTitle(text: String) {
         fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() })
 }
 
-/** One labelled field in a flat card, with a copy button when copying makes sense. */
+/** The fields of one section in a single flat card; put [FieldDivider] between them. */
 @Composable
-private fun PlainRow(label: String, value: String, copy: ((String, String) -> Unit)? = null, emptyText: String = "Not set") {
-    HairlineCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+private fun FieldGroup(content: @Composable ColumnScope.() -> Unit) {
+    HairlineCard(Modifier.fillMaxWidth()) { Column(content = content) }
+}
+
+/** The line between two fields of a [FieldGroup]. */
+@Composable
+private fun FieldDivider() {
+    HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.hairline)
+}
+
+/**
+ * One labelled field, with a copy button when copying makes sense. On its own it is a flat card; [inGroup] draws
+ * just the row, for a [FieldGroup].
+ */
+@Composable
+private fun PlainRow(label: String, value: String, copy: ((String, String) -> Unit)? = null, emptyText: String = "Not set",
+    inGroup: Boolean = false) {
+    val row: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1896,6 +1926,7 @@ private fun PlainRow(label: String, value: String, copy: ((String, String) -> Un
             }
         }
     }
+    if (inGroup) row() else HairlineCard(Modifier.fillMaxWidth()) { row() }
 }
 
 /** A group or folder the entry is in: a plain label, since it opens nothing. */
@@ -1907,12 +1938,14 @@ private fun GroupLabel(name: String) {
     }
 }
 
-/** A hidden field. Hold or tap the eye to reveal; copy never reveals. */
+/** A hidden field. Hold or tap the eye to reveal; copy never reveals. [inGroup] draws just the row, for a [FieldGroup]. */
 @Composable
-private fun SecretRow(label: String, value: String, revealed: Boolean, toggle: () -> Unit, copy: (String, String) -> Unit) {
-    HairlineCard(Modifier.fillMaxWidth()) {
+private fun SecretRow(label: String, value: String, revealed: Boolean, toggle: () -> Unit, copy: (String, String) -> Unit,
+    inGroup: Boolean = false) {
+    val row: @Composable () -> Unit = {
         // A tap copies (copy never reveals); a long press reveals.
-        Row(Modifier.clip(NuvoriShapes.Card).combinedClickable(onClick = { if (value.isNotBlank()) copy(label, value) }, onLongClick = toggle)
+        Row(Modifier.fillMaxWidth().clip(if (inGroup) androidx.compose.ui.graphics.RectangleShape else NuvoriShapes.Card)
+            .combinedClickable(onClick = { if (value.isNotBlank()) copy(label, value) }, onLongClick = toggle)
             .semantics { contentDescription = "$label. Hold to reveal." }
             .heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1933,6 +1966,7 @@ private fun SecretRow(label: String, value: String, revealed: Boolean, toggle: (
             }
         }
     }
+    if (inGroup) row() else HairlineCard(Modifier.fillMaxWidth()) { row() }
 }
 
 @Composable
@@ -2992,17 +3026,22 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
 
 @Composable
 internal fun SecretField(label: String, value: String, error: String? = null, supporting: String? = null,
-    onDone: (() -> Unit)? = null, modifier: Modifier = Modifier, onValue: (String) -> Unit) {
+    onDone: (() -> Unit)? = null, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null,
+    onValue: (String) -> Unit) {
     var visible by remember { mutableStateOf(false) }
     val name = label.replaceFirstChar { it.lowercase() }
     val helper = error ?: supporting
     OutlinedTextField(
         value, onValue, label = { Text(label) }, singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        // [action] is an extra icon button before Show, such as Generate in the password editor.
         trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(if (visible) NuvoriIcons.EyeOff else NuvoriIcons.Eye,
-                    contentDescription = if (visible) "Hide $name" else "Show $name")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                action?.invoke()
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(if (visible) NuvoriIcons.EyeOff else NuvoriIcons.Eye,
+                        contentDescription = if (visible) "Hide $name" else "Show $name")
+                }
             }
         },
         isError = error != null,

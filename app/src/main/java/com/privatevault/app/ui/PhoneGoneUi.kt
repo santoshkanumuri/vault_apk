@@ -4,12 +4,16 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -72,18 +77,21 @@ internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> U
         }
         Text(stringResource(R.string.phone_gone_steps), style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.semantics { heading() })
+        // One short line per step; a step with more to it has the full text behind (i).
         val (steps, note) = when (survivor) {
-            PhoneGoneSurvivor.PHONE_OR_TABLET -> listOf(R.string.phone_gone_device_step_1, R.string.phone_gone_device_step_2,
-                R.string.phone_gone_device_step_3) to R.string.phone_gone_device_note
-            PhoneGoneSurvivor.PC_ONLY -> listOf(R.string.phone_gone_pc_step_1, R.string.phone_gone_pc_step_2,
-                R.string.phone_gone_pc_step_3) to R.string.phone_gone_pc_note
-            PhoneGoneSurvivor.NOTHING -> listOf(R.string.phone_gone_nothing_step_1, R.string.phone_gone_nothing_step_2,
-                R.string.phone_gone_nothing_step_3) to R.string.phone_gone_nothing_note
+            PhoneGoneSurvivor.PHONE_OR_TABLET -> listOf(R.string.phone_gone_device_step_1 to null,
+                R.string.p2m_gone_device_step_2 to R.string.phone_gone_device_step_2,
+                R.string.p2m_gone_device_step_3 to R.string.phone_gone_device_step_3) to R.string.phone_gone_device_note
+            PhoneGoneSurvivor.PC_ONLY -> listOf(R.string.phone_gone_pc_step_1 to null,
+                R.string.p2m_gone_pc_step_2 to R.string.phone_gone_pc_step_2,
+                R.string.p2m_gone_pc_step_3 to R.string.phone_gone_pc_step_3) to R.string.phone_gone_pc_note
+            PhoneGoneSurvivor.NOTHING -> listOf(R.string.phone_gone_nothing_step_1 to null,
+                R.string.p2m_gone_nothing_step_2 to R.string.phone_gone_nothing_step_2,
+                R.string.p2m_gone_nothing_step_3 to R.string.phone_gone_nothing_step_3) to R.string.phone_gone_nothing_note
         }
-        steps.forEachIndexed { index, step ->
-            Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(step), style = MaterialTheme.typography.bodyMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.forEachIndexed { index, (step, more) ->
+                PhoneGoneStep(index + 1, stringResource(step), more?.let { stringResource(it) })
             }
         }
         Text(stringResource(note), style = MaterialTheme.typography.bodySmall)
@@ -91,6 +99,19 @@ internal fun PhoneGoneScreen(onChoose: (FirstRunChoice) -> Unit, onBack: () -> U
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(R.string.phone_gone_continue))
         }
+    }
+}
+
+/** A numbered step: the number in a circle, one short line, and an (i) with the full step when there is more. */
+@Composable
+private fun PhoneGoneStep(number: Int, text: String, more: String?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        if (more != null) InfoButton(SettingsInfo(text, more))
     }
 }
 

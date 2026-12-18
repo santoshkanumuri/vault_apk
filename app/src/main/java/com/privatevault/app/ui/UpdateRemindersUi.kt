@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -124,11 +123,13 @@ internal fun UpdateReminderScreen(viewModel: VaultViewModel, reminder: UpdateRem
     val starter = rememberUpdateStarter(viewModel, immediate = true, onFinished = reminder::dismiss)
     BackHandler(onBack = reminder::dismiss)
     CenteredAuthCard(stringResource(R.string.update_reminders_screen_title), stringResource(R.string.update_reminders_screen_body)) {
-        Text(stringResource(R.string.update_reminders_screen_how), style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = starter.start, enabled = !starter.busy.value, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        // One line; how Play installs it is behind (i).
+        TextWithInfo(stringResource(R.string.p2m_update_screen_how), SettingsInfo(stringResource(R.string.p2m_update_how_title),
+            stringResource(R.string.update_reminders_screen_how)))
+        Button(onClick = starter.start, enabled = !starter.busy.value, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(R.string.update_reminders_update))
         }
-        OutlinedButton(onClick = reminder::dismiss, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        OutlinedButton(onClick = reminder::dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(R.string.update_reminders_not_now))
         }
         Text(stringResource(R.string.update_reminders_screen_later), style = MaterialTheme.typography.bodySmall,
@@ -153,7 +154,7 @@ internal fun UpdateSettingsCard(viewModel: VaultViewModel) {
                     style = MaterialTheme.typography.titleMedium)
             }
             if (updates.stage == UpdateStage.AVAILABLE || updates.stage == UpdateStage.NONE)
-                Text(stringResource(R.string.update_reminders_card_body), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.p2m_update_card_body), style = MaterialTheme.typography.bodyMedium)
             else UpdateStageStatus(updates)
             UpdateActions(updates, starter, onSkip = { PlayUpdates.skip(context) })
         }

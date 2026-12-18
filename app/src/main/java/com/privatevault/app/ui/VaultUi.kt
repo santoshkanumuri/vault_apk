@@ -398,8 +398,12 @@ internal fun UnlockScreen(viewModel: VaultViewModel, state: VaultStatus.Locked, 
         LockReason.RESTORED -> R.string.sc_lock_restored
     })
     CenteredAuthCard(stringResource(R.string.unlock_vault), reason, tagline = false) {
+        // One filled button: fingerprint or face until the password field is open, then Unlock.
         if (canUseBiometric) {
-            OutlinedButton(onClick = { password = ""; biometric() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            val useBiometric = { password = ""; biometric() }
+            if (usePassword) OutlinedButton(onClick = useBiometric, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.use_fingerprint_or_face))
+            } else Button(onClick = useBiometric, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.use_fingerprint_or_face))
             }
         }
@@ -413,7 +417,7 @@ internal fun UnlockScreen(viewModel: VaultViewModel, state: VaultStatus.Locked, 
                 viewModel.requestForgotPasswordAfterUnlock(); password = ""; biometric()
             }
         } else {
-            OutlinedButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.use_master_password)) }
+            TextButton(onClick = { usePassword = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.use_master_password)) }
         }
     }
 }

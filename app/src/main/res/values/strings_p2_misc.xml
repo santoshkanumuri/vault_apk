@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 2 UI cleanup: shorter lines on Devices & sync, the phone-gone and replace-phone steps, backup check,
+     update reminder, profile picker and Recently deleted. The longer text they replace stays behind (i). -->
+<resources>
+    <!-- Devices & sync -->
+    <string name="p2m_lost_hint_short">Not seen for over a week.</string>
+    <string name="p2m_whats_next">What\'s next</string>
+    <string name="p2m_marked_lost">Marked as lost.</string>
+    <string name="p2m_lost_next_short">This device no longer takes its changes.</string>
+    <string name="p2m_cleanup_manager_short">%1$s hasn\'t synced in a long time.</string>
+    <string name="p2m_keys_title">New sync keys</string>
+    <string name="p2m_keys_waiting">Waiting for new sync keys from %1$s. Changes stay on this device until then.</string>
+    <string name="p2m_keys_info">Open Nuvori on %1$s, or put both devices on the same Wi-Fi.</string>
+    <string name="p2m_pair_step_two">Tap Scan QR on the empty device.</string>
+    <string name="p2m_pair_step_three">Check they match before the copy starts.</string>
+    <string name="p2m_mark_lost_supporting">This device stops taking its changes.</string>
+    <string name="p2m_address_hint">Enter its current address from its Wi-Fi settings. Addresses can change.</string>
+
+    <!-- My old phone is gone: one short line per step, the rest behind (i) -->
+    <string name="p2m_gone_device_step_2">Mark the old phone as lost, or remove it.</string>
+    <string name="p2m_gone_device_step_3">Pair this phone with a QR code.</string>
+    <string name="p2m_gone_pc_step_2">On the PC, mark the old phone as lost.</string>
+    <string name="p2m_gone_pc_step_3">Pair the PC with this phone\'s QR code.</string>
+    <string name="p2m_gone_nothing_step_2">Find your backup in Google Drive, or pick a .pvault file.</string>
+    <string name="p2m_gone_nothing_step_3">Check it with its master password, then replace the vault.</string>
+
+    <!-- Replace this phone: short to-do lines, the rest behind (i) -->
+    <string name="p2m_replace_pair_todo">Join on the new phone, then pair it with a QR code.</string>
+    <string name="p2m_replace_manage_offer_unpaired">Pair the new phone first, then offer it the role.</string>
+    <string name="p2m_replace_manage_offered_old">Waiting for %1$s to accept.</string>
+    <string name="p2m_replace_drive_sync_todo">If you use it, connect the same Google account.</string>
+    <string name="p2m_replace_leave_here_last">Do this last, once the new phone manages your devices.</string>
+    <string name="p2m_replace_leave_here">Leave the group and empty this phone.</string>
+    <string name="p2m_replace_leave_old">On %1$s, leave the group and empty it.</string>
+
+    <!-- Check a Google Drive backup -->
+    <string name="p2m_check_intro">Opens your newest Drive backup and counts what it holds. Your vault doesn\'t change.</string>
+    <string name="p2m_check_password_hint">Usually your current master password.</string>
+
+    <!-- Update reminder -->
+    <string name="p2m_update_how_title">How updating works</string>
+    <string name="p2m_update_screen_how">Your vault stays on this phone.</string>
+    <string name="p2m_update_card_body">It downloads while you keep using Nuvori.</string>
+
+    <!-- Contact details picker -->
+    <string name="p2m_profile_none_fit_title">No saved details fit this form</string>
+    <string name="p2m_profile_none_fit">Add the missing details in Nuvori.</string>
+    <string name="p2m_profile_none_title">No contact details saved yet</string>
+    <string name="p2m_profile_none">Add your name, email, phone or address in Nuvori to fill it here.</string>
+    <string name="p2m_profile_manage">Open Nuvori to manage details</string>
+    <string name="p2m_profile_add">Open Nuvori to add one</string>
+
+    <!-- Left the sync group -->
+    <string name="p2m_left_pending">The managing device is told the next time it can be reached.</string>
+
+    <!-- Update saved password? (autofill) -->
+    <string name="p2m_login_update_replace">Replace the saved password for %1$s at %2$s in \"%3$s\"? The old one stays in Previous passwords on this phone.</string>
+
+    <!-- Recently deleted -->
+    <string name="p2m_restore_item">Restore %1$s</string>
+    <string name="p2m_delete_item">Delete %1$s for good</string>
+</resources>

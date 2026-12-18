@@ -456,8 +456,7 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
                 if (showAddress) {
                     val validAddress = runCatching { InetAddresses.parseNumericAddress(address.trim()) }
                         .getOrNull()?.let { isPrivateAddress(it) && !it.isLinkLocalAddress } == true
-                    Text(stringResource(R.string.if_discovery_cannot_find_this_device_ent),
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.p2m_address_hint), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(address, { address = it },
                         label = { Text(stringResource(R.string.device_wi_fi_ip_address)) },
                         singleLine = true, isError = address.isNotBlank() && !validAddress,
@@ -480,10 +479,11 @@ internal fun DeviceSyncPeerCard(device: SyncMembershipEntity, isManager: Boolean
             if (onMarkLost != null) {
                 SettingsSecondaryButton(stringResource(R.string.lost_phone_mark_silent_manager, device.displayName),
                     onClick = onMarkLost, icon = NuvoriIcons.Shield)
-                Text(stringResource(R.string.lost_phone_silent_manager_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (markedLost) Text(stringResource(R.string.devices_layout_lost_marked_next),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // One line; why and what it does are behind (i).
+                TextWithInfo(stringResource(R.string.p2m_lost_hint_short), SettingsInfo(stringResource(R.string.mark_as_lost),
+                    stringResource(R.string.lost_phone_silent_manager_hint)))
+            } else if (markedLost) TextWithInfo(stringResource(R.string.p2m_marked_lost),
+                SettingsInfo(stringResource(R.string.p2m_whats_next), stringResource(R.string.devices_layout_lost_marked_next)))
         }
     }
 }
@@ -688,8 +688,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                 Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         PairingStep(1, stringResource(R.string.create_a_qr_on_the_managing_device), stringResource(R.string.devices_layout_step_one_detail))
-                        PairingStep(2, stringResource(R.string.scan_it_here), stringResource(R.string.on_the_empty_device_tap_scan_qr_and_poin))
-                        PairingStep(3, stringResource(R.string.compare_the_codes), stringResource(R.string.confirm_the_same_code_appears_on_both_de))
+                        PairingStep(2, stringResource(R.string.scan_it_here), stringResource(R.string.p2m_pair_step_two))
+                        PairingStep(3, stringResource(R.string.compare_the_codes), stringResource(R.string.p2m_pair_step_three))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.devices_layout_keep_unlocked), Modifier.weight(1f),
@@ -832,13 +832,15 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     actionLabel = if (removable) "Remove it" else null,
                     onAction = if (removable) ({ removeDeviceId = deviceId }) else null)
                 else if (lostManager == null) StatusBanner(kind = StatusKind.INFO,
-                    message = stringResource(R.string.lost_phone_cleanup_manager, managerName),
-                    actionLabel = stringResource(R.string.lost_phone_mark_silent_manager, managerName), onAction = { markLost = true })
+                    message = stringResource(R.string.p2m_cleanup_manager_short, managerName),
+                    actionLabel = stringResource(R.string.lost_phone_mark_silent_manager, managerName), onAction = { markLost = true },
+                    info = SettingsInfo(stringResource(R.string.mark_as_lost), stringResource(R.string.lost_phone_cleanup_manager, managerName)))
             }
-            // A removal changed the sync keys, and this device's package has not arrived yet (epoch-keys-v1).
+            // A removal changed the sync keys, and this device's package has not arrived yet (epoch-keys-v1). The data notice
+            // stays in view; how to get the keys is behind (i).
             if (viewModel.waitingForSyncKeys()) StatusBanner(kind = StatusKind.INFO,
-                message = "Waiting for new sync keys from $managerName. Changes made here stay on this device until they arrive. " +
-                    "Open Nuvori on $managerName, or put both devices on the same Wi-Fi.")
+                message = stringResource(R.string.p2m_keys_waiting, managerName),
+                info = SettingsInfo(stringResource(R.string.p2m_keys_title), stringResource(R.string.p2m_keys_info, managerName)))
             if (rejected > 0) StatusBanner(kind = StatusKind.ERROR, title = stringResource(R.string.changes_need_attention),
                 message = "$rejected incoming ${if (rejected == 1) "change" else "changes"} could not be applied. Update both devices, then retry.",
                 actionLabel = stringResource(R.string.retry_changes), onAction = { viewModel.retryRejectedSyncChanges() })
@@ -957,7 +959,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
             if (devices.isNotEmpty()) {
                 if (!isManager && lostManager != null) StatusBanner(StatusKind.WARNING,
                     title = stringResource(R.string.is_marked_as_lost, managerName),
-                    message = stringResource(R.string.devices_layout_lost_next))
+                    message = stringResource(R.string.p2m_lost_next_short),
+                    info = SettingsInfo(stringResource(R.string.p2m_whats_next), stringResource(R.string.devices_layout_lost_next)))
                 SettingsGroup(null) {
                     if (isManager) {
                         SettingsRow(stringResource(R.string.start_a_separate_group_on_this_device_in), { leaveGroup = true },
@@ -971,7 +974,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                         // A lost managing device: freeze the old group here, then start a new one or join one.
                         if (lostManager == null) {
                             SettingsRow(stringResource(R.string.mark_as_lost_2, managerName), { markLost = true }, icon = NuvoriIcons.Shield,
-                                supporting = stringResource(R.string.lost_mark_it_as_lost_this_device_then_st, managerName), end = RowEnd.Action)
+                                supporting = stringResource(R.string.p2m_mark_lost_supporting), end = RowEnd.Action)
                         } else {
                             SettingsRow(stringResource(R.string.make_this_the_managing_device), { startNewGroup = true },
                                 icon = NuvoriIcons.Shield, end = RowEnd.Action)

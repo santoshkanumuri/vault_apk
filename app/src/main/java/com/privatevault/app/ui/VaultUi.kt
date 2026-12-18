@@ -1895,63 +1895,51 @@ internal fun GroupManager(
     val linked = entries.filter { item -> item.groups.any { it.id == selectedId } }
     val back: () -> Unit = { if (selectedId != null) selectedId = null else close() }
     BackHandler { back() }
+    val startNewGroup: () -> Unit = { name = ""; notes = ""; editing = true }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     BackIcon(back)
-                    Text(selected?.name ?: "Groups", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
-                    IconButton(onClick = { name = selected?.name.orEmpty(); notes = selected?.notes.orEmpty(); editing = true }) {
-                        Icon(if (selected == null) NuvoriIcons.Add else NuvoriIcons.Edit, if (selected == null) "Add group" else "Edit group")
+                    Text(selected?.name ?: stringResource(R.string.p2s_groups_title), Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // What a group is for, behind (i) instead of a paragraph above the list.
+                    if (selected == null) InfoButton(SettingsInfo(stringResource(R.string.p2s_groups_info_title),
+                        stringResource(R.string.keep_each_bank_or_service_together_cards)))
+                    IconButton(onClick = { name = selected?.name.orEmpty(); notes = selected?.notes.orEmpty(); editing = true },
+                        modifier = Modifier.size(48.dp)) {
+                        Icon(if (selected == null) NuvoriIcons.Add else NuvoriIcons.Edit,
+                            stringResource(if (selected == null) R.string.p2s_groups_new else R.string.p2s_group_edit))
                     }
                 }
                 if (selected == null) {
-                    OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.find_a_group)) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // What a group is for, only until there is one.
-                        if (groups.isEmpty()) item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.keep_each_bank_or_service_together_cards), style = MaterialTheme.typography.bodyMedium)
-                                Text(stringResource(R.string.tap_to_create_your_first_group))
-                            }
-                        }
-                        items(groups.filter { it.name.contains(search, true) || it.notes.contains(search, true) }, key = { it.id }) { group ->
-                            val members = entries.filter { item -> item.groups.any { it.id == group.id } }
-                            Card(Modifier.fillMaxWidth().clickable { selectedId = group.id }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(NuvoriIcons.Folder, null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(group.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(members.size.toString(), color = MaterialTheme.colorScheme.primary)
-                                    }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        EntryType.entries.forEach { type ->
-                                            val count = members.count { it.entry.type == type }
-                                            if (count > 0) Text("$count " + type.label(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
-                                    if (group.notes.isNotBlank()) Text(group.notes, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        members.filter { it.entry.type == EntryType.CARD }.take(6).forEach {
-                                            Box(Modifier.size(width = 36.dp, height = 18.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp)).background(Color(it.entry.color), RoundedCornerShape(3.dp)))
-                                        }
-                                    }
-                                }
+                    if (groups.isEmpty()) EmptyState(NuvoriIcons.Folder, stringResource(R.string.p2s_groups_empty), null,
+                        Modifier.weight(1f).fillMaxWidth(), actionLabel = stringResource(R.string.p2s_groups_new),
+                        onAction = startNewGroup, tintIndex = 1)
+                    else {
+                        // A search field only once the list is long enough to need one.
+                        if (groups.size > 5) OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.find_a_group)) },
+                            leadingIcon = { Icon(NuvoriIcons.Search, contentDescription = null) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
+                        val shown = if (groups.size > 5) groups.filter { it.name.contains(search, true) || it.notes.contains(search, true) } else groups
+                        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp)) {
+                            itemsIndexed(shown, key = { _, group -> group.id }) { index, group ->
+                                val members = entries.filter { item -> item.groups.any { it.id == group.id } }
+                                GroupListRow(group, members, index, shown.size) { selectedId = group.id }
                             }
                         }
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (selected.notes.isNotBlank()) item { Text(selected.notes) }
-                        // Linked entries as one row that opens the checklist, instead of a button inside a card.
+                        // Linked entries as one row that opens the checklist; with none linked, the row is the hint.
                         item {
                             SettingsGroup(null) {
                                 SettingsRow(stringResource(R.string.linked_entries, linked.size.toString()),
                                     onClick = { links = linked.map { it.entry.id }.toSet(); managingLinks = true },
-                                    icon = NuvoriIcons.Folder, supporting = stringResource(R.string.manage_linked_entries))
+                                    icon = NuvoriIcons.Folder)
                             }
                         }
-                        if (linked.isEmpty()) item { Text(stringResource(R.string.link_entries_to_bring_this_group_s_detai)) }
                         EntryType.entries.forEach { type ->
                             val matching = linked.filter { it.entry.type == type }
                             if (matching.isNotEmpty()) {
@@ -1959,11 +1947,13 @@ internal fun GroupManager(
                                 items(matching, key = { it.entry.id }) { item -> GroupEntryDetails(item, copy, authenticate) { openEntry(item.entry.id) } }
                             }
                         }
-                    }
-                    HorizontalDivider()
-                    Surface(tonalElevation = 8.dp) {
-                        DeleteButton(onClick = { confirmDelete = true }, label = stringResource(R.string.delete_group),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 48.dp))
+                        // Destructive last: a red row at the end of the page, with the same confirmation.
+                        item(key = "delete-group") {
+                            SettingsGroup(null, Modifier.padding(top = 8.dp)) {
+                                SettingsRow(stringResource(R.string.delete_group), { confirmDelete = true }, icon = NuvoriIcons.Delete,
+                                    end = RowEnd.Action, danger = true)
+                            }
+                        }
                     }
             }
         }
@@ -1996,6 +1986,30 @@ internal fun GroupManager(
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
+/** One group in the list: icon, name, what it holds ("2 passwords · 1 card") and a chevron. 56 dp, or 72 dp with the line. */
+@Composable
+private fun GroupListRow(group: VaultGroup, members: List<EntryWithDetails>, index: Int, count: Int, open: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val holds = EntryType.entries.mapNotNull { type ->
+        val n = members.count { it.entry.type == type }
+        if (n == 0) null else if (type == EntryType.CARD) quantityText(R.plurals.cw_card_count, n, n)
+            else quantityText(countPlurals(type).first, n, n)
+    }.joinToString(" · ")
+    Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline, dividerInset = 62.dp)
+        .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = open)
+        .heightIn(min = if (holds.isEmpty()) 56.dp else 72.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        TintedIcon(NuvoriIcons.Folder, tint(1), size = 34.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(group.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (holds.isNotEmpty()) Text(holds, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(NuvoriIcons.ChevronRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}
+
 @Composable
 private fun GroupEntryDetails(
     item: EntryWithDetails,
@@ -2018,7 +2032,7 @@ private fun GroupEntryDetails(
             }
             if (entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
             if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
-            TextButton(onClick = open, modifier = Modifier.align(Alignment.End).height(44.dp)) { Text(stringResource(R.string.open_full_details)) }
+            // The face itself opens the card's details, so no extra button under it.
         }
         return
     }
@@ -2028,7 +2042,13 @@ private fun GroupEntryDetails(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(entry.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            // The title row opens the full details (a chevron, not a text button at the end of the card).
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = open, modifier = Modifier.size(48.dp)) {
+                    Icon(NuvoriIcons.ChevronRight, contentDescription = stringResource(R.string.open_full_details), modifier = Modifier.size(20.dp))
+                }
+            }
             when (entry.type) {
                 EntryType.PASSWORD -> {
                     PlainRow(stringResource(R.string.username), entry.primaryValue, copy)
@@ -2052,7 +2072,6 @@ private fun GroupEntryDetails(
             if (entry.type != EntryType.NOTE && entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
             if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
             if (item.photos.isNotEmpty()) Text("${item.photos.size} ${if (item.photos.size == 1) "photo" else "photos"}", color = MaterialTheme.colorScheme.primary)
-            TextButton(onClick = open, modifier = Modifier.align(Alignment.End).height(44.dp)) { Text(stringResource(R.string.open_full_details)) }
         }
     }
 }

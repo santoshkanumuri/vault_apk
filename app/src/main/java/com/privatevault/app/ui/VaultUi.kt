@@ -2452,37 +2452,43 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 SkippedCodesList(authenticatorSkipped)
                 if (authenticatorPages.isNotEmpty()) {
                     val expected = authenticatorPages.values.first().batchSize
-                    // A file or single QR is one complete batch: "1 of 1 QR page scanned" would be wrong for a file.
-                    SettingsSection(if (expected == 1) stringResource(R.string.pages_import_codes_accounts)
-                        else stringResource(R.string.pages_import_codes_pages, authenticatorPages.size, expected),
-                        description = stringResource(R.string.pages_import_codes_review),
-                        info = SettingsInfo(stringResource(R.string.import_codes), stringResource(R.string.review_these_accounts_before_saving_impo))) {
-                        val accounts = authenticatorPages.toSortedMap().values.flatMap { it.accounts }
-                        val statuses = remember(authenticatorPages, savedAuthenticatorEntries) {
-                            com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
-                        }
-                        val newLabel = stringResource(R.string.pages_import_status_new)
-                        val savedLabel = stringResource(R.string.pages_import_status_saved)
-                        val conflictLabel = stringResource(R.string.pages_import_status_conflict)
-                        // Up to 1,000 codes: list the first 200, then a count, so the page stays quick.
-                        accounts.zip(statuses).take(200).forEach { (account, status) ->
-                            val label = when (status) {
-                                com.privatevault.app.security.AuthenticatorImportStatus.NEW -> newLabel
-                                com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> savedLabel
-                                com.privatevault.app.security.AuthenticatorImportStatus.CONFLICT -> conflictLabel
-                            }
-                            Text("${account.issuer.ifBlank { account.account }} · ${account.account} · $label")
-                        }
-                        ImportCodesFooter(accounts.size - 200, authenticatorPages.values.flatMap { it.skipped })
-                        if (authenticatorPages.size < expected)
-                            StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.scan_the_remaining_qr_pages_to_continue))
-                        SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected && accounts.isNotEmpty(), onClick = {
-                            viewModel.importAuthenticatorAccounts(accounts)
-                            authenticatorPages = emptyMap()
-                        })
-                        SettingsSecondaryButton(stringResource(R.string.clear_scanned_pages),
-                            onClick = { authenticatorPages = emptyMap(); authenticatorError = null })
+                    val accounts = authenticatorPages.toSortedMap().values.flatMap { it.accounts }
+                    val statuses = remember(authenticatorPages, savedAuthenticatorEntries) {
+                        com.privatevault.app.security.authenticatorImportStatuses(savedAuthenticatorEntries.map { it.entry }, accounts)
                     }
+                    val newLabel = stringResource(R.string.pages_import_status_new)
+                    val savedLabel = stringResource(R.string.pages_import_status_saved)
+                    val conflictLabel = stringResource(R.string.pages_import_status_conflict)
+                    // The review: one row per account with its status, then the note, what's left out, Clear, and Import last.
+                    // A file or single QR is one complete batch: "1 of 1 QR page scanned" would be wrong for a file.
+                    SettingsGroup(if (expected == 1) stringResource(R.string.pages_import_codes_accounts)
+                        else stringResource(R.string.pages_import_codes_pages, authenticatorPages.size, expected),
+                        info = SettingsInfo(stringResource(R.string.import_codes), stringResource(R.string.review_these_accounts_before_saving_impo))) {
+                        // Up to 1,000 codes: list the first 200, then a count, so the page stays quick.
+                        accounts.zip(statuses).take(200).forEachIndexed { index, (account, status) ->
+                            val chip = when (status) {
+                                com.privatevault.app.security.AuthenticatorImportStatus.NEW -> RowEnd.Chip(StatusKind.SUCCESS, newLabel, chevron = false)
+                                com.privatevault.app.security.AuthenticatorImportStatus.ALREADY_SAVED -> RowEnd.Chip(StatusKind.NEUTRAL, savedLabel, chevron = false)
+                                com.privatevault.app.security.AuthenticatorImportStatus.CONFLICT -> RowEnd.Chip(StatusKind.WARNING, conflictLabel, chevron = false)
+                            }
+                            if (index > 0) SettingsRowDivider(inset = false)
+                            SettingsRow(account.issuer.ifBlank { account.account }, onClick = null,
+                                modifier = Modifier.semantics(mergeDescendants = true) {},
+                                supporting = account.account.takeIf { account.issuer.isNotBlank() && it.isNotBlank() }, end = chip)
+                        }
+                    }
+                    SettingsNote(stringResource(R.string.pages_import_codes_review))
+                    ImportCodesFooter(accounts.size - 200, authenticatorPages.values.flatMap { it.skipped })
+                    if (authenticatorPages.size < expected)
+                        StatusBanner(kind = StatusKind.INFO, message = stringResource(R.string.scan_the_remaining_qr_pages_to_continue))
+                    SettingsGroup(null) {
+                        SettingsRow(stringResource(R.string.clear_scanned_pages), { authenticatorPages = emptyMap(); authenticatorError = null },
+                            icon = NuvoriIcons.Close, end = RowEnd.Action)
+                    }
+                    SettingsPrimaryButton(stringResource(R.string.import_codes), icon = NuvoriIcons.Check, enabled = authenticatorPages.size == expected && accounts.isNotEmpty(), onClick = {
+                        viewModel.importAuthenticatorAccounts(accounts)
+                        authenticatorPages = emptyMap()
+                    })
                 }
             }
             if (page == SettingsPages.AUTOFILL) {

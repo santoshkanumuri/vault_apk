@@ -894,21 +894,23 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     // Removed devices are rarely needed: a closed expander under the active list.
                     if (removedDevices.isNotEmpty()) ExpandableSection(
                         stringResource(R.string.devices_cleanup_removed_count, removedDevices.size),
-                        Modifier.padding(horizontal = 4.dp)) { HairlineCard(Modifier.fillMaxWidth()) {
-                        Column {
-                            removedDevices.forEachIndexed { index, device ->
-                                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Icon(devicePlatformIcon(device), contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                                    Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    StatusChip(StatusKind.NEUTRAL, stringResource(R.string.removed))
+                        Modifier.padding(horizontal = 4.dp)) {
+                        HairlineCard(Modifier.fillMaxWidth()) {
+                            Column {
+                                removedDevices.forEachIndexed { index, device ->
+                                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Icon(devicePlatformIcon(device), contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        StatusChip(StatusKind.NEUTRAL, stringResource(R.string.removed))
+                                    }
                                 }
                             }
                         }
-                    } }
+                    }
                     TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (showAdvanced) R.string.devices_layout_hide_details else R.string.devices_layout_show_details))
                     }

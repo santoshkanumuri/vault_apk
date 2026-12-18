@@ -131,8 +131,9 @@ internal fun RecentlyDeletedPage(viewModel: VaultViewModel) {
     SettingsSection(title,
         description = LocalContext.current.resources.getQuantityString(R.plurals.pages_trash_kept_days, TrashedEntry.DAYS, TrashedEntry.DAYS),
         info = SettingsInfo(title, stringResource(R.string.passkey_trash_page_description, TrashedEntry.DAYS))) {
-        if (items.isEmpty() && passkeys.isEmpty()) Text(stringResource(R.string.nothing_deleted_recently), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Empty: an icon and one line.
+        if (items.isEmpty() && passkeys.isEmpty()) EmptyState(NuvoriIcons.Delete, stringResource(R.string.nothing_deleted_recently), null,
+            Modifier.fillMaxWidth())
         items.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
             val now = System.currentTimeMillis()

@@ -111,8 +111,9 @@ private fun scanForm(roots: List<FormNode>, browser: Boolean, profile: Boolean, 
         val shown = parentShown && node.visible
         val item = FormItem(node, items.size, window, form, origin, web, shown, insecure)
         items.add(item)
-        // An app cannot ask for a new password or account on a page it hosts, only a trusted browser can.
-        if (!profile && !browser && ("newpassword" in item.norm || "newusername" in item.norm)) unsafe = true
+        // An app cannot ask for a new password or account on a page it hosts, only a trusted browser can. Its own
+        // native sign-up screen can: what is typed there is offered for saving to the app itself, and nothing is filled.
+        if (!profile && !browser && web && ("newpassword" in item.norm || "newusername" in item.norm)) unsafe = true
         for (child in node.children) visit(child, depth + 1, window, form, origin, shown, web, insecure)
     }
     roots.forEachIndexed { window, root -> visit(root, 0, window, -1, null, true, false, false) }
@@ -153,16 +154,31 @@ private fun isAccountField(item: FormItem, html: Boolean, native: Boolean): Bool
     return native && nativeUsernameField(item.tokens, node.idEntry, node.hintText, node.inputType)
 }
 
-private val CONFIRM_WORDS = listOf("confirm", "repeat", "retype", "verify", "again")
+private val CONFIRM_WORDS = listOf("confirm", "repeat", "retype", "reenter", "verify", "again", "repassword")
 
-/** Named as a confirmation (password_confirmation, password2), which only follows the new password it repeats. */
-private fun confirmsPassword(item: FormItem): Boolean = listOfNotNull(item.attrs["name"], item.attrs["id"]).map(::normalizeToken)
-    .any { name -> name.isNotEmpty() && (CONFIRM_WORDS.any { it in name } || name.endsWith("2")) }
+/**
+ * What a field is called: a web field's name and id, or a native view's resource id and hint ("Confirm password").
+ * Normalized; empty ones dropped.
+ */
+private fun namesOf(item: FormItem): List<String> =
+    (if (item.web) listOfNotNull(item.attrs["name"], item.attrs["id"]) else listOfNotNull(item.node.idEntry, item.node.hintText))
+        .map(::normalizeToken).filter { it.isNotEmpty() }
+
+/**
+ * Named as a confirmation (password_confirmation, password2, "Re-enter password"), which only follows the new
+ * password it repeats. A web field's placeholder or aria-label counts too, since many sign-up pages name no field.
+ */
+private fun confirmsPassword(item: FormItem): Boolean {
+    if (namesOf(item).any { name -> CONFIRM_WORDS.any { it in name } || name.endsWith("2") }) return true
+    if (!item.web) return false
+    return listOfNotNull(item.attrs["placeholder"], item.attrs["aria-label"], item.node.hintText).map(::normalizeToken)
+        .any { label -> CONFIRM_WORDS.any { it in label } }
+}
 
 private fun kindOf(item: FormItem): PasswordKind {
     if ("newpassword" in item.norm) return PasswordKind.NEW
     if ("currentpassword" in item.norm) return PasswordKind.CURRENT
-    val names = listOfNotNull(item.attrs["name"], item.attrs["id"]).map(::normalizeToken).filter { it.isNotEmpty() }
+    val names = namesOf(item)
     return when {
         names.any { name -> NEW_WORDS.any { it in name } || name.endsWith("2") } -> PasswordKind.NEW
         names.any { name -> CURRENT_WORDS.any { it in name } } -> PasswordKind.CURRENT
@@ -179,15 +195,26 @@ private fun splitPasswords(secrets: List<FormItem>): Pair<FormItem?, List<FormIt
     return when (secrets.size) {
         1 -> if (kinds[0] == PasswordKind.NEW) Pair(null, secrets) else Pair(secrets[0], emptyList())
         2 -> when {
-            kinds[1] != PasswordKind.NEW -> null
+            kinds[1] != PasswordKind.NEW && !confirmsPassword(secrets[1]) -> null
             kinds[0] == PasswordKind.CURRENT -> Pair(secrets[0], listOf(secrets[1]))
             kinds[0] == PasswordKind.NEW || confirmsPassword(secrets[1]) -> Pair(null, secrets)
             // A plain box beside a "new" one may be a change form whose current field has no label. Too ambiguous to fill.
             else -> null
         }
-        3 -> if (kinds[1] == PasswordKind.NEW && kinds[2] == PasswordKind.NEW && kinds[0] != PasswordKind.NEW) Pair(secrets[0], secrets.drop(1)) else null
+        3 -> if (kinds[1] == PasswordKind.NEW && (kinds[2] == PasswordKind.NEW || confirmsPassword(secrets[2])) && kinds[0] != PasswordKind.NEW) Pair(secrets[0], secrets.drop(1)) else null
         else -> null
     }
+}
+
+/**
+ * An app's native password fields as (current, new). A lone field is the current password unless the app marked it
+ * as a new password (autofillHints newPassword). Two or three fields read only in the shapes [splitPasswords] accepts,
+ * by hint, resource id or hint text: a sign-up (password and its confirmation) or a change (current, new, confirmation).
+ * Two unnamed fields stay unread: they could be either.
+ */
+private fun nativeSplit(secrets: List<FormItem>): Pair<FormItem?, List<FormItem>>? = when (secrets.size) {
+    1 -> if (secrets[0].role == FieldRole.NEW_PASSWORD) Pair(null, secrets) else Pair(secrets[0], emptyList())
+    else -> splitPasswords(secrets)
 }
 
 /** Card field this input is, by explicit purpose, name, or (for native views) id and hint text. */
@@ -236,7 +263,8 @@ internal fun classifyLoginForm(roots: List<FormNode>, browser: Boolean, lenient:
     for (item in items) {
         val role = roleOf(item, browser)
         item.role = role
-        if (role != null && item.origin == null && (browser || role == FieldRole.NEW_PASSWORD)) return null
+        // A new password needs a website, except on an app's own native screen (offered for saving to the app only).
+        if (role != null && item.origin == null && (browser || (role == FieldRole.NEW_PASSWORD && item.web))) return null
         // Anywhere on the page, a credential-looking field in or under a non-https document makes the request unsafe.
         if (role != null && browser && item.insecure) return null
     }
@@ -291,12 +319,16 @@ internal fun classifyLoginForm(roots: List<FormNode>, browser: Boolean, lenient:
         if (lenient) return null
         if (codes[0].node.focused) return LoginFormFields(null, null, codes[0].node.id, origin, emptyList(), embedded, embeddedSite = site)
     }
-    // Without autocomplete hints only a trusted browser may tell a new password from the current one; an app's lone field is current.
-    val split: Pair<FormItem?, List<FormItem>> = if (browser) {
-        splitPasswords(secrets) ?: return null
-    } else {
-        if (secrets.size != 1 || secrets[0].role != FieldRole.PASSWORD) return null
-        Pair(secrets[0], emptyList())
+    // Without autocomplete hints only a trusted browser may tell a new password from the current one on a web page; an
+    // app's WebView page gets one current password at most. An app's own native screen may be a sign-up or a password
+    // change ([nativeSplit]): its new passwords are offered for saving only, never filled.
+    val split: Pair<FormItem?, List<FormItem>> = when {
+        browser -> splitPasswords(secrets) ?: return null
+        secrets.any { it.web } -> {
+            if (secrets.size != 1 || secrets[0].role != FieldRole.PASSWORD) return null
+            Pair(secrets[0], emptyList())
+        }
+        else -> nativeSplit(secrets) ?: return null
     }
     val (password, fresh) = split
     val anchor = secrets[0]

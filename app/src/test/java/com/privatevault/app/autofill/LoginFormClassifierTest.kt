@@ -132,18 +132,58 @@ class LoginFormClassifierTest {
         assertEquals(0, login(appScreen(appInput(0, hints = listOf("2FAAPPOTPCODE"))))!!.otp)
     }
 
-    @Test fun nativeExplicitNewPasswordOrAccountHintIsUnsafe() {
-        listOf("newPassword", "new-password", "NEWPASSWORD", "newUsername").forEach {
-            assertNull(it, login(appScreen(appInput(0, hints = listOf(it)), appInput(1, PASSWORD_INPUT))))
+    @Test fun nativeNewPasswordHintIsAnAppSignUp() {
+        // An app's own sign-up screen: its new password is offered for saving to the app (the form has no website).
+        listOf("newPassword", "new-password", "NEWPASSWORD").forEach {
+            val form = login(appScreen(appInput(0, EMAIL_INPUT, idEntry = "email"), appInput(1, PASSWORD_INPUT, hints = listOf(it))))
+            assertEquals(it, listOf(1), form!!.newPasswords); assertNull(it, form.password); assertNull(it, form.origin)
+            assertEquals(it, 0, form.username)
         }
-        // Even an invisible node carrying the hint makes the form unsafe.
-        assertNull(login(appScreen(appInput(0, hints = listOf("newPassword"), visible = false), appInput(1, PASSWORD_INPUT))))
+        val account = login(appScreen(appInput(0, hints = listOf("newUsername")), appInput(1, PASSWORD_INPUT)))!!
+        assertEquals(0, account.username); assertEquals(1, account.password)
+        // An invisible node carrying the hint is no field, and no longer spoils the form.
+        val hidden = login(appScreen(appInput(0, hints = listOf("newPassword"), visible = false), appInput(1, PASSWORD_INPUT)))!!
+        assertEquals(1, hidden.password); assertTrue(hidden.newPasswords.isEmpty())
     }
 
-    @Test fun nativeAppsNeverGuessNewVersusCurrentPasswords() {
-        assertNull(login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "current"), appInput(1, PASSWORD_INPUT, idEntry = "new"))))
+    @Test fun nativeSignUpWithAConfirmationField() {
+        // The usual shape of an app's sign-up: name, e-mail, password, and the password again.
+        val byId = login(appScreen(appInput(0, idEntry = "full_name"), appInput(1, EMAIL_INPUT, idEntry = "email"),
+            appInput(2, PASSWORD_INPUT, idEntry = "password"), appInput(3, PASSWORD_INPUT, idEntry = "confirm_password")))!!
+        assertNull(byId.password); assertEquals(listOf(2, 3), byId.newPasswords); assertEquals(1, byId.username)
+        listOf("et_confirm_password", "repeatPassword", "password_again", "password2", "etRePassword", "reenterPassword").forEach {
+            val form = login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "password"), appInput(1, PASSWORD_INPUT, idEntry = it)))
+            assertEquals(it, listOf(0, 1), form!!.newPasswords)
+        }
+        // Compose and cross-platform screens often have no resource id, only the hint shown in the field.
+        val byHint = login(appScreen(appInput(0, EMAIL_INPUT, hint = "Email"), appInput(1, PASSWORD_INPUT, hint = "Create a password"),
+            appInput(2, PASSWORD_INPUT, hint = "Re-enter password")))!!
+        assertEquals(listOf(1, 2), byHint.newPasswords); assertEquals(0, byHint.username)
+        val hinted = login(appScreen(appInput(0, PASSWORD_INPUT, hints = listOf("newPassword")),
+            appInput(1, PASSWORD_INPUT, hints = listOf("newPassword"))))!!
+        assertEquals(listOf(0, 1), hinted.newPasswords)
+    }
+
+    @Test fun nativeChangePasswordScreens() {
+        val labelled = login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "current"), appInput(1, PASSWORD_INPUT, idEntry = "new")))!!
+        assertEquals(0, labelled.password); assertEquals(listOf(1), labelled.newPasswords)
+        val full = login(appScreen(appInput(0, PASSWORD_INPUT, hint = "Old password"), appInput(1, PASSWORD_INPUT, hint = "New password"),
+            appInput(2, PASSWORD_INPUT, hint = "Confirm new password")))!!
+        assertEquals(0, full.password); assertEquals(listOf(1, 2), full.newPasswords)
+    }
+
+    @Test fun nativeAppsNeverGuessBetweenUnnamedPasswordFields() {
+        assertNull(login(appScreen(appInput(0, PASSWORD_INPUT), appInput(1, PASSWORD_INPUT))))
         assertNull(login(appScreen(appInput(0, PASSWORD_INPUT), appInput(1, PASSWORD_INPUT), appInput(2, PASSWORD_INPUT))))
+        // A plain box beside one named only "new" could be an unlabelled change form.
+        assertNull(login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "password"), appInput(1, PASSWORD_INPUT, idEntry = "new_password"))))
+        // A lone field is the current password unless the app marks it as new.
         assertEquals(0, login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "new_password")))!!.password)
+    }
+
+    @Test fun anAppWebViewPageStillGetsOneCurrentPasswordAtMost() {
+        assertNull(login(appScreen(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
+            htmlInput(1, type = "password", name = "password_confirmation"))))))
     }
 
     @Test fun nativeUsernameWithoutPasswordIsNotAForm() {
@@ -347,6 +387,28 @@ class LoginFormClassifierTest {
             htmlInput(1, type = "password", autocomplete = "new-password"))), browser = true))
         assertNull(login(webPage(htmlForm(htmlInput(0, type = "password", name = "pw"),
             htmlInput(1, type = "password", name = "newpass"))), browser = true))
+    }
+
+    @Test fun registrationIsRecognizedFromAConfirmationLabel() {
+        // Many sign-up pages name no field: the placeholder or the aria-label says which box repeats the password.
+        val byPlaceholder = login(webPage(htmlForm(htmlInput(0, type = "email"), htmlInput(1, type = "password", placeholder = "Password"),
+            htmlInput(2, type = "password", placeholder = "Confirm password"))), browser = true)!!
+        assertNull(byPlaceholder.password); assertEquals(listOf(1, 2), byPlaceholder.newPasswords); assertEquals(0, byPlaceholder.username)
+        val byAriaLabel = login(webPage(htmlForm(htmlInput(0, type = "password"),
+            htmlInput(1, type = "password", ariaLabel = "Re-enter your password"))), browser = true)!!
+        assertEquals(listOf(0, 1), byAriaLabel.newPasswords)
+        listOf("repassword", "reenter_password").forEach {
+            assertEquals(it, listOf(0, 1), login(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
+                htmlInput(1, type = "password", name = it))), browser = true)!!.newPasswords)
+        }
+        val change = login(webPage(htmlForm(htmlInput(0, type = "password", name = "current_password"),
+            htmlInput(1, type = "password", name = "new_password"), htmlInput(2, type = "password", placeholder = "Repeat new password"))),
+            browser = true)!!
+        assertEquals(0, change.password); assertEquals(listOf(1, 2), change.newPasswords)
+        // Two password boxes with nothing to tell them apart stay unread.
+        assertNull(login(webPage(htmlForm(htmlInput(0, type = "password"), htmlInput(1, type = "password"))), browser = true))
+        assertNull(login(webPage(htmlForm(htmlInput(0, type = "password", placeholder = "Password"),
+            htmlInput(1, type = "password", placeholder = "PIN"))), browser = true))
     }
 
     @Test fun aLoneNewPasswordFieldIsNew() {

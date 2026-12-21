@@ -87,23 +87,22 @@ internal fun Bundle.previousUsernameFor(packageName: String, identity: String, o
 }
 
 internal fun LoginFillRequest.saveInfo(): SaveInfo? {
-    val savedPassword = newPasswords.firstOrNull() ?: password ?: return null
-    if (otp != null) return null
-    // A form without a username field still saves its password; the review screen asks which account it belongs to, or
-    // offers to update a login of this site or app. In a browser that is a password page whose account step Nuvori did
-    // not see (the site remembered the account, say), as the Windows extension saves it. Android shows the save prompt
-    // only when the password differs from the one Nuvori filled.
-    // A lone numeric PIN (app lock, card PIN) is not offered: it is rarely a login and would prompt on every entry.
-    if (username == null && previousUsername == null && newPasswords.isEmpty())
-        return if (pinPassword) null else SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, arrayOf(savedPassword))
-            .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
-    val canSave = if (origin != null) username != null || newPasswords.isNotEmpty()
-        else username != null && password != null
-    if (!canSave && previousUsername == null) return null
-    return SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
-        (listOfNotNull(username ?: previousUsername, savedPassword) + newPasswords.drop(1)).toTypedArray())
-        .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
+    // A form without an account field still saves its password; the review screen asks which account it belongs to,
+    // or offers to update a login of this site or app. In a browser that is a password page whose account step Nuvori
+    // did not see (the site remembered the account, say), as the Windows extension saves it. Android shows the save
+    // prompt only when the password differs from the one Nuvori filled. Which fields are required: [loginSavePlan].
+    val plan = loginSavePlan(username, previousUsername, password, newPasswords, otp, pinPassword) ?: return null
+    val type = if (plan.withUsername) SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        else SaveInfo.SAVE_DATA_TYPE_PASSWORD
+    // Saved once every watched field is gone too: a single-activity app or a web page that moves on after a sign-up
+    // without finishing the activity would otherwise never be asked.
+    return SaveInfo.Builder(type, plan.required.toTypedArray()).apply {
+        if (plan.optional.isNotEmpty()) setOptionalIds(plan.optional.toTypedArray())
+    }.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
 }
+
+/** An app's own sign-up or change-password screen: offered for saving only ([appNewPasswordForm]). */
+internal val LoginFillRequest.appNewPasswordScreen: Boolean get() = appNewPasswordForm(origin, newPasswords)
 
 internal fun LoginFillRequest.delayedUsernameSave(): SaveInfo? =
     if (origin != null && username != null && password == null && newPasswords.isEmpty() && otp == null)
@@ -190,6 +189,10 @@ internal fun autofillTextOf(structure: AssistStructure, id: AutofillId): CharSeq
     return null
 }
 
+/** A login's "Unlock to choose a login" suggestion: the dataset, the fields it covers and its parts for a keyboard unlock. */
+private class LoginUnlock(val dataset: Dataset.Builder, val fieldIds: List<AutofillId>, val sender: android.content.IntentSender,
+    val menu: android.widget.RemoteViews, val inline: InlinePresentation?)
+
 /** Intent extra of a save review: the site an app's WebView claimed. A default name only, never a link or website. */
 internal const val SAVE_EMBEDDED_SITE = "login_save_embedded_site"
 
@@ -250,6 +253,45 @@ class VaultAutofillService : AutofillService() {
             val loginIds = listOfNotNull(fields?.username, fields?.password, fields?.otp) + fields?.newPasswords.orEmpty()
             val elsewhere = focused != null && fields != null && focused !in loginIds
             val loginForm = !elsewhere && (fields?.password != null || fields?.otp != null || !fields?.newPasswords.isNullOrEmpty())
+            val previousUsername = if (browser && fields != null) request.clientState?.previousUsernameFor(destination, identity, fields.origin) else null
+            val fill = fields?.let {
+                LoginFillRequest(destination, identity, it.username, it.password, it.otp,
+                    SystemClock.elapsedRealtime() + 120_000, it.origin, it.newPasswords, it.embeddedWebView || unverified,
+                    previousUsername, it.pinPassword, it.embeddedSite, unverified = unverified,
+                    usernameFocusedEmpty = it.username != null && focused == it.username &&
+                        autofillTextOf(structure, it.username).isNullOrEmpty())
+            }
+            // An unverified page never offers to save: the login would be tied to whatever the page claimed.
+            val answer = fill?.let {
+                loginAnswer(elsewhere, unverified, it.appNewPasswordScreen, AutofillPreferences.keyboardSuggestions(this),
+                    codeOrNewPassword = it.otp != null || it.newPasswords.isNotEmpty())
+            }
+            fun FillResponse.Builder.watchLoginSave() = apply {
+                val login = fill?.takeIf { answer?.watchSave == true } ?: return@apply
+                (login.saveInfo() ?: login.delayedUsernameSave())?.let(::setSaveInfo)
+                login.saveClientState()?.let(::setClientState)
+            }
+            /**
+             * The login's "Unlock to choose a login" suggestion over its own fields. [cleanups] runs if Android cancels
+             * the request.
+             */
+            fun loginDataset(login: LoginFillRequest, keyboard: Boolean, cleanups: MutableList<() -> Unit>): LoginUnlock {
+                // The Vault codes tile can suggest this app's codes without Usage access. Package and time only, in memory.
+                RecentAutofillApps.record(destination, browser, packageName, SystemClock.elapsedRealtime())
+                val token = PendingLoginFills.put(login)
+                cleanups += { PendingLoginFills.remove(token) }
+                val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.autofill.$token")
+                    .putExtra("login_fill_token", token).putExtra("keyboard_suggestions", keyboard)
+                val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
+                val description = if (login.otp != null) "Unlock Nuvori to choose a code" else "Unlock Nuvori to choose a login"
+                val presentation = unlockMenuPresentation(this, description)
+                val inline = unlockInlinePresentation(this, inlineRequest, pendingIntent,
+                    if (login.otp != null) "Unlock to choose code" else "Unlock to fill", description)
+                val fieldIds = listOfNotNull(login.username, login.password, login.otp) + login.newPasswords
+                val dataset = Dataset.Builder(presentation).setAuthentication(pendingIntent.intentSender)
+                fieldIds.forEach { dataset.presentField(it, null, presentation, inline) }
+                return LoginUnlock(dataset, fieldIds, pendingIntent.intentSender, presentation, inline)
+            }
             if (!loginForm) {
                 // A checkout can hold card and address fields: each kind gets its own dataset, and Android shows the
                 // one that covers the focused field.
@@ -277,46 +319,37 @@ class VaultAutofillService : AutofillService() {
                     if (vault && fields == null && store.enabled() && lockedProfileOfferWorthwhile(profileIds.values, loginForm = false))
                         profileSave = runCatching { profileSaveInfo(profileIds, copy.map { it.second }) }.getOrNull()
                 }
-                if (datasets.isNotEmpty() || profileSave != null) {
+                /*
+                 * The user started in another field of a form that has login fields (the name on a sign-up screen, a card
+                 * number on a checkout that also makes an account). Android asks again for the login fields only when no
+                 * answer named them, and after an empty answer it asks for no field of this screen at all, and only the
+                 * last answer's SaveInfo is ever used. So this answer carries the login too: its suggestion over its own
+                 * fields and its save, as the answer for the login fields would.
+                 */
+                val withLogin = elsewhere && answer != null
+                val loginHere = if (withLogin && answer?.offerLogin == true) loginDataset(requireNotNull(fill), keyboard = false, cleanups) else null
+                if (datasets.isNotEmpty() || profileSave != null || withLogin) {
                     cancellationSignal.setOnCancelListener { cleanups.forEach { it() } }
                     return@runCatching FillResponse.Builder().apply {
                         datasets.forEach { addDataset(it) }
-                        profileSave?.let { setSaveInfo(it); setClientState(profileSaveClientState()) }
+                        loginHere?.let { addDataset(it.dataset.build()) }
+                        if (profileSave != null) { setSaveInfo(profileSave); setClientState(profileSaveClientState()) }
+                        else watchLoginSave()
                     }.build()
                 }
             }
-            if (fields == null || elsewhere) return@runCatching null
-            // The Vault codes tile can suggest this app's codes without Usage access. Package and time only, in memory.
-            RecentAutofillApps.record(destination, browser, packageName, SystemClock.elapsedRealtime())
-            val previousUsername = if (browser) request.clientState?.previousUsernameFor(destination, identity, fields.origin) else null
-            val fill = LoginFillRequest(destination, identity, fields.username, fields.password, fields.otp,
-                SystemClock.elapsedRealtime() + 120_000, fields.origin, fields.newPasswords, fields.embeddedWebView || unverified,
-                previousUsername, fields.pinPassword, fields.embeddedSite, unverified = unverified,
-                usernameFocusedEmpty = fields.username != null && focused == fields.username &&
-                    autofillTextOf(structure, fields.username).isNullOrEmpty())
-            if (fields.otp != null) rememberKeyboardSignIn(destination, identity)
-            val keyboard = AutofillPreferences.keyboardSuggestions(this) && fields.otp == null && fields.newPasswords.isEmpty()
-            val token = PendingLoginFills.put(fill)
-            cancellationSignal.setOnCancelListener { PendingLoginFills.remove(token) }
-            val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.autofill.$token")
-                .putExtra("login_fill_token", token).putExtra("keyboard_suggestions", keyboard)
-            val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
-            val sender = pendingIntent.intentSender
-            val description = if (fields.otp != null) "Unlock Nuvori to choose a code" else "Unlock Nuvori to choose a login"
-            val presentation = unlockMenuPresentation(this, description)
-            val dataset = Dataset.Builder(presentation).setAuthentication(sender)
-            val inline = unlockInlinePresentation(this, inlineRequest, pendingIntent,
-                if (fields.otp != null) "Unlock to choose code" else "Unlock to fill", description)
-            val fieldIds = listOfNotNull(fields.username, fields.password, fields.otp) + fields.newPasswords
-            fieldIds.forEach { dataset.presentField(it, null, presentation, inline) }
+            if (fill == null || answer == null || elsewhere) return@runCatching null
+            if (fill.otp != null) rememberKeyboardSignIn(destination, identity)
             val response = FillResponse.Builder()
-            if (keyboard) response.requireUnlock(fieldIds, sender, presentation, inline)
-            else response.addDataset(dataset.build())
-            // An unverified page never offers to save: the login would be tied to whatever the page claimed.
-            if (!unverified) {
-                (fill.saveInfo() ?: fill.delayedUsernameSave())?.let(response::setSaveInfo)
-                fill.saveClientState()?.let(response::setClientState)
+            val cleanups = ArrayList<() -> Unit>()
+            cancellationSignal.setOnCancelListener { cleanups.forEach { it() } }
+            if (answer.offerLogin) loginDataset(fill, answer.keyboard, cleanups).let {
+                if (answer.keyboard) response.requireUnlock(it.fieldIds, it.sender, it.menu, it.inline)
+                else response.addDataset(it.dataset.build())
             }
+            response.watchLoginSave()
+            // Nothing to fill and nothing to save (an app's sign-up screen whose save Android can't watch): no answer.
+            if (!answer.offerLogin && !answer.watchSave) return@runCatching null
             response.build()
         }.getOrNull()
         if (!cancellationSignal.isCanceled) callback.onSuccess(response)

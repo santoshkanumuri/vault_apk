@@ -489,20 +489,37 @@ object RichNoteMerge {
     /** Above this many block pairs the middle parts are kept one after the other instead. */
     private const val MAX_PAIRS = 1_000_000
 
-    /** A block with the facts [combine] compares: an unformatted line, and its plain text. */
+    /**
+     * A block with the facts [combine] compares: an unformatted line, its plain text, and the block as an app without
+     * item mentions keeps it (the mentions' names as plain text; spec note-mentions.md, section 6).
+     */
     private class Keyed(val block: RichBlock) {
         val plainLine = block is TextBlock && block.kind == BlockKind.PARAGRAPH && block.spans.all { it.marks.isPlain }
         val text = RichNotes.plainText(RichNoteDocument(listOf(block))).trim()
+        val bare = withoutMentions(block)
+        val mentions = bare != block
+    }
+
+    private fun withoutMentions(block: RichBlock): RichBlock {
+        fun bare(spans: List<RichSpan>) = if (spans.none { it.marks.item != null }) spans
+            else RichNotes.normalizeSpans(spans.map { it.copy(marks = it.marks.copy(item = null)) })
+        return when (block) {
+            is TextBlock -> block.copy(spans = bare(block.spans))
+            is TableBlock -> block.copy(rows = block.rows.map { row -> row.map(::bare) })
+            else -> block
+        }
     }
 
     /**
-     * Two blocks are the same content when equal, or when one is an unformatted line (as an
-     * app without rich notes writes) that reads like the other's plain text.
+     * Two blocks are the same content when equal, when one is an unformatted line (as an app without rich notes
+     * writes) that reads like the other's plain text, or when one is the other as an app without mentions saved it.
      */
-    private fun matches(a: Keyed, b: Keyed) = a.block == b.block || (a.plainLine != b.plainLine && a.text == b.text)
+    private fun matches(a: Keyed, b: Keyed) = a.block == b.block || (a.mentions != b.mentions && a.bare == b.bare) ||
+        (a.plainLine != b.plainLine && a.text == b.text)
 
-    /** Of two matching blocks, the formatted one is kept. */
-    private fun pick(a: Keyed, b: Keyed): RichBlock = if (a.plainLine && !b.plainLine) b.block else a.block
+    /** Of two matching blocks, the formatted one, and the one that keeps its mentions, is kept. */
+    private fun pick(a: Keyed, b: Keyed): RichBlock =
+        if ((a.plainLine && !b.plainLine) || (!a.mentions && b.mentions && a.bare == b.bare)) b.block else a.block
 
     fun combine(current: RichNoteDocument, incoming: RichNoteDocument): RichNoteDocument {
         val a = RichNotes.normalize(current).blocks.map(::Keyed)

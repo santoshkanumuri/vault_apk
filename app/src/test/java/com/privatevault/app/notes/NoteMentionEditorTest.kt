@@ -64,4 +64,40 @@ class NoteMentionEditorTest {
         s.clearFormatting()
         assertEquals(listOf(RichSpan("a "), mention()), s.spans())
     }
+
+    @Test fun deletingASelectionThatCoversPartOfAMentionTakesAllOfIt() {
+        val s = segment(RichSpan("Use "), mention(), RichSpan(" now"))
+        s.select(2, 9)
+        s.onValueChange(TextFieldValue("Us" + s.text.substring(9), TextRange(2)))
+        assertEquals(listOf(RichSpan("Us now")), s.spans())
+        assertEquals(TextRange(2), s.value.selection)
+    }
+
+    @Test fun aKeyboardComposingTheWordBeforeTheCaretKeepsTheMentionWhole() {
+        // Gboard composes "login" (the end of the mention) once the caret is right after it, then adds a letter.
+        val s = segment(RichSpan("Use "), mention())
+        s.select(17)
+        s.onValueChange(s.value.copy(composition = TextRange(12, 17)))
+        s.onValueChange(TextFieldValue("Use Airline logins", TextRange(18), TextRange(12, 18)))
+        assertEquals(listOf(RichSpan("Use "), mention(), RichSpan("s")), s.spans())
+        // Backspace while composing: the letter goes, then the whole mention.
+        s.onValueChange(TextFieldValue("Use Airline login", TextRange(17), TextRange(12, 17)))
+        assertEquals(listOf(RichSpan("Use "), mention()), s.spans())
+        s.onValueChange(TextFieldValue("Use Airline logi", TextRange(16), TextRange(12, 16)))
+        assertEquals(listOf(RichSpan("Use ")), s.spans())
+        assertEquals(TextFieldValue("Use ", TextRange(4)), s.value)
+    }
+
+    @Test fun undoTakesAWholeMentionAwayInOneStep() {
+        val state = RichNoteEditorState(RichNoteDocument(listOf(TextBlock(spans = listOf(RichSpan("Use"))))))
+        val item = state.items.first() as TextItem
+        state.focusedKey = item.key
+        item.segment.select(3)
+        state.insertMention(a, "Airline login")
+        assertEquals(listOf(RichSpan("Use"), mention(), RichSpan(" ")), (state.items.first() as TextItem).segment.spans())
+        state.undo()
+        assertEquals(listOf(RichSpan("Use")), (state.items.first() as TextItem).segment.spans())
+        state.redo()
+        assertEquals(listOf(RichSpan("Use"), mention(), RichSpan(" ")), (state.items.first() as TextItem).segment.spans())
+    }
 }

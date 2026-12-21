@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
@@ -45,11 +46,13 @@ internal fun NoteMentionPicker(entries: List<EntryWithDetails>, exclude: String?
         SearchIndex(all.hits.filter { it.target is SearchTarget.Item })
     }
     val byId = remember(entries) { entries.associateBy { it.entry.id } }
+    // Where Search everything puts its field: above the keyboard on a phone, at the top on a wide screen.
+    val fieldAtTop = LocalConfiguration.current.screenWidthDp >= 840
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             CompositionLocalProvider(LocalSearchPickerHint provides stringResource(R.string.mention_search_hint)) {
-                SearchEverythingPanel(index, query, { query = it }, type, { type = it }, from = null, fieldAtTop = true,
+                SearchEverythingPanel(index, query, { query = it }, type, { type = it }, from = null, fieldAtTop = fieldAtTop,
                     onOpen = { target -> (target as? SearchTarget.Item)?.let { byId[it.id]?.entry }?.let(onPick) },
                     onGoTo = {}, onClose = onDismiss, modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
             }

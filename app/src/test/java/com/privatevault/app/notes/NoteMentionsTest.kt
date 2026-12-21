@@ -97,6 +97,17 @@ class NoteMentionsTest {
         assertSame(NoteMentions.indexOf(list) { it }, NoteMentions.indexOf(list) { it })
     }
 
+    @Test fun keepBothKeepsALineOnceWhenAnOlderAppDroppedItsMention() {
+        // The phone's edit holds the mention; an app without mentions saved the same line as plain text.
+        val mine = doc(line(RichSpan("Check in with "), mention(), RichSpan(" today", RichMarks(italic = true))), line(RichSpan("Mine")))
+        val theirs = doc(line(RichSpan("Check in with Airline login"), RichSpan(" today", RichMarks(italic = true))), line(RichSpan("Theirs")))
+        val both = RichNoteMerge.combine(theirs, mine)
+        assertEquals(listOf(mine.blocks[0], theirs.blocks[1], mine.blocks[1]), both.blocks)
+        // Lines that really differ are still both kept.
+        val other = doc(line(RichSpan("Check in with Hotel"), RichSpan(" today", RichMarks(italic = true))))
+        assertEquals(2, RichNoteMerge.combine(mine, other).blocks.count { RichNotes.plainText(RichNoteDocument(listOf(it))).startsWith("Check") })
+    }
+
     @Test fun sharedFixtureHasTheMention() {
         val fixtures = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "docs/rich-notes/fixtures.json") }.first { it.exists() }

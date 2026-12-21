@@ -296,13 +296,18 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
         val text = text
         val spaceAfter = selection.max < text.length && text[selection.max] == ' '
         val piece = if (spaceAfter) clean else "$clean "
-        onValueChange(TextFieldValue(text.substring(0, selection.min) + piece + text.substring(selection.max),
-            TextRange(selection.min + piece.length)))
+        // One undo step: Undo takes the whole mention away, never leaves its name behind as plain text.
+        beforeChange(true)
+        val record = beforeChange
+        beforeChange = {}
+        try {
+            onValueChange(TextFieldValue(text.substring(0, selection.min) + piece + text.substring(selection.max),
+                TextRange(selection.min + piece.length)))
+        } finally { beforeChange = record }
         // The edit may have widened over a mention it touched: work from where the name now sits.
         val start = value.selection.start - piece.length
         val end = start + clean.length
         if (start < 0 || value.text.regionMatches(start, clean, 0, clean.length).not()) return
-        beforeChange(true)
         ranges = normalizeRanges(ranges.flatMap { subtract(it, start, end) } + MarkRange(start, end, Mark(MarkKind.ITEM, item = id)), value.text.length)
         if (spaceAfter) value = value.copy(selection = TextRange(end + 1))
         pendingMarks = null

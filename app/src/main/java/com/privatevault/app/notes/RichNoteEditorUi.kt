@@ -284,7 +284,9 @@ internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Mo
                 ToolButton(Icons.Filled.TableChart, stringResource(R.string.insert_table)) { sheet = RichSheet.TABLE }
                 ToolButton(Icons.Filled.HorizontalRule, stringResource(R.string.insert_divider)) { state.insertDivider() }
                 if (onPhoto != null) ToolButton(NuvoriIcons.AddPhoto, stringResource(R.string.note_photo_tool)) { sheet = RichSheet.PHOTO }
-                if (onMention != null) ToolButton(Icons.Filled.AlternateEmail, stringResource(R.string.mention_an_item), enabled = segment != null) { onMention() }
+                // Table cells are plain text here, so a mention goes only into the note's lines.
+                if (onMention != null) ToolButton(Icons.Filled.AlternateEmail, stringResource(R.string.mention_an_item),
+                    enabled = segment != null && state.focusedTable == null) { onMention() }
                 ToolButton(Icons.Filled.FormatClear, stringResource(R.string.clear_formatting)) { segment?.clearFormatting() }
             }
             if (lineIs(BlockKind.CHECK)) Text(stringResource(R.string.tap_the_checklist_button_again_to_tick_t),

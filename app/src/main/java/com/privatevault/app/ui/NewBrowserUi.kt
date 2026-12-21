@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
  * "Brave is new on this phone" (FILL-1): after each unlock, a supported browser installed since the last check whose
  * "Autofill using another service" is off gets one dismissible prompt. Turn on opens that browser's own setting.
  * Once per browser, whichever button is chosen; after that it is in Settings > Autofill > Browsers. [allowed] is false
- * while the update reminder or another task holds the screen: the prompt waits for it and never stacks on it.
+ * while the update reminder or another task holds the screen: the prompt then waits for the next unlock, so it never
+ * stacks on it or follows it.
  */
 @Composable
 internal fun NewBrowserPromptHost(unlocked: Boolean, allowed: Boolean) {
@@ -37,7 +38,11 @@ internal fun NewBrowserPromptHost(unlocked: Boolean, allowed: Boolean) {
         val verified = { pkg: String -> appSigningIdentity(app, pkg)?.let { trustedBrowser(pkg, it) } == true }
         prompt = withContext(Dispatchers.IO) { runCatching { NewBrowserCheck.check(app, verified) }.getOrNull() }
     }
-    val shown = prompt?.takeIf { allowed && unlocked } ?: return
+    // When the update reminder or a task held the screen during this unlock, the prompt waits for the next unlock (it
+    // isn't recorded until it shows), so two screens never follow each other.
+    var heldBack by remember(unlocked) { mutableStateOf(false) }
+    LaunchedEffect(unlocked, allowed) { if (unlocked && !allowed) heldBack = true }
+    val shown = prompt?.takeIf { allowed && unlocked && !heldBack } ?: return
     LaunchedEffect(shown.packageName) { NewBrowserCheck.shown(context, shown.packageName) }
     // The browser's settings page didn't open after all: the written steps take its place.
     var openFailed by remember(shown.packageName) { mutableStateOf(false) }

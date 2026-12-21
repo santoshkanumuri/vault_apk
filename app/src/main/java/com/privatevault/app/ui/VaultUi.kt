@@ -291,6 +291,8 @@ fun PrivateVaultApp(
     val lightMode by viewModel.lightMode.collectAsStateWithLifecycle()
     UpdateCheckEffects(viewModel)
     val updateReminder = rememberUpdateReminder(viewModel, status, taskWaiting = firstRunChoice != FirstRunChoice.NEW || openSyncSettings)
+    // FILL-1's prompt also waits while Nuvori was opened to pick a login for another app.
+    val pickWaiting by viewModel.pendingPick.collectAsStateWithLifecycle()
     NuvoriTheme(dark = !lightMode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize().pointerInput(status) {
@@ -321,7 +323,8 @@ fun PrivateVaultApp(
                 }
                 // FILL-1: a browser new on this phone, once, after unlock; never over the update reminder or a task.
                 NewBrowserPromptHost(unlocked = status is VaultStatus.Unlocked,
-                    allowed = updateReminder.code == 0L && firstRunChoice == FirstRunChoice.NEW && !openSyncSettings)
+                    allowed = updateReminder.code == 0L && firstRunChoice == FirstRunChoice.NEW && !openSyncSettings &&
+                        pickWaiting == null && !requestDailyBiometric)
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                     // Above the bottom bar when unlocked, and above the "Privacy policy" button on the lock screen.
                     .padding(bottom = when {

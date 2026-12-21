@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -449,6 +451,18 @@ private fun WatchCodeDetail(account: WatchAccount, copy: (WatchAccount) -> Unit)
     } else null
     val accent = urgencyColor(remaining, MaterialTheme.colors.primary)
     val grouped = WatchDisplay.groupCode(code)
+    // The display stays on while the code is read and typed: until it changes once, plus 10 s (WatchDisplay.keepAwakeSeconds).
+    // Then the watch's own screen timeout applies again. Leaving the screen lets it go at once.
+    val view = LocalView.current
+    DisposableEffect(view, account.id) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(view, account.id) {
+        val left = WatchDisplay.remainingSeconds(account.period, System.currentTimeMillis() / 1_000)
+        delay(WatchDisplay.keepAwakeSeconds(account.period, left) * 1_000L)
+        view.keepScreenOn = false
+    }
     // The countdown ring takes the screen edge, so this screen has no time text.
     Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background).testTag("codeDetail"), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(progress = remaining.toFloat() / account.period, indicatorColor = accent, strokeWidth = 4.dp,

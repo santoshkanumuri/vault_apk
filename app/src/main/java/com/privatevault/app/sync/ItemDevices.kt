@@ -29,7 +29,7 @@ internal object ItemDevicesRules {
     /**
      * [changedHere]: the witness is this device's own change; otherwise [changedBy] is its author's name,
      * null when the author is no member this device knows. [devices]: the other active devices that
-     * matter, sorted by name (the author is left out: it has its own change).
+     * matter, sorted by name ignoring case, then by device ID (the author is left out: it has its own change).
      */
     data class Result(val changedHere: Boolean, val changedBy: String?, val at: Long, val devices: List<Device>) {
         val has get() = devices.filter { it.has == Has.YES }.map { it.name }
@@ -69,7 +69,9 @@ internal object ItemDevicesRules {
                 else -> Has.NOT_YET
             }
             Device(member.deviceId, member.name, has)
-        }.sortedWith(Comparator { left, right -> left.name.compareTo(right.name, ignoreCase = true) })
+        }.sortedWith(Comparator<Device> { left, right -> left.name.compareTo(right.name, ignoreCase = true) }
+            // Two devices with the same name keep one order on both apps.
+            .thenComparator { left, right -> utf8Compare(left.deviceId, right.deviceId) })
         val here = witness.deviceId == localId
         return Result(here, if (here) null else author?.name, witness.at, devices)
     }

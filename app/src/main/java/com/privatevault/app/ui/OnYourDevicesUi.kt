@@ -71,7 +71,10 @@ internal fun OnYourDevicesLine(entryId: String, updatedAt: Long, viewModel: Vaul
     val paired by viewModel.pairedDevices.collectAsStateWithLifecycle()
     var result by remember(entryId) { mutableStateOf<ItemDevicesRules.Result?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lifecycle, entryId, updatedAt, lan, cloud, paired) {
+    // Read again when a sync step ends, not on every progress message it shows meanwhile.
+    val lanPhase = lan.phase
+    val cloudPass = cloud.syncing to cloud.lastSyncAt
+    LaunchedEffect(lifecycle, entryId, updatedAt, lanPhase, cloudPass, paired) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 result = viewModel.itemDevices(entryId, unnamed)
@@ -92,7 +95,8 @@ internal fun OnYourDevicesLine(entryId: String, updatedAt: Long, viewModel: Vaul
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-            color = if (line.waiting) statusColors(StatusKind.INFO).content else MaterialTheme.colorScheme.onSurfaceVariant)
+            // The info accent reads on the page itself; `content` is meant for an info container.
+            color = if (line.waiting) statusColors(StatusKind.INFO).accent else MaterialTheme.colorScheme.onSurfaceVariant)
         InfoButton(SettingsInfo(stringResource(R.string.oyd_info_title), stringResource(R.string.oyd_info_text)))
     }
 }

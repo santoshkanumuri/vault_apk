@@ -48,6 +48,7 @@ private fun EntryType.trashLabel(): String = when (this) {
     EntryType.NOTE -> "Note"
     EntryType.QUESTION -> "Security question"
     EntryType.AUTOFILL -> "Autofill details"
+    EntryType.PASS -> "Other card"
 }
 
 /**

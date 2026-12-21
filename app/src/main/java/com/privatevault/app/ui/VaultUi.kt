@@ -217,6 +217,7 @@ import com.privatevault.app.security.LoginSource
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
+import com.privatevault.app.cards.OtherCardRules
 
 /** A dialog's delete confirm: the shared [DangerConfirmButton]. */
 @Composable
@@ -630,7 +631,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     // Keep the draft when resizing moves the editor between the pane and the full screen.
     val movableEditor = remember { movableContentOf<@Composable () -> Unit> { content -> content() } }
     val openCategory: (EntryType) -> Unit = { type -> navigate {
-        tabIndex = VaultTab.entries.first { it.type == type }.ordinal
+        tabIndex = tabFor(type).ordinal
         selectedId = null
         selectedFolderId = null
     } }
@@ -662,13 +663,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         searchOpen = false
         when (target) {
             is SearchTarget.Item -> navigate {
-                val itemTab = VaultTab.entries.first { it.type == target.type }.ordinal
+                val itemTab = tabFor(target.type).ordinal
                 if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null }
                 selectedId = target.id
                 viewModel.markOpened(target.id)
             }
             is SearchTarget.Folder -> navigate {
-                tabIndex = VaultTab.entries.first { it.type == target.type }.ordinal
+                tabIndex = tabFor(target.type).ordinal
                 selectedId = null; selectedFolderId = target.id
             }
             is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
@@ -733,7 +734,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             VaultTab.CARDS -> CardsWallet(
                 remember(entries) { entries.filter { it.entry.type == EntryType.CARD }.sortedBy { it.entry.sortOrder } },
                 listStates.getValue(VaultTab.CARDS), selectedId, selectEntry, onCopySecret, onBiometricAction,
-                { navigate { addType = EntryType.CARD } }, Modifier.fillMaxSize()
+                { navigate { addType = EntryType.CARD } }, Modifier.fillMaxSize(),
+                others = remember(entries) { entries.filter { it.entry.type == EntryType.PASS }
+                    .sortedBy { it.entry.title.lowercase(Locale.ROOT) } },
+                otherCardsWaiting = remember(entries) { OtherCardRules.waitingLine(viewModel.devicesWithoutOtherCards()) },
+                onAddOther = { navigate { addType = EntryType.PASS } },
             )
             VaultTab.MORE -> MoreScreen(groups.count { it.folderType == null }, entries, { showGroups = true },
                 { selectTab(VaultTab.QUESTIONS.ordinal) }, { selectTab(VaultTab.NOTES.ordinal) },
@@ -970,7 +975,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             onMoveRole = { viewModel.cancelRestore(); openSettings("Android devices") },
             onExportFirst = { viewModel.cancelRestore(); openSettings("Backup and import") }, onCancel = viewModel::cancelRestore)
     }
-    if (showQuickAdd) AddTypeSheet(onDismiss = { showQuickAdd = false }) { type ->
+    if (showQuickAdd) AddTypeSheet(onDismiss = { showQuickAdd = false },
+        otherCardsWaiting = remember { OtherCardRules.waitingLine(viewModel.devicesWithoutOtherCards()) }) { type ->
         showQuickAdd = false
         navigate { addType = type }
     }
@@ -1593,9 +1599,11 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cards use the calm wallet details (ui/cards).
+            // Cards use the calm wallet details (ui/cards); other cards turn over to their barcode (OtherCardsUi.kt).
             if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
                 CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
+            } else if (item.entry.type == EntryType.PASS) item(key = "other-card") {
+                OtherCardDetails(item, viewModel, copy)
             } else if (item.entry.type == EntryType.AUTHENTICATOR) {
                 item { TotpTile(item.entry, copy, {}) }
                 item {
@@ -2103,6 +2111,11 @@ private fun GroupEntryDetails(
                 }
                 EntryType.AUTHENTICATOR -> CodeTile(entry, copy, open = null)
                 EntryType.CARD -> Unit
+                // Other cards: issuer and member name; the number stays on the card's own page.
+                EntryType.PASS -> {
+                    PlainRow(stringResource(R.string.oc_field_issuer), entry.network)
+                    PlainRow(stringResource(R.string.oc_field_member), entry.secondaryValue, copy)
+                }
             }
             if (entry.type != EntryType.NOTE && entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
             if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
@@ -3006,7 +3019,7 @@ private fun settingsPageTitle(page: String?): String = when (page) {
     else -> page
 }
 
-private fun EntryType.label() = when (this) { EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"; EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile" }
+private fun EntryType.label() = when (this) { EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"; EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"; EntryType.PASS -> "other card" }
 private fun CardKind.label() = when (this) { CardKind.CREDIT -> "Credit"; CardKind.DEBIT -> "Debit" }
 private val wideDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)
 private val wideDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
@@ -3100,6 +3113,8 @@ internal fun searchableText(item: EntryWithDetails): String = buildString {
             append(profile.name); append(' '); append(profile.email); append(' ')
             append(profile.phone); append(' '); append(profile.city)
         }
+        // Other cards: name and issuer only, never the number.
+        EntryType.PASS -> append(item.entry.network)
     }
     item.groups.forEach { append(' '); append(it.name) }
 }

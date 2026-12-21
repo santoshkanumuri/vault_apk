@@ -154,6 +154,8 @@ internal val EntryType.tintIndex: Int get() = when (this) {
     EntryType.QUESTION -> 2
     EntryType.AUTOFILL -> 4
     EntryType.NOTE -> 3
+    // Other cards sit in the wallet, beside the payment cards.
+    EntryType.PASS -> 0
 }
 
 internal val EntryType.icon: ImageVector get() = when (this) {
@@ -163,6 +165,7 @@ internal val EntryType.icon: ImageVector get() = when (this) {
     EntryType.QUESTION -> NuvoriIcons.Question
     EntryType.AUTOFILL -> NuvoriIcons.Autofill
     EntryType.NOTE -> NuvoriIcons.Note
+    EntryType.PASS -> OtherCardIcon
 }
 
 /** Plural section name used on tiles and in the navigation. */
@@ -173,6 +176,7 @@ internal val EntryType.sectionLabel: String get() = when (this) {
     EntryType.QUESTION -> "Questions"
     EntryType.AUTOFILL -> "Autofill"
     EntryType.NOTE -> "Notes"
+    EntryType.PASS -> "Other cards"
 }
 
 /** Singular, capitalized name for an item of this type. */
@@ -183,6 +187,7 @@ internal val EntryType.itemLabel: String get() = when (this) {
     EntryType.QUESTION -> "Security question"
     EntryType.AUTOFILL -> "Autofill details"
     EntryType.NOTE -> "Note"
+    EntryType.PASS -> "Other card"
 }
 
 /**

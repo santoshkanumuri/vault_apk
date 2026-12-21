@@ -60,6 +60,9 @@ internal fun entrySubtitle(item: EntryWithDetails, includeType: Boolean = false,
         EntryType.AUTOFILL -> listOf(entry.autofillProfile()?.let { profile ->
             listOf(profile.name, profile.email, profile.phone, profile.address1, profile.city).firstOrNull { it.isNotBlank() }
         }.orEmpty())
+        // Never the whole number: the issuer and the last four, as a card's row shows.
+        EntryType.PASS -> listOf(entry.network, com.privatevault.app.cards.OtherCardRules.lastFour(entry.primaryValue)
+            .takeIf { it.isNotEmpty() }?.let { "ending $it" }.orEmpty())
     }
     val folder = if (includeFolder) item.groups.firstOrNull { it.folderType != null }?.name.orEmpty() else ""
     return (listOfNotNull(if (includeType) entry.type.itemLabel else null) + detail + folder)
@@ -91,6 +94,10 @@ internal fun copyActions(entry: VaultEntry, copy: (String, String) -> Unit, auth
                 if (profile.name.isNotBlank()) add("Copy name" to { copy("Name", profile.name) })
                 if (profile.email.isNotBlank()) add("Copy email" to { copy("Email", profile.email) })
                 if (profile.phone.isNotBlank()) add("Copy mobile number" to { copy("Mobile number", profile.phone) })
+            }
+            EntryType.PASS -> {
+                if (entry.primaryValue.isNotBlank()) add("Copy number" to { copy("Card number", entry.primaryValue.trim()) })
+                if (entry.secondaryValue.isNotBlank()) add("Copy member name" to { copy("Member name", entry.secondaryValue) })
             }
         }
     }
@@ -210,4 +217,5 @@ internal fun EntryListRow(
 internal fun EntryType.legacyLabel(): String = when (this) {
     EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"
     EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"
+    EntryType.PASS -> "other card"
 }

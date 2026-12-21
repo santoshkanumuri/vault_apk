@@ -3164,6 +3164,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun dao() = requireNotNull(database) { "Vault is locked" }.dao()
 
+    /**
+     * WALL-1: the paired devices that must update before other cards can be added (they would set them aside); empty
+     * when every device reads them, or with no sync group. Unreadable sync state keeps adding closed.
+     */
+    fun devicesWithoutOtherCards(): List<String> =
+        runCatching { lockedSyncStore.devicesWithoutItemType(com.privatevault.app.cards.OtherCardRules.TYPE) }
+            .getOrDefault(listOf("your other devices"))
+
     private fun EntryType.noticeName() = when (this) {
         EntryType.CARD -> "Card"
         EntryType.PASSWORD -> "Login"
@@ -3171,6 +3179,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         EntryType.NOTE -> "Note"
         EntryType.AUTHENTICATOR -> "Authenticator"
         EntryType.AUTOFILL -> "Autofill details"
+        EntryType.PASS -> "Other card"
     }
 
     private fun quantity(amount: Int, noun: String) = "$amount ${if (amount == 1) noun else noun + "s"}"

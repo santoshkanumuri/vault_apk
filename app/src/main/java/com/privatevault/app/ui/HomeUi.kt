@@ -45,12 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -504,12 +506,16 @@ private fun QuickActionTile(icon: ImageVector, label: String, modifier: Modifier
 // Sheets
 // ---------------------------------------------------------------------------------------------
 
-/** Pick what to add. Every item type, with its shared icon and color. */
+/**
+ * Pick what to add. Every item type, with its shared icon and color. Other cards wait, with the reason and an (i),
+ * while [otherCardsWaiting] names devices that must update first (WALL-1).
+ */
 @Composable
-internal fun AddTypeSheet(onDismiss: () -> Unit, onPick: (EntryType) -> Unit) {
+internal fun AddTypeSheet(onDismiss: () -> Unit, otherCardsWaiting: String? = null, onPick: (EntryType) -> Unit) {
     val types = listOf(
         EntryType.PASSWORD to "Website or app sign-in",
         EntryType.CARD to "Credit or debit card",
+        EntryType.PASS to (otherCardsWaiting ?: stringResource(R.string.oc_add_hint)),
         EntryType.AUTHENTICATOR to "Two-step verification code",
         EntryType.NOTE to "Private text",
         EntryType.QUESTION to "Question and answer",
@@ -517,7 +523,10 @@ internal fun AddTypeSheet(onDismiss: () -> Unit, onPick: (EntryType) -> Unit) {
     )
     NuvoriSheet(stringResource(R.string.add_to_your_vault), onDismiss) {
         types.forEachIndexed { index, (type, hint) ->
-            SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size) { onPick(type) }
+            if (type == EntryType.PASS && otherCardsWaiting != null)
+                SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size, enabled = false,
+                    info = SettingsInfo(stringResource(R.string.oc_info_title), stringResource(R.string.oc_wait_info))) {}
+            else SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size) { onPick(type) }
         }
     }
 }
@@ -553,17 +562,22 @@ private fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int,
+    enabled: Boolean = true, info: SettingsInfo? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    // A row that can't be used yet keeps its place, reads as unavailable, and says why; its (i) says more.
     Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline)
-        .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = onClick)
+        .clip(segmentShape(index, count))
+        .then(if (enabled) Modifier.tappable(pressedScale = .985f, onClick = onClick) else Modifier.semantics { disabled() })
         .heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TintedIcon(icon, tint, size = 36.dp)
+        TintedIcon(icon, tint, size = 36.dp, modifier = if (enabled) Modifier else Modifier.alpha(.5f))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant)
             Text(hint, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        if (info != null) InfoButton(info)
+        else Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }

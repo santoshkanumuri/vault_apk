@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Other cards (WALL-1): library, gym, loyalty and transit cards with the barcode on the back. -->
+<resources>
+    <string name="oc_type">Other card</string>
+    <string name="oc_add_hint">Library, gym or loyalty card</string>
+    <string name="oc_group">Other cards</string>
+    <string name="oc_info_title">Other cards</string>
+    <string name="oc_info_text">Library, gym, loyalty and transit cards, with the barcode on the back. They\'re never offered at checkout or for autofill. Passports and IDs stay notes.</string>
+    <string name="oc_wait_info">Other cards sync to every device, and older versions of Nuvori can\'t show them. Adding one waits until each paired device has the update. Nothing you have changes.</string>
+    <string name="oc_add_slot">Add other card</string>
+    <string name="oc_ending">ending %1$s</string>
+    <string name="oc_face_label">%1$s, other card</string>
+    <string name="oc_face_label_ending">%1$s, other card ending %2$s</string>
+    <string name="oc_turn_over">Turn over</string>
+    <string name="oc_turn_back">Turn back</string>
+    <string name="oc_turn_hint">Tap the card to turn it over.</string>
+    <string name="oc_show">Show at the counter</string>
+    <string name="oc_show_hint">Shown at full brightness. Press Back to close.</string>
+    <string name="oc_close">Close</string>
+    <string name="oc_barcode_description">%1$s barcode for %2$s</string>
+    <string name="oc_number_only">No barcode. Show the number.</string>
+    <string name="oc_details">Card details</string>
+    <string name="oc_field_number">Number</string>
+    <string name="oc_field_member">Member name</string>
+    <string name="oc_field_issuer">Issuer</string>
+    <string name="oc_field_expiry">Expiry</string>
+    <string name="oc_field_format">Barcode</string>
+    <string name="oc_format_none">Number only</string>
+    <string name="oc_not_set">Not set</string>
+    <string name="oc_copy_number">Copy number</string>
+    <string name="oc_copy_member">Copy member name</string>
+    <string name="oc_add">Add other card</string>
+    <string name="oc_edit">Edit other card</string>
+    <string name="oc_save">Save card</string>
+    <string name="oc_section_card">Card details</string>
+    <string name="oc_section_look">Name and look</string>
+    <string name="oc_name_placeholder">Gym, library, store</string>
+    <string name="oc_issuer_placeholder">Who issued the card</string>
+    <string name="oc_expiry_placeholder">MM/YY</string>
+    <string name="oc_expiry_hint">Only if the card has one.</string>
+    <string name="oc_color">Card color</string>
+    <string name="oc_error_name">Enter a name or the issuer.</string>
+    <string name="oc_error_format">This number doesn\'t fit %1$s. Choose another barcode, or Number only.</string>
+    <string name="oc_scan">Scan its barcode</string>
+    <string name="oc_scan_help">Hold the card so its barcode fills the frame. No camera images are saved.</string>
+    <string name="oc_camera_needed">Camera permission is needed to scan. You can type the number instead.</string>
+    <string name="oc_more_hint">Notes, photos of the front and back, tags and groups</string>
+</resources>

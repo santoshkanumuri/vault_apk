@@ -22,7 +22,7 @@ internal object ItemTypes {
     val BASE: Set<String> = setOf("CARD", "QUESTION", "PASSWORD", "NOTE", "AUTHENTICATOR", "AUTOFILL")
 
     /** Newer item types, each with the sync feature a device announces when it reads that type. */
-    val FEATURES: Map<String, String> = emptyMap()
+    val FEATURES: Map<String, String> = mapOf("PASS" to "wallet-passes-v1")
 
     /** What this build announces about item types (part of `SyncFeatures.ANNOUNCED`). */
     val ANNOUNCED: List<String> get() = listOf(UNKNOWN_TYPES_FEATURE) + FEATURES.values.sorted()

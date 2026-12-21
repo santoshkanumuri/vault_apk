@@ -39,6 +39,11 @@ import javax.crypto.spec.SecretKeySpec
 enum class IncomingResult { APPLIED, REPLAY, CONFLICT, OBSOLETE, DEFERRED }
 internal class MissingPhotoDependencyException : Exception("Cover photo is still waiting for its image")
 internal class MissingRecordDependencyException : Exception("A linked item is still waiting to sync")
+/**
+ * unknown-types-v1: a stored photo or cover of an item that is still set aside here ([ItemTypes]). It waits for its
+ * item: the next pass tries it again once something applied or a restore added items ([LockedSyncStore.retrySetAside]).
+ */
+internal class SetAsideItemPendingException : Exception("Waiting for its item")
 /** A stored change of a kind this app version doesn't know: it waits for an app update ([SUPPORTED_ENTITY_TYPES]). */
 internal class UnsupportedSyncEntityException(val entityType: String) : Exception("Update this app to apply a newer kind of change")
 
@@ -214,9 +219,9 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                     if (it == IncomingResult.DEFERRED) setAsideItems += operation.mutationId to operation.deviceId
                 }
             }
-            // Retried after an update while its item still waits: it waits too, and is tried again on the next pass.
+            // Retried after an update while its item still waits: it waits for that item ([SetAsideItemPendingException]).
             SetAside.PART -> {
-                if (stored) throw MissingPhotoDependencyException()
+                if (stored) throw SetAsideItemPendingException()
                 return defer(operation, member, withinCutoff).also {
                     if (it == IncomingResult.DEFERRED) setAsideItems += operation.mutationId to operation.deviceId
                 }

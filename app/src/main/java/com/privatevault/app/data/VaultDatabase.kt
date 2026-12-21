@@ -642,6 +642,35 @@ interface VaultDao {
         return PasskeyImportResult(additions.size, alreadySaved)
     }
 
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_tombstones WHERE entityType = :entityType AND entityId = :entityId)")
+    suspend fun syncTombstoneExists(entityType: String, entityId: String): Boolean
+
+    /**
+     * unknown-types-v1: adds items a restore or a join kept aside, now that this version reads their type, in one
+     * transaction, so a sync pass can't interleave. An item or folder already here, or deleted here, stays out, with
+     * its links and photos; a link joins only a folder of no type or of the item's type. Returns how many items it
+     * added and the IDs of the photos it added.
+     */
+    @Transaction
+    suspend fun addSetAside(entries: List<VaultEntry>, groups: List<VaultGroup>, links: List<EntryGroupCrossRef>,
+        photos: List<VaultPhoto>): Pair<Int, Set<String>> {
+        val existing = allGroupsWithEntries().associate { it.group.id to it.group.folderType }
+        val newGroups = groups.filter { it.id !in existing && !syncTombstoneExists("group", it.id) }.distinctBy { it.id }
+        val newEntries = entries.filter { entryRow(it.id) == null && !syncTombstoneExists("entry", it.id) }.distinctBy { it.id }
+        val types = newEntries.associate { it.id to it.type }
+        val folders = existing + newGroups.associate { it.id to it.folderType }
+        val newLinks = links.filter { link ->
+            link.entryId in types && link.groupId in folders &&
+                folders[link.groupId].let { folder -> folder == null || folder == types[link.entryId] }
+        }.distinct()
+        val newPhotos = photos.filter { it.entryId in types && photo(it.id) == null }.distinctBy { it.id }
+        insertGroups(newGroups)
+        insertEntries(newEntries)
+        insertLinks(newLinks)
+        insertPhotos(newPhotos)
+        return newEntries.size to newPhotos.mapTo(hashSetOf()) { it.id }
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEntries(entries: List<VaultEntry>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertGroups(groups: List<VaultGroup>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertLinks(links: List<EntryGroupCrossRef>)

@@ -33,4 +33,22 @@ class SetAsideLedgerTest {
         // A downgrade reads fewer types: nothing new to try.
         assertFalse(ledger.dueFor(setOf("CARD")))
     }
+
+    @Test fun afterAPassOnlyWhatStillWaitsStaysAndRetryFollowsTheWaits() {
+        val ledger = SetAsideLedger("vault", known, true, listOf(item("m1", "pc"), item("m2", "pc"), item("m3", "pc")))
+        val wider = known + "PASS"
+        val done = ledger.afterPass(wider, listOf(item("m3", "pc")), false, false, 2, ledger)
+        assertEquals(listOf("m3"), done.items.map { it.mutationId })
+        assertEquals(wider, done.types)
+        assertFalse("still unknown: waits for an update", done.dueFor(wider))
+        assertTrue("an image waits", ledger.afterPass(wider, listOf(item("m3", "pc")), true, false, 0, ledger).retry)
+        assertFalse("a photo waits for an item that didn't apply", ledger.afterPass(wider, listOf(item("m3", "pc")), false, true, 0, ledger).retry)
+        assertTrue("a photo waits for an item that may have applied", ledger.afterPass(wider, listOf(item("m3", "pc")), false, true, 1, ledger).retry)
+        // A join listed m9 while the pass ran: it stays, and the next pass tries it.
+        val joined = ledger.plus(listOf(item("m9", "tablet")))
+        val next = ledger.afterPass(wider, emptyList(), false, false, 3, joined)
+        assertEquals(listOf("m9"), next.items.map { it.mutationId })
+        assertTrue(next.retry)
+        assertTrue(ledger.afterPass(wider, emptyList(), false, false, 3, null).items.isEmpty())
+    }
 }

@@ -975,6 +975,7 @@ internal class LockedSyncStore(private val context: Context,
             .associateWith { (stored[it] ?: 0L) + (queued[it] ?: 0) + (items[it] ?: 0L) }.filterValues { it > 0 }
     }
 
+    /** Null when there is none, or when it can't be read ([setAsideLedgerUnreadable] tells the two apart). */
     private fun setAsideLedger(): SetAsideLedger? {
         if (!setAsideFile.exists() && !File(setAsideFile.path + ".bak").exists()) return null
         return runCatching {
@@ -983,32 +984,56 @@ internal class LockedSyncStore(private val context: Context,
         }.getOrNull()
     }
 
+    private fun setAsideLedgerUnreadable(): Boolean =
+        (setAsideFile.exists() || File(setAsideFile.path + ".bak").exists()) && setAsideLedger() == null
+
+    private fun writeSetAside(ledger: SetAsideLedger) {
+        if (ledger.items.isEmpty()) AtomicFile(setAsideFile).delete()
+        else writeProtected(setAsideFile, ledger.encode().toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * unknown-types-v1: the item changes in the history that may wait here (an item, folder, photo or cover that isn't
+     * here and wasn't deleted here, [com.privatevault.app.data.SyncDao.unappliedItemUpserts]), to be tried on the next
+     * pass. After a join (the host kept them aside, or an older host stored them) and when the list can't be read.
+     */
+    private suspend fun rebuiltSetAside(database: VaultDatabase, vaultId: String, current: SetAsideLedger?): SetAsideLedger {
+        val held = database.syncDao().unappliedItemUpserts(vaultId).map { SetAsideLedger.Item(it.mutationId, it.deviceId) }
+        return (current ?: SetAsideLedger.empty(vaultId, KNOWN_ITEM_TYPES)).plus(held).copy(retry = true)
+    }
+
     /**
      * unknown-types-v1: after joining from a pairing copy, the item changes in the copied history that the host never
-     * applied (it set them aside, or an older host stored them) are tried on the next pass, and listed while they wait.
-     * Best effort: the join is already done.
+     * applied are tried on the next pass, and listed while they wait. Best effort: the join is already done.
      */
-    suspend fun seedSetAside(database: VaultDatabase) {
+    suspend fun seedSetAside(database: VaultDatabase) = APPLY_LOCK.withLock {
         val vaultId = requireNotNull(database.dao().settings()).vaultId
-        val held = database.syncDao().unappliedItemUpserts(vaultId).map { SetAsideLedger.Item(it.mutationId, it.deviceId) }
-        if (held.isEmpty()) return
-        synchronized(this) {
-            val ledger = (setAsideLedger()?.takeIf { it.vaultId == vaultId } ?: SetAsideLedger.empty(vaultId, KNOWN_ITEM_TYPES))
-                .plus(held).copy(retry = true)
-            writeProtected(setAsideFile, ledger.encode().toByteArray(Charsets.UTF_8))
-        }
+        val current = synchronized(this) { setAsideLedger() }?.takeIf { it.vaultId == vaultId }
+        val next = rebuiltSetAside(database, vaultId, current)
+        synchronized(this) { writeSetAside(next) }
+    }
+
+    /**
+     * unknown-types-v1: the next pass tries every listed change again: a restore or a join just added items that their
+     * photos or covers waited for ([com.privatevault.app.backup.VaultBackupManager.importSetAside]).
+     */
+    @Synchronized fun retrySetAside() {
+        val ledger = setAsideLedger() ?: return
+        if (ledger.items.isNotEmpty() && !ledger.retry) runCatching { writeSetAside(ledger.copy(retry = true)) }
     }
 
     /**
      * unknown-types-v1: records the changes [applier] set aside in this pass because their item type is unknown
      * here, and, once this app version reads a type it didn't before, applies those set aside earlier, in the
      * order they arrived. One that still can't apply stays listed; one that can't be read stays stored and
-     * relayed, as M4 does, and leaves the list.
+     * relayed, as M4 does, and leaves the list. A list that can't be read is built again from the history.
      */
     private suspend fun applySetAside(database: VaultDatabase, applier: IncomingEntryChangeApplier,
         localKey: ByteArray, vaultId: String): Int {
         val known = KNOWN_ITEM_TYPES
-        val stored = synchronized(this) { setAsideLedger() }?.takeIf { it.vaultId == vaultId }
+        val unreadable = synchronized(this) { setAsideLedgerUnreadable() }
+        val stored = if (unreadable) rebuiltSetAside(database, vaultId, null)
+            else synchronized(this) { setAsideLedger() }?.takeIf { it.vaultId == vaultId }
         val added = applier.setAsideItems.map { SetAsideLedger.Item(it.first, it.second) }
         if (stored == null && added.isEmpty()) {
             if (setAsideFile.exists()) synchronized(this) { AtomicFile(setAsideFile).delete() }
@@ -1016,17 +1041,21 @@ internal class LockedSyncStore(private val context: Context,
         }
         val ledger = (stored ?: SetAsideLedger.empty(vaultId, known)).plus(added)
         if (!ledger.dueFor(known)) {
-            if (ledger != stored) synchronized(this) { writeProtected(setAsideFile, ledger.encode().toByteArray(Charsets.UTF_8)) }
+            if (ledger != stored || unreadable) synchronized(this) { writeSetAside(ledger) }
             return 0
         }
         var applied = 0
+        // Waits for something that comes by itself (an image, a linked item, a key): tried again on the next pass.
         var waiting = false
+        // A photo or cover that waits for its item, still kept aside: tried again once something applied.
+        var waitingForItem = false
         val left = ledger.items.filter { item ->
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val operation = database.syncDao().operation(item.mutationId) ?: return@filter false
             val result = try { applier.apply(operation, localKey, stored = true) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: UnsupportedSyncEntityException) { return@filter true }
+            catch (_: SetAsideItemPendingException) { waitingForItem = true; return@filter true }
             catch (missing: MissingPhotoBlobException) { requestPhoto(missing.hash); waiting = true; return@filter true }
             catch (_: MissingPhotoDependencyException) { waiting = true; return@filter true }
             catch (_: MissingRecordDependencyException) { waiting = true; return@filter true }
@@ -1035,10 +1064,9 @@ internal class LockedSyncStore(private val context: Context,
             if (result == IncomingResult.APPLIED || result == IncomingResult.CONFLICT) applied++
             false
         }
-        val next = SetAsideLedger(vaultId, known, waiting, left)
         synchronized(this) {
-            if (left.isEmpty()) AtomicFile(setAsideFile).delete()
-            else writeProtected(setAsideFile, next.encode().toByteArray(Charsets.UTF_8))
+            // Changes listed meanwhile (a join) stay listed, and are tried on the next pass.
+            writeSetAside(ledger.afterPass(known, left, waiting, waitingForItem, applied, setAsideLedger()))
         }
         return applied
     }

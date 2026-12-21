@@ -79,4 +79,20 @@ class SetAsideBackupTest {
         assertEquals(listOf("p2"), ids(now.photos))
         assertEquals(listOf("future"), ids(still.entries))
     }
+
+    @Test fun aJoinCountsKeptItemsAsPresent() {
+        val aside = SetAsideBackup.split(root(), known)
+        assertEquals(setOf("entry" to "gym", "group" to "cards"), SetAsideBackup.present(aside))
+        assertTrue(SetAsideBackup.present(SetAsideBackup.Bundle()).isEmpty())
+    }
+
+    @Test fun aBackupLeavesOutAKeptPhotoWhoseImageIsGone() {
+        val aside = SetAsideBackup.split(root(), known)
+        aside.photos.put(JSONObject().put("id", "p3").put("entryId", "gym").put("addedAt", 3))
+        aside.photos.getJSONObject(0).put("file", "setaside-ok.vaultkeep")
+        val kept = SetAsideBackup.withPhotos(aside) { it == "setaside-ok.vaultkeep" }
+        assertEquals(listOf("p2"), ids(kept.photos))
+        assertEquals(listOf("gym"), ids(kept.entries))
+        assertTrue(SetAsideBackup.withPhotos(aside) { false }.photos.length() == 0)
+    }
 }

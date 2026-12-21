@@ -563,6 +563,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
     BackupHealthEffects { openSettings("Backup and import") }
+    // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it.
+    val setupLinkWaiting by com.privatevault.app.security.SetupLinks.requested.collectAsStateWithLifecycle()
+    LaunchedEffect(setupLinkWaiting) {
+        if (setupLinkWaiting && com.privatevault.app.security.SetupLinks.waiting(android.os.SystemClock.elapsedRealtime()) &&
+            !(addType == EntryType.AUTHENTICATOR && editing == null))
+            navigate { showSettings = false; selectedId = null; addType = EntryType.AUTHENTICATOR }
+    }
     WeakMasterPasswordPrompt(viewModel) { openSettings("Security") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPick) {

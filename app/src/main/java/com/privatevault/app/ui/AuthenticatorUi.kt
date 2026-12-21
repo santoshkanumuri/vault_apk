@@ -47,8 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.privatevault.app.data.*
+import com.privatevault.app.security.SetupLinks
 import com.privatevault.app.security.Totp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -253,6 +255,19 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
         }.onFailure { error = "This is not a supported TOTP setup QR. You can enter the setup key manually." }
         scanner = false
     }
+    // A site's setup link (SetupLinkActivity) or one pasted into the key field fills the fields as a QR does.
+    var linkFilled by rememberSaveable { mutableStateOf(false) }
+    fun acceptLink(text: String) {
+        runCatching { Totp.parse(text) }.onSuccess {
+            issuer = it.issuer.ifBlank { it.account }; account = it.account; secret = it.secret
+            algorithm = it.algorithm; digits = it.digits.toString(); period = it.period.toString(); error = null
+            linkFilled = true
+        }.onFailure { error = context.getString(R.string.setup_link_unusable) }
+    }
+    val setupLinkWaiting by SetupLinks.requested.collectAsStateWithLifecycle()
+    LaunchedEffect(setupLinkWaiting) {
+        if (setupLinkWaiting && existing == null) SetupLinks.take(android.os.SystemClock.elapsedRealtime())?.let(::acceptLink)
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanner = true else error = "Camera permission is needed to scan. You can import a QR image or enter the key."
     }
@@ -310,6 +325,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (anyError) item(key = "problems") { StatusBanner(StatusKind.ERROR, stringResource(R.string.ef_error_fields)) }
                 error?.let { message -> item(key = "qr-error") { StatusBanner(StatusKind.ERROR, message) } }
+                if (linkFilled && error == null) item(key = "link-filled") { StatusBanner(StatusKind.INFO, stringResource(R.string.setup_link_filled)) }
                 item(key = "scan") {
                     EditorSection(stringResource(R.string.ef_section_scan)) {
                         TextWithInfo(stringResource(R.string.sc_auth_scan), SettingsInfo(stringResource(R.string.ef_section_scan),
@@ -348,7 +364,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                         SecretField(stringResource(R.string.setup_key), secret,
                             error = if (keyError) stringResource(R.string.ef_error_setup_key) else null,
                             supporting = stringResource(R.string.sc_auth_key_hint),
-                            modifier = Modifier.focusRequester(keyFocus)) { secret = it }
+                            modifier = Modifier.focusRequester(keyFocus)) { value -> if (SetupLinks.isSetupLink(value)) acceptLink(value) else secret = value }
                         Column {
                             FoldRow(stringResource(R.string.ef_code_settings), stringResource(R.string.ef_code_settings_hint), settingsOpen,
                                 stringResource(R.string.ef_code_settings_open), stringResource(R.string.ef_code_settings_closed)) { settingsOpen = !settingsOpen }

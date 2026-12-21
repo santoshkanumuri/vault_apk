@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A site's "Open in authenticator app" link, and a setup link pasted into Add code (SetupLinkActivity, AuthenticatorUi). -->
+<resources>
+    <string name="setup_link_filled">Filled from the site\'s setup link. Check the name, then save. Type the code it shows on the site to finish.</string>
+    <string name="setup_link_unusable">This setup link can\'t be used. You can scan the QR or enter the setup key instead.</string>
+</resources>

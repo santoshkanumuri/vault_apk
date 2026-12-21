@@ -2010,7 +2010,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _recoveryKit.value = when (device) {
             com.privatevault.app.security.RecoveryKitRules.DeviceKit.None -> RecoveryKitInfo.None
             com.privatevault.app.security.RecoveryKitRules.DeviceKit.Unsupported -> RecoveryKitInfo.Unsupported
-            is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit -> RecoveryKitInfo.On(kitIdText(device.id), device.createdAt)
+            is com.privatevault.app.security.RecoveryKitRules.DeviceKit.Kit -> kitIdText(device.id).let { id ->
+                RecoveryKitInfo.On(id, device.createdAt, runCatching { recoveryKits.checkedAt(id) }.getOrDefault(0L))
+            }
         }
         _recoveryKitSetupCard.value = none && runCatching { !recoveryKits.setupCardDismissed }.getOrDefault(false)
         _recoveryKitDriveNote.value = none && runCatching { recoveryKits.driveCardDue }.getOrDefault(false)
@@ -2293,7 +2295,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val checked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 com.privatevault.app.security.RecoveryKitRules.check(java.nio.CharBuffer.wrap(text), record, key)
             }
-            return KitAnswer.Ok(kitText(R.string.recovery_kit_check_ok, kitIdText(checked.kitId), kitDateText(checked.createdAt)))
+            // Ways back in and the Recovery Kit page remember when the kit last opened this vault (local only).
+            val checkedId = kitIdText(checked.kitId)
+            val checkedAt = System.currentTimeMillis()
+            runCatching { recoveryKits.markChecked(checkedId, checkedAt) }
+            (_recoveryKit.value as? RecoveryKitInfo.On)?.takeIf { it.kitId == checkedId }?.let { _recoveryKit.value = it.copy(checkedAt = checkedAt) }
+            return KitAnswer.Ok(kitText(R.string.recovery_kit_check_ok, checkedId, kitDateText(checked.createdAt)))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (failure: com.privatevault.app.security.RecoveryKitException) { return KitAnswer.Error(kitFailureText(failure, text)) }
         catch (_: Exception) { return KitAnswer.Error(kitText(R.string.recovery_kit_change_failed)) }

@@ -2672,6 +2672,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 }
             }
             if (page == SettingsPages.RECOVERY_KIT) RecoveryKitSection(viewModel)
+            if (page == SettingsPages.WAYS_BACK_IN) WaysBackInPage(viewModel) { returnTo = page; page = it }
             if (page == SettingsPages.ABOUT) {
                 // Header: the app and its version.
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -2993,6 +2994,7 @@ private fun settingsPageTitle(page: String?): String = when (page) {
     null -> stringResource(R.string.settings)
     SettingsPages.SECURITY -> stringResource(R.string.settings_page_lock)
     SettingsPages.RECOVERY_KIT -> stringResource(R.string.recovery_kit_title)
+    SettingsPages.WAYS_BACK_IN -> stringResource(R.string.wbi_title)
     SettingsPages.AUTOFILL -> stringResource(R.string.settings_page_autofill)
     SettingsPages.QUICK_COPY -> stringResource(R.string.settings_page_quick_copy)
     SettingsPages.DEVICES -> stringResource(R.string.devices_sync)

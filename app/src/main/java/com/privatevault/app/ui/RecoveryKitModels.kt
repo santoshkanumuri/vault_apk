@@ -13,7 +13,8 @@ internal sealed interface RecoveryKitInfo {
     /** A record a newer Nuvori made: kept, unused, and no change is offered over it. */
     data object Unsupported : RecoveryKitInfo
 
-    data class On(val kitId: String, val createdAt: Long) : RecoveryKitInfo
+    /** [checkedAt]: when Check my kit last opened this vault with this kit on this device (local only), or 0. */
+    data class On(val kitId: String, val createdAt: Long, val checkedAt: Long = 0L) : RecoveryKitInfo
 }
 
 /** A one-time prompt in the open vault, each shown once (SPEC 3.5, 5.2 and 5.3). */

@@ -102,13 +102,16 @@ internal fun RecoveryKitSection(viewModel: VaultViewModel) {
                 end = RowEnd.Action)
         }
         is RecoveryKitInfo.On -> {
+            KitCheckDueLine(current) { flow = RecoveryKitFlow.CHECK }
             SettingsGroup(null) {
                 SettingsRow(title, onClick = null, icon = NuvoriIcons.Shield,
                     supporting = stringResource(R.string.recovery_kit_on_detail, current.kitId, recoveryKitDate(current.createdAt)),
                     end = RowEnd.Chip(StatusKind.SUCCESS, stringResource(R.string.recovery_kit_on), chevron = false), info = about)
                 SettingsRowDivider()
                 SettingsRow(stringResource(R.string.recovery_kit_check), { flow = RecoveryKitFlow.CHECK }, icon = NuvoriIcons.Check,
-                    end = RowEnd.Action)
+                    end = RowEnd.Action, supporting = if (current.checkedAt > 0L)
+                        stringResource(R.string.check_backup_last_checked, recoveryKitDate(current.checkedAt))
+                        else stringResource(R.string.check_backup_never_checked))
                 SettingsRowDivider()
                 SettingsRow(stringResource(R.string.recovery_kit_make_new), { flow = RecoveryKitFlow.REPLACE }, icon = NuvoriIcons.Add,
                     end = RowEnd.Action)

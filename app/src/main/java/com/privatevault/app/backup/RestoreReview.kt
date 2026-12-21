@@ -35,6 +35,11 @@ internal object RestoreReview {
         return "The backup has $main. It also has ${count(groups, "group")}, ${count(photos, "photo")} and ${count(passkeys, "passkey")}."
     }
 
+    /** unknown-types-v1: items of a newer type the restore keeps aside. Empty when there are none. */
+    fun setAsideNote(items: Int): String = if (items <= 0) "" else
+        "${count(items, "item")} ${if (items == 1) "needs" else "need"} a newer version of Nuvori. " +
+            "${if (items == 1) "It's" else "They're"} kept and ${if (items == 1) "shows" else "show"} after you update."
+
     /** The sync part of the restore review. */
     fun syncNote(impact: RestoreSyncImpact): String = when (impact.role) {
         RestoreGroupRole.NONE -> ""

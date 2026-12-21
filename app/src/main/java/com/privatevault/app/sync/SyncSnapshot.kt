@@ -300,6 +300,8 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
                 }
             }
             restore.committed = true
+            // unknown-types-v1: the host's kept-aside items stay aside here too, beside this device's own after a merge.
+            runCatching { com.privatevault.app.backup.SetAsideStore(photos).install(restore.setAsideRenames, replace = !merge) }
             // Appearance changes arrive in the history above without being applied; take their value.
             // Best effort: the vault is already joined, and the next appearance change corrects it.
             runCatching { AppearanceSync.adoptFromSnapshot(context, prepared.state) }
@@ -311,6 +313,9 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
             // And previous passwords: each login's list merges with the group's, and what only this phone held waits
             // to be written.
             runCatching { PasswordHistorySync.adoptFromSnapshot(database, prepared.state) }
+            // unknown-types-v1: item changes the host never applied are tried on the first pass, and wait if their
+            // type is unknown here.
+            runCatching { LanSyncService.store(context).seedSetAside(database) }
         } finally {
             restore.committing = false
             if (!restore.committed) restore.close()

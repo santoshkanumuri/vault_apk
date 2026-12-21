@@ -73,8 +73,14 @@ internal object SyncFeatures {
      */
     const val SYNC_SCHEDULE = SyncScheduleRules.FEATURE
 
+    /**
+     * This build sets aside items of an unknown type, and announces each newer item type it reads
+     * ([ItemTypes.ANNOUNCED]). A newer type is written only while every other active member reads it.
+     */
+    const val UNKNOWN_TYPES = ItemTypes.UNKNOWN_TYPES_FEATURE
+
     /** Everything this build announces, in one list for the handshake. */
     val ANNOUNCED: List<String> = listOf(RemovalCutoff.FEATURE, APPEARANCE, SITE_ICONS, CHECKPOINT_ENROLL, SIGN_IN_METHODS,
         MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE,
-        PASSWORD_HISTORY, SYNC_SCHEDULE)
+        PASSWORD_HISTORY, SYNC_SCHEDULE) + ItemTypes.ANNOUNCED
 }

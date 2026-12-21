@@ -57,4 +57,10 @@ class RestoreReviewTest {
         assertTrue(manager.contains("Move the managing role to another phone first"))
         assertTrue(RestoreReview.syncNote(RestoreSyncImpact(RestoreGroupRole.MANAGER, 3)).contains("the other 3 devices stay"))
     }
+
+    @Test fun itemsOfANewerTypeAreNamedOnlyWhenThereAreSome() {
+        assertEquals("", RestoreReview.setAsideNote(0))
+        assertEquals("1 item needs a newer version of Nuvori. It's kept and shows after you update.", RestoreReview.setAsideNote(1))
+        assertEquals("3 items need a newer version of Nuvori. They're kept and show after you update.", RestoreReview.setAsideNote(3))
+    }
 }

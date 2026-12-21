@@ -194,6 +194,8 @@ internal class LockedSyncStore(private val context: Context,
     private val knownTypesFile = File(directory, "entity-types")
     /** M4: per author, the stored changes that wait for an app update, read while locked ([waitingForUpdate]). */
     private val waitingUpdateFile = File(directory, "waiting-update")
+    /** unknown-types-v1: the changes set aside because their item type is unknown here ([SetAsideLedger]). */
+    private val setAsideFile = File(directory, "set-aside-items")
     override val photoBlobs = PhotoSyncBlobs(File(directory, "blobs"))
     private val gson = Gson()
     private var outgoingIndex: List<OperationPointer>? = null
@@ -967,7 +969,78 @@ internal class LockedSyncStore(private val context: Context,
         val stored = waitingUpdate()?.takeIf { it.first == mirror.vaultId }?.second.orEmpty()
         val queued = incomingPointers().filter { it.vaultId == mirror.vaultId && it.meta.entityType !in SUPPORTED_ENTITY_TYPES }
             .groupingBy { it.link.deviceId }.eachCount()
-        return (stored.keys + queued.keys).associateWith { (stored[it] ?: 0L) + (queued[it] ?: 0) }.filterValues { it > 0 }
+        // unknown-types-v1: items of a newer type, set aside here, wait for an update too.
+        val items = setAsideLedger()?.takeIf { it.vaultId == mirror.vaultId }?.counts().orEmpty()
+        return (stored.keys + queued.keys + items.keys)
+            .associateWith { (stored[it] ?: 0L) + (queued[it] ?: 0) + (items[it] ?: 0L) }.filterValues { it > 0 }
+    }
+
+    private fun setAsideLedger(): SetAsideLedger? {
+        if (!setAsideFile.exists() && !File(setAsideFile.path + ".bak").exists()) return null
+        return runCatching {
+            val bytes = readProtected(setAsideFile)
+            try { SetAsideLedger.parse(bytes.toString(Charsets.UTF_8)) } finally { bytes.fill(0) }
+        }.getOrNull()
+    }
+
+    /**
+     * unknown-types-v1: after joining from a pairing copy, the item changes in the copied history that the host never
+     * applied (it set them aside, or an older host stored them) are tried on the next pass, and listed while they wait.
+     * Best effort: the join is already done.
+     */
+    suspend fun seedSetAside(database: VaultDatabase) {
+        val vaultId = requireNotNull(database.dao().settings()).vaultId
+        val held = database.syncDao().unappliedItemUpserts(vaultId).map { SetAsideLedger.Item(it.mutationId, it.deviceId) }
+        if (held.isEmpty()) return
+        synchronized(this) {
+            val ledger = (setAsideLedger()?.takeIf { it.vaultId == vaultId } ?: SetAsideLedger.empty(vaultId, KNOWN_ITEM_TYPES))
+                .plus(held).copy(retry = true)
+            writeProtected(setAsideFile, ledger.encode().toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    /**
+     * unknown-types-v1: records the changes [applier] set aside in this pass because their item type is unknown
+     * here, and, once this app version reads a type it didn't before, applies those set aside earlier, in the
+     * order they arrived. One that still can't apply stays listed; one that can't be read stays stored and
+     * relayed, as M4 does, and leaves the list.
+     */
+    private suspend fun applySetAside(database: VaultDatabase, applier: IncomingEntryChangeApplier,
+        localKey: ByteArray, vaultId: String): Int {
+        val known = KNOWN_ITEM_TYPES
+        val stored = synchronized(this) { setAsideLedger() }?.takeIf { it.vaultId == vaultId }
+        val added = applier.setAsideItems.map { SetAsideLedger.Item(it.first, it.second) }
+        if (stored == null && added.isEmpty()) {
+            if (setAsideFile.exists()) synchronized(this) { AtomicFile(setAsideFile).delete() }
+            return 0
+        }
+        val ledger = (stored ?: SetAsideLedger.empty(vaultId, known)).plus(added)
+        if (!ledger.dueFor(known)) {
+            if (ledger != stored) synchronized(this) { writeProtected(setAsideFile, ledger.encode().toByteArray(Charsets.UTF_8)) }
+            return 0
+        }
+        var applied = 0
+        var waiting = false
+        val left = ledger.items.filter { item ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val operation = database.syncDao().operation(item.mutationId) ?: return@filter false
+            val result = try { applier.apply(operation, localKey, stored = true) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: UnsupportedSyncEntityException) { return@filter true }
+            catch (missing: MissingPhotoBlobException) { requestPhoto(missing.hash); waiting = true; return@filter true }
+            catch (_: MissingPhotoDependencyException) { waiting = true; return@filter true }
+            catch (_: MissingRecordDependencyException) { waiting = true; return@filter true }
+            catch (missing: MissingEpochKeyException) { missingEpochs = missingEpochs + missing.epoch; waiting = true; return@filter true }
+            catch (_: Exception) { return@filter false }
+            if (result == IncomingResult.APPLIED || result == IncomingResult.CONFLICT) applied++
+            false
+        }
+        val next = SetAsideLedger(vaultId, known, waiting, left)
+        synchronized(this) {
+            if (left.isEmpty()) AtomicFile(setAsideFile).delete()
+            else writeProtected(setAsideFile, next.encode().toByteArray(Charsets.UTF_8))
+        }
+        return applied
     }
 
     private fun waitingUpdate(): Pair<String, Map<String, Long>>? {
@@ -1102,6 +1175,9 @@ internal class LockedSyncStore(private val context: Context,
         } while (progress)
         // M4: after an app update, changes stored unapplied by the earlier version apply now.
         applied += applyDeferred(database, applier, localKey, mirror.vaultId)
+        // unknown-types-v1: items of a type this version doesn't know, set aside above, and those set aside earlier
+        // once an update reads their type.
+        applied += applySetAside(database, applier, localKey, mirror.vaultId)
         runCatching {
             val counts = database.syncDao().otherTypeCounts(mirror.vaultId, SUPPORTED_ENTITY_TYPES.sorted())
             val json = org.json.JSONObject().put("vaultId", mirror.vaultId)
@@ -1237,6 +1313,7 @@ internal class LockedSyncStore(private val context: Context,
         AtomicFile(relayIndexFile).delete()
         AtomicFile(masterPasswordFile).delete()
         AtomicFile(waitingUpdateFile).delete()
+        AtomicFile(setAsideFile).delete()
         outgoingIndex = null
         incomingIndex = null
         rejectedIndex = null

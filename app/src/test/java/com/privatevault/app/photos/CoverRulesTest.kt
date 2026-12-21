@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The same cases as Nuvori for Windows' `src/lib/covers.test.mjs`. */
+/** The same rules as Nuvori for Windows' `src/lib/covers.ts` (covers.test.mjs). */
 class CoverRulesTest {
     @Test fun notesDetailsAndQuestionsShowCoversOthersKeepTheirOwnLook() {
         listOf("NOTE", "AUTOFILL", "QUESTION").forEach { assertTrue(it, CoverRules.showsCover(it)) }

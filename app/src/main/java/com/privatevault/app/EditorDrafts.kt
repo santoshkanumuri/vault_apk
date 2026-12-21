@@ -80,9 +80,12 @@ internal class EditorDrafts(
      * is saved until Save, and the draft is kept through a lock like any other.
      */
     fun addNoteFrom(title: String, document: RichNoteDocument) {
-        val json = runCatching { RichNotes.encode(document) }.getOrNull() ?: return
+        // The note page shows its menu only while no editor is open; never replace one that is.
+        if (addingState.value != null || editingState.value != null) return
+        // A note too long for the formatting format still copies its text, as a draft would keep it.
+        val json = runCatching { RichNotes.encode(document) }.getOrDefault("")
+        draft = null
         seed = mapOf("title" to title, EditorDraft.NOTE_PLAIN to RichNotes.plainText(document), EditorDraft.NOTE_JSON to json)
-        editingState.value = null
         addingState.value = EntryType.NOTE
     }
 

@@ -8,6 +8,7 @@
     <string name="nt_info">A template is a starting point. It\'s a normal note, so change anything.</string>
     <string name="nt_use_as_template">Use as template</string>
     <string name="nt_untick_all">Untick all</string>
+    <string name="nt_all_unticked">All unticked</string>
     <string name="nt_expired">Expired %1$s</string>
     <string name="nt_expires_today">Expires today</string>
     <string name="nt_expires_end_of_month">Expires at the end of this month</string>

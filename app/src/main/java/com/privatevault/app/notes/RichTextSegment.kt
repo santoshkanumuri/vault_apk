@@ -7,9 +7,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
 /** One inline mark over a character range of a text segment. */
-internal enum class MarkKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, COLOR, BG, LINK }
+internal enum class MarkKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, COLOR, BG, LINK, ITEM }
 
-internal data class Mark(val kind: MarkKind, val color: NoteColor? = null, val link: String? = null)
+/** [item]: the id a mention ([MarkKind.ITEM]) points at (spec note-mentions.md). */
+internal data class Mark(val kind: MarkKind, val color: NoteColor? = null, val link: String? = null, val item: String? = null)
 
 internal data class MarkRange(val start: Int, val end: Int, val mark: Mark)
 
@@ -37,13 +38,15 @@ internal fun RichMarks.toMarks(): List<Mark> = buildList {
     color?.let { add(Mark(MarkKind.COLOR, color = it)) }
     bg?.let { add(Mark(MarkKind.BG, color = it)) }
     link?.let { add(Mark(MarkKind.LINK, link = it)) }
+    item?.let { add(Mark(MarkKind.ITEM, item = it)) }
 }
 
 internal fun Collection<Mark>.toRichMarks(): RichMarks = RichMarks(
     bold = any { it.kind == MarkKind.BOLD }, italic = any { it.kind == MarkKind.ITALIC },
     underline = any { it.kind == MarkKind.UNDERLINE }, strike = any { it.kind == MarkKind.STRIKE },
     code = any { it.kind == MarkKind.CODE }, color = firstOrNull { it.kind == MarkKind.COLOR }?.color,
-    bg = firstOrNull { it.kind == MarkKind.BG }?.color, link = firstOrNull { it.kind == MarkKind.LINK }?.link)
+    bg = firstOrNull { it.kind == MarkKind.BG }?.color, link = firstOrNull { it.kind == MarkKind.LINK }?.link,
+    item = firstOrNull { it.kind == MarkKind.ITEM }?.item)
 
 /**
  * A run of text lines edited in one text field. The field holds only the characters; marks and
@@ -92,8 +95,8 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
         val before = if (offset > 0 && text[offset - 1] != '\n') marksAt(offset - 1) else null
         val after = if (offset < text.length && text[offset] != '\n') marksAt(offset) else emptySet()
         val inherited = before ?: after
-        // A link only continues when typing inside it, never at its edges.
-        return inherited.filter { it.kind != MarkKind.LINK || (before != null && it in before && it in after) }.toSet()
+        // A link only continues when typing inside it, never at its edges; a mention never takes typed text.
+        return inherited.filter { it.kind != MarkKind.ITEM && (it.kind != MarkKind.LINK || (before != null && it in before && it in after)) }.toSet()
     }
 
     fun activeMarks(): Set<Mark> {
@@ -183,6 +186,25 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
             composition = null
         }
 
+        // A mention is one piece: deleting part of it deletes all of it; typing inside it makes it plain text.
+        var base = ranges
+        val mentions = ranges.filter { it.mark.kind == MarkKind.ITEM }
+        if (inserted.isEmpty() && deletedEnd > prefix) {
+            var from = prefix
+            var to = deletedEnd
+            mentions.forEach { if (it.start < to && it.end > from) { from = minOf(from, it.start); to = maxOf(to, it.end) } }
+            if (from != prefix || to != deletedEnd) {
+                newText = oldText.substring(0, from) + oldText.substring(to)
+                prefix = from
+                deletedEnd = to
+                selection = TextRange(from)
+                composition = null
+            }
+        } else {
+            val broken = mentions.filter { (prefix > it.start && prefix < it.end) || (deletedEnd > it.start && deletedEnd < it.end) }
+            if (broken.isNotEmpty()) base = ranges - broken.toSet()
+        }
+
         val oldStarts = lineStarts(oldText)
         val firstLine = lineOf(prefix, oldText)
         // Enter on an empty list item ends the list (or steps out one level) instead of adding a line.
@@ -201,7 +223,7 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
 
         beforeChange(inserted.contains('\n') || deletedEnd - prefix > 1 || inserted.length > 1)
         val typing = pendingMarks ?: typingMarks(prefix)
-        ranges = shiftRanges(ranges, prefix, deletedEnd, inserted, typing, newText.length)
+        ranges = shiftRanges(base, prefix, deletedEnd, inserted, typing, newText.length)
         lines = shiftLines(oldText, prefix, deletedEnd, inserted)
         pendingMarks = null
         value = TextFieldValue(newText, selection, composition)
@@ -263,6 +285,29 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
             Mark(MarkKind.LINK, link = link))
     }
 
+    /**
+     * Inserts a mention of item [id] named [name] at the caret, replacing any selected text, with a space after it
+     * unless one follows already (spec note-mentions.md, section 4). The name carries no other marks.
+     */
+    fun insertMention(id: String, name: String) {
+        if (!RichNotes.isItemId(id)) return
+        val clean = RichNotes.mentionText(name)
+        val selection = value.selection
+        val text = text
+        val spaceAfter = selection.max < text.length && text[selection.max] == ' '
+        val piece = if (spaceAfter) clean else "$clean "
+        onValueChange(TextFieldValue(text.substring(0, selection.min) + piece + text.substring(selection.max),
+            TextRange(selection.min + piece.length)))
+        // The edit may have widened over a mention it touched: work from where the name now sits.
+        val start = value.selection.start - piece.length
+        val end = start + clean.length
+        if (start < 0 || value.text.regionMatches(start, clean, 0, clean.length).not()) return
+        beforeChange(true)
+        ranges = normalizeRanges(ranges.flatMap { subtract(it, start, end) } + MarkRange(start, end, Mark(MarkKind.ITEM, item = id)), value.text.length)
+        if (spaceAfter) value = value.copy(selection = TextRange(end + 1))
+        pendingMarks = null
+    }
+
     /** The link the caret or selection sits inside, if any. */
     fun linkRangeAtCaret(): MarkRange? {
         val selection = value.selection
@@ -286,7 +331,8 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
         beforeChange(true)
         val selection = value.selection
         if (selection.collapsed) pendingMarks = emptySet()
-        else ranges = ranges.flatMap { subtract(it, selection.min, selection.max) }
+        // A mention stays a mention: it has no formatting to clear.
+        else ranges = ranges.flatMap { if (it.mark.kind == MarkKind.ITEM) listOf(it) else subtract(it, selection.min, selection.max) }
         val selected = selectedLines()
         lines = lines.mapIndexed { index, attrs -> if (index in selected) LineAttrs() else attrs }
     }
@@ -387,7 +433,9 @@ internal class RichTextSegment(text: String, lines: List<LineAttrs>, ranges: Lis
                     val merged = mutableListOf<MarkRange>()
                     group.sortedBy { it.start }.forEach { range ->
                         val last = merged.lastOrNull()
-                        if (last != null && range.start <= last.end) merged[merged.lastIndex] = last.copy(end = maxOf(last.end, range.end))
+                        // Two mentions of one item side by side stay two mentions.
+                        if (last != null && (range.start < last.end || (range.start == last.end && mark.kind != MarkKind.ITEM)))
+                            merged[merged.lastIndex] = last.copy(end = maxOf(last.end, range.end))
                         else merged += MarkRange(range.start, range.end, mark)
                     }
                     merged

@@ -45,11 +45,25 @@ internal data class RichNotePalette(
     val muted: Color,
     val codeBackground: Color,
     val accent: Color,
+    /** A mention chip (spec note-mentions.md): its tint and text, and those of one whose item isn't on this device. */
+    val mention: Color = Color.Unspecified,
+    val mentionText: Color = Color.Unspecified,
+    val mentionGone: Color = Color.Unspecified,
+    val mentionGoneText: Color = Color.Unspecified,
 )
 
 internal fun headingSize(level: Int): TextUnit = when (level) { 1 -> 24.sp; 2 -> 20.sp; else -> 17.sp }
 
+/** A mention's name: the chip's own look, whatever marks lie under it. [gone]: its item isn't on this device. */
+internal fun mentionStyle(palette: RichNotePalette, gone: Boolean = false): SpanStyle = SpanStyle(
+    color = if (gone) palette.mentionGoneText else palette.mentionText,
+    background = if (gone) palette.mentionGone else palette.mention,
+    fontWeight = FontWeight.Medium, fontStyle = FontStyle.Normal, fontFamily = FontFamily.Default,
+    textDecoration = TextDecoration.None,
+)
+
 internal fun markStyle(marks: RichMarks, palette: RichNotePalette): SpanStyle {
+    if (marks.item != null) return mentionStyle(palette)
     val decorations = listOfNotNull(
         if (marks.underline || marks.link != null) TextDecoration.Underline else null,
         if (marks.strike) TextDecoration.LineThrough else null)
@@ -142,7 +156,8 @@ internal data class RichVisualTransformation(
             while (index > 0 && starts[index] > clamped) index--
             return clamped + shifts[index]
         }
-        ranges.forEach { range ->
+        // Mentions last, so their chip look wins over any mark under them.
+        ranges.sortedBy { it.mark.kind == MarkKind.ITEM }.forEach { range ->
             val start = toTransformed(range.start)
             val end = toTransformed(range.end).coerceAtLeast(start)
             if (end > start) builder.addStyle(markStyle(listOf(range.mark).toRichMarks(), palette), start, end)

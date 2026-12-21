@@ -34,6 +34,11 @@ data class RichMarks(
     val color: NoteColor? = null,
     val bg: NoteColor? = null,
     val link: String? = null,
+    /**
+     * A mention of a vault item by its id (nuvori-build spec note-mentions.md). A mention span carries no other
+     * marks, and is never merged with the spans around it. Older apps drop the key and keep the text.
+     */
+    val item: String? = null,
 ) {
     val isPlain: Boolean get() = this == NONE
 
@@ -117,9 +122,26 @@ object RichNotes {
     /** The plain-text line of a photo placed in a note. */
     const val PHOTO_TEXT = "(photo)"
     private val PHOTO_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+    /** The longest name a mention writes into the note. */
+    const val MAX_MENTION_CHARS = 200
 
     /** A photo id a photo block may hold (photo ids are UUIDs). */
     fun isPhotoId(id: String?): Boolean = id != null && PHOTO_ID.matches(id)
+
+    /** An item id a mention may hold: the same rule as photo ids (item ids are UUIDs). */
+    fun isItemId(id: String?): Boolean = isPhotoId(id)
+
+    /**
+     * The name a mention of an item titled [title] writes into the note: clean text on one line, runs of spaces
+     * made one, at most [MAX_MENTION_CHARS] characters, "Untitled" when nothing is left (spec section 1).
+     */
+    fun mentionText(title: String): String {
+        val clean = sanitizeText(title).replace(Regex("[\\n\\t]"), " ").replace(Regex(" {2,}"), " ").trim()
+        if (clean.isEmpty()) return "Untitled"
+        if (clean.length <= MAX_MENTION_CHARS) return clean
+        val end = if (Character.isHighSurrogate(clean[MAX_MENTION_CHARS - 1])) MAX_MENTION_CHARS - 1 else MAX_MENTION_CHARS
+        return clean.substring(0, end).trimEnd()
+    }
 
     /** The ids of the photos placed in the document, in order, each once. */
     fun placedPhotoIds(document: RichNoteDocument): List<String> =
@@ -307,9 +329,12 @@ object RichNotes {
         for (raw in spans) {
             val span = RichSpan(sanitizeText(raw.text).replace('\n', ' '), raw.marks)
             if (span.text.isEmpty()) continue
-            val marks = span.marks.copy(link = sanitizeLink(span.marks.link))
+            // A mention keeps only its item: the chip draws its own style.
+            val marks = if (isItemId(span.marks.item)) RichMarks(item = span.marks.item)
+                else span.marks.copy(link = sanitizeLink(span.marks.link), item = null)
             val last = out.lastOrNull()
-            if (last != null && last.marks == marks) out[out.lastIndex] = RichSpan(last.text + span.text, marks)
+            // Mentions are never merged, not even two of the same item side by side.
+            if (last != null && last.marks == marks && marks.item == null) out[out.lastIndex] = RichSpan(last.text + span.text, marks)
             else out += RichSpan(span.text, marks)
         }
         return out
@@ -387,6 +412,7 @@ object RichNotes {
                 m.color?.let { addProperty("color", it.token) }
                 m.bg?.let { addProperty("bg", it.token) }
                 m.link?.let { addProperty("link", it) }
+                m.item?.let { addProperty("item", it) }
             })
         }
     }
@@ -438,7 +464,8 @@ object RichNotes {
                 bold = o.bool("bold") == true, italic = o.bool("italic") == true,
                 underline = o.bool("underline") == true, strike = o.bool("strike") == true,
                 code = o.bool("code") == true, color = NoteColor.fromToken(o.string("color")),
-                bg = NoteColor.fromToken(o.string("bg")), link = sanitizeLink(o.string("link"))))
+                bg = NoteColor.fromToken(o.string("bg")), link = sanitizeLink(o.string("link")),
+                item = o.string("item")?.takeIf(::isItemId)))
         }
     }
 

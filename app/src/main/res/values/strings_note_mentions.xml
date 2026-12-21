@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mentions of vault items in notes (nuvori-build spec note-mentions.md). -->
+<resources>
+    <string name="mention_an_item">Mention an item</string>
+    <string name="mention_search_hint">Find an item to mention</string>
+    <string name="mention_item_deleted">This item was deleted. The text stays.</string>
+    <string name="mention_open">Open %1$s</string>
+    <string name="mentioned_in">Mentioned in</string>
+</resources>

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
@@ -105,7 +106,9 @@ internal fun rememberRichNotePalette(): RichNotePalette {
     val light = scheme.background.luminance() > .5f
     return remember(scheme, light) {
         RichNotePalette(light = light, link = scheme.primary, muted = scheme.onSurfaceVariant,
-            codeBackground = scheme.surfaceVariant, accent = scheme.primary)
+            codeBackground = scheme.surfaceVariant, accent = scheme.primary,
+            mention = scheme.secondaryContainer, mentionText = scheme.onSecondaryContainer,
+            mentionGone = scheme.surfaceVariant, mentionGoneText = scheme.onSurfaceVariant)
     }
 }
 
@@ -242,7 +245,9 @@ private enum class RichSheet { NONE, STYLE, COLOR, HIGHLIGHT, TABLE, LINK, PHOTO
 @Composable
 internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Modifier,
     /** Places a photo from the gallery (false) or the camera (true); no Photo button when null. */
-    onPhoto: ((camera: Boolean) -> Unit)? = null) {
+    onPhoto: ((camera: Boolean) -> Unit)? = null,
+    /** Opens the picker for a mention of a vault item (spec note-mentions.md); no Mention button when null. */
+    onMention: (() -> Unit)? = null) {
     var sheet by remember { mutableStateOf(RichSheet.NONE) }
     val segment = state.focusedSegment
     // Reading the segment's state here keeps the buttons in step with the selection.
@@ -279,6 +284,7 @@ internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Mo
                 ToolButton(Icons.Filled.TableChart, stringResource(R.string.insert_table)) { sheet = RichSheet.TABLE }
                 ToolButton(Icons.Filled.HorizontalRule, stringResource(R.string.insert_divider)) { state.insertDivider() }
                 if (onPhoto != null) ToolButton(NuvoriIcons.AddPhoto, stringResource(R.string.note_photo_tool)) { sheet = RichSheet.PHOTO }
+                if (onMention != null) ToolButton(Icons.Filled.AlternateEmail, stringResource(R.string.mention_an_item), enabled = segment != null) { onMention() }
                 ToolButton(Icons.Filled.FormatClear, stringResource(R.string.clear_formatting)) { segment?.clearFormatting() }
             }
             if (lineIs(BlockKind.CHECK)) Text(stringResource(R.string.tap_the_checklist_button_again_to_tick_t),

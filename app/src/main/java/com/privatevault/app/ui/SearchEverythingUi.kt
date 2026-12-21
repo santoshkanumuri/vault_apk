@@ -293,7 +293,9 @@ internal fun SearchEverythingPanel(
     val keyboard = LocalSoftwareKeyboardController.current
     val resources = LocalContext.current.resources
     val listState = rememberLazyListState()
-    val name = stringResource(R.string.search_everything)
+    // A picker (Mention an item, NoteMentionPickerUi.kt) names itself and shows no "Go to" places.
+    val pickerHint = LocalSearchPickerHint.current
+    val name = pickerHint ?: stringResource(R.string.search_everything)
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) {
         runCatching { field.requestFocus() }
@@ -318,7 +320,7 @@ internal fun SearchEverythingPanel(
     }
     val bar: @Composable () -> Unit = {
         SearchBar(query, { value -> onQuery(value); if (type != null) onType(null) }, field, fieldAtTop,
-            onSearch = { results.first(shownType)?.let(open) }, onClose = onClose)
+            onSearch = { results.first(shownType)?.let(open) }, onClose = onClose, hint = name)
     }
     Column(modifier
         .onPreviewKeyEvent { event ->
@@ -342,11 +344,11 @@ internal fun SearchEverythingPanel(
                         }
                     }
                     // What search finds is behind the heading's (i), not a line under the grid.
-                    item(key = "goto-head") {
+                    if (pickerHint == null) item(key = "goto-head") {
                         GroupHead(stringResource(R.string.search_go_to), null,
                             SettingsInfo(stringResource(R.string.p2s_search_tips_title), stringResource(R.string.sc_search_hint)))
                     }
-                    item(key = "goto") { GoToGrid(onGoTo) }
+                    if (pickerHint == null) item(key = "goto") { GoToGrid(onGoTo) }
                 }
                 // The same empty state as the lists: an icon and one line.
                 results.total == 0 -> item(key = "none") {
@@ -391,9 +393,8 @@ private const val SPOKEN_COUNT_DELAY_MS = 450L
 
 @Composable
 private fun SearchBar(query: String, onQuery: (String) -> Unit, field: FocusRequester, top: Boolean,
-    onSearch: () -> Unit, onClose: () -> Unit) {
+    onSearch: () -> Unit, onClose: () -> Unit, hint: String) {
     val scheme = MaterialTheme.colorScheme
-    val hint = stringResource(R.string.search_everything)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (top) 8.dp else 4.dp, bottom = if (top) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {

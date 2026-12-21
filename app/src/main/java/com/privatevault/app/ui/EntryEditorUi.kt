@@ -52,6 +52,7 @@ import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.forms.nameToSave
 import com.privatevault.app.forms.siteName
+import com.privatevault.app.notes.NoteMentions
 import com.privatevault.app.notes.RichNoteFallbackNotice
 import com.privatevault.app.notes.RichNoteSource
 import com.privatevault.app.notes.RichNoteToolbar
@@ -122,6 +123,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
             initialGroups.isNotEmpty() || (type == EntryType.PASSWORD && existing.autofillOrigins.isNotBlank())))
     }
     var showGenerator by remember { mutableStateOf(false) }
+    var pickingMention by rememberSaveable { mutableStateOf(false) }
 
     val site = siteName(tertiary)
     val nameFallback = when (type) { EntryType.PASSWORD -> site; EntryType.QUESTION -> primary; else -> "" }
@@ -153,6 +155,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
             type == EntryType.NOTE && noteEmpty -> null
             else -> return@save finish(existing, type, name, primary, secondary, tertiary, fourth, cardKind, network, notes, tags,
                 color, loginApps, loginSignatures, loginOrigins, linkedCode, profile, noteState, selectedGroups, photoDraft,
+                titleOf = { id -> vaultEntries.firstOrNull { it.entry.id == id }?.entry?.title },
                 onError = { noteError = it }, onSave = onSave)
         }
         scope.launch {
@@ -329,9 +332,13 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                 // The next photo from the picker or camera goes after the caret's line, and is saved with the note.
                 photoDraft.placing = { draft -> noteState.insertPhoto(draft.id) }
                 if (camera) photoDraft.addFromCamera() else photoDraft.addFromGallery()
-            })
+            }, onMention = { pickingMention = true })
         }
     }
+    // Mention an item: the search screen, items only, never this note (NoteMentionPickerUi.kt).
+    if (pickingMention && noteState != null) NoteMentionPicker(vaultEntries, exclude = existing?.id,
+        onPick = { entry -> pickingMention = false; noteState.insertMention(entry.id, entry.title) },
+        onDismiss = { pickingMention = false })
     if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false }) { secondary = it; showGenerator = false }
     noteError?.let { message ->
         AlertDialog(onDismissRequest = { noteError = null }, title = { Text(stringResource(R.string.note_not_saved)) }, text = { Text(message) },
@@ -344,13 +351,14 @@ private fun finish(existing: VaultEntry?, type: EntryType, name: String, primary
     fourth: String, cardKind: CardKind, network: String, notes: String, tags: String, color: Long, loginApps: String,
     loginSignatures: String, loginOrigins: String, linkedCode: String, profile: AutofillProfile,
     noteState: com.privatevault.app.notes.RichNoteEditorState?, groups: Set<String>, photoDraft: PhotoDraftEditorState,
-    onError: (String?) -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
+    titleOf: (String) -> String?, onError: (String?) -> Unit, onSave: (VaultEntry, Set<String>, List<DraftPhoto>) -> Unit) {
     val edited = (existing ?: VaultEntry(type = type, title = name)).copy(title = name,
         primaryValue = if (type == EntryType.AUTOFILL) profile.encode() else primary.trim(), secondaryValue = secondary,
         tertiaryValue = tertiary.trim(), fourthValue = fourth.trim(), cardKind = cardKind, network = network.trim(), notes = notes.trim(),
         tags = tags.trim(), color = color, linkedApps = loginApps, autofillSignatures = loginSignatures, autofillOrigins = loginOrigins,
         linkedAuthenticatorId = linkedCode)
-    val saved = if (noteState == null) edited else try { RichNotes.applyTo(edited, noteState.document()) }
+    // Each mention is saved with its item's current name (spec note-mentions.md, section 3).
+    val saved = if (noteState == null) edited else try { RichNotes.applyTo(edited, NoteMentions.withCurrentNames(noteState.document(), titleOf)) }
         catch (error: RichNoteTooLargeException) { onError(error.message); null }
     if (saved != null) onSave(saved, groups, photoDraft.takeForSave())
 }

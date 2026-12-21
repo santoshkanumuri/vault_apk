@@ -227,6 +227,11 @@ internal object NuvoriIcons {
         path("M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z")
         circle(12f, 13f, 3f)
     } }
+    val Photo by lazy { lucide("image") {
+        rect(3f, 3f, 18f, 18f, 2f)
+        circle(9f, 9f, 2f)
+        path("m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21")
+    } }
     val AddPhoto by lazy { lucide("image-plus") {
         path("M16 5h6"); path("M19 2v6")
         path("M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5")

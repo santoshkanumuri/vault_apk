@@ -1314,6 +1314,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _trash.value = emptyList()
         _passkeyTrash.value = emptyList()
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
+        // Cover pictures in lists are decoded photos: they never outlive the open vault.
+        CoverThumbnails.clear()
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
         _localSyncDevice.value = null

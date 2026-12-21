@@ -786,7 +786,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     if (selected != null) lastSelected = selected
     var backProgress by remember { mutableFloatStateOf(0f) }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Lists, search and item pages draw the covers the owner chose (CoverPhotosUi.kt); Home's own rows don't.
+    val coverSource = remember(entries) { CoverSource(coverPhotos(entries), viewModel::loadThumbnail) }
+    CompositionLocalProvider(LocalCoverPhotos provides coverSource) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
@@ -888,7 +890,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
             movableEditor(editorContent)
         }
-    }
+    } }
     pendingNavigation?.let { action ->
         AlertDialog(onDismissRequest = { pendingNavigation = null },
             title = { Text(stringResource(R.string.discard_this_draft)) },
@@ -2399,6 +2401,11 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                         SiteIconSettings.set(siteIconContext, on)
                     }, icon = NuvoriIcons.Palette,
                         info = SettingsInfo(iconsTitle, stringResource(R.string.logos_for_popular_sites_are_built_in_ico)))
+                    SettingsRowDivider()
+                    val coversTitle = stringResource(R.string.covers_in_lists)
+                    SettingsToggleRow(coversTitle, CoverListSetting.enabled(siteIconContext), { on ->
+                        CoverListSetting.set(siteIconContext, on)
+                    }, icon = NuvoriIcons.Photo, info = SettingsInfo(coversTitle, stringResource(R.string.covers_in_lists_info)))
                 }
                 val storedAppearance by viewModel.appearance.collectAsStateWithLifecycle()
                 AppearanceColorSections(storedAppearance.appearance.accent, storedAppearance.appearance.surface,

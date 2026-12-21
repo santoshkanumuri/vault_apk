@@ -39,7 +39,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +50,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.photos.ShowRules
 import com.privatevault.app.security.decodePhoto
@@ -93,9 +93,17 @@ internal fun ShowPhotos(photos: List<VaultPhoto>, viewModel: VaultViewModel, clo
         val pager = rememberPagerState(pageCount = { ordered.size })
         Box(Modifier.fillMaxSize().background(Color.Black)
             // Any touch counts as use; nothing is taken from the pager.
+            // A touch here is also use of the app for the inactivity lock (a dialog's touches don't reach the
+            // activity), so the vault still locks on its own timer after the last touch, never later.
             .pointerInput(Unit) {
+                var reported = 0L
                 awaitPointerEventScope {
-                    while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch[0] = android.os.SystemClock.uptimeMillis() }
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        val now = android.os.SystemClock.uptimeMillis()
+                        lastTouch[0] = now
+                        if (now - reported >= 5_000L) { reported = now; viewModel.touch() }
+                    }
                 }
             }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { ordered[it].id }) { page ->

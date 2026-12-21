@@ -1,5 +1,6 @@
 package com.privatevault.app.notes
 
+import androidx.compose.ui.text.TextRange
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Test
 class RichNotePhotoTest {
     private val id = "3f0c6a52-6c1e-4a8e-9a39-0f1f0b7f2d11"
     private fun text(value: String, kind: BlockKind = BlockKind.PARAGRAPH) = TextBlock(kind, listOf(RichSpan(value)))
+    private fun RichTextSegment.select(start: Int, end: Int = start) = onValueChange(value.copy(selection = TextRange(start, end)))
 
     @Test fun photoBlockIsWrittenAsTypeThenIdAndReadsBack() {
         val json = RichNotes.encode(RichNoteDocument(listOf(text("Passport"), PhotoBlock(id))))

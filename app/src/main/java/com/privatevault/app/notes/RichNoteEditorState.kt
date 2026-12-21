@@ -20,6 +20,9 @@ internal class TextItem(val segment: RichTextSegment, override val key: String =
 
 internal class DividerItem(override val key: String = UUID.randomUUID().toString()) : EditorItem
 
+/** A photo placed in the note's text, by the photo's id (a saved photo or one waiting to be saved). */
+internal class PhotoItem(val photoId: String, override val key: String = UUID.randomUUID().toString()) : EditorItem
+
 internal class TableItem(header: Boolean, rows: List<List<List<RichSpan>>>, override val key: String = UUID.randomUUID().toString()) : EditorItem {
     var header by mutableStateOf(header)
     val rows: SnapshotStateList<SnapshotStateList<TableCell>> = mutableStateListOf<SnapshotStateList<TableCell>>().apply {
@@ -46,7 +49,7 @@ internal class TableItem(header: Boolean, rows: List<List<List<RichSpan>>>, over
 }
 
 /**
- * Editing state for a note body: text segments between tables and dividers, the focused place
+ * Editing state for a note body: text segments between tables, dividers and photos, the focused place
  * for toolbar commands, and undo and redo. Everything is rebuilt into a [RichNoteDocument] to save.
  */
 internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNoteSource = RichNoteSource.RICH) {
@@ -84,6 +87,7 @@ internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNo
         when (item) {
             is TextItem -> item.segment.toBlocks()
             is DividerItem -> listOf(DividerBlock)
+            is PhotoItem -> listOf(PhotoBlock(item.photoId))
             is TableItem -> listOf(item.toBlock())
         }
     }))
@@ -98,6 +102,7 @@ internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNo
             when (block) {
                 is TextBlock -> pending += block
                 DividerBlock -> { flush(); built += DividerItem() }
+                is PhotoBlock -> { flush(); built += PhotoItem(block.id) }
                 is TableBlock -> { flush(); built += TableItem(block.header, block.rows) }
             }
         }
@@ -199,6 +204,21 @@ internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNo
     }
 
     fun insertDivider() = insertAfterCaret(DividerItem())
+
+    /** Places a photo after the caret's line (spec note-photo-block.md, section 4). */
+    fun insertPhoto(photoId: String) { if (RichNotes.isPhotoId(photoId)) insertAfterCaret(PhotoItem(photoId)) }
+
+    /** Takes a photo out of the text (its draft was removed); the rest of the note stays as it is. */
+    fun removePhoto(photoId: String) {
+        val placed = items.filter { it is PhotoItem && it.photoId == photoId }
+        if (placed.isEmpty()) return
+        checkpoint(true)
+        items.removeAll(placed)
+        val normalized = withTextEdges(items.toList())
+        items.clear(); items.addAll(normalized)
+        if (items.none { it.key == focusedKey }) focusedKey = items.filterIsInstance<TextItem>().last().key
+        focusedCell = null
+    }
 
     fun remove(item: EditorItem) {
         if (item is TextItem) return

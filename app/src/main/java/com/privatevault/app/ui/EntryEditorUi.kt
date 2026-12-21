@@ -284,7 +284,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                 if (noteState != null) {
                     if (noteState.source == RichNoteSource.DIVERGED || noteState.source == RichNoteSource.NEWER_VERSION)
                         item(key = "note-notice") { RichNoteFallbackNotice(noteState.source) }
-                    richNoteEditorItems(noteState, notePalette)
+                    // Photos placed in the text: the note's saved ones, or ones added here and saved with it.
+                    val savedPhotos = vaultEntries.firstOrNull { it.entry.id == existing?.id }?.photos.orEmpty()
+                    richNoteEditorItems(noteState, notePalette) { photoId, remove ->
+                        NoteEditorPhoto(photoId, savedPhotos, photoDraft.photos, viewModel, remove)
+                    }
                     if (noteBodyError) item(key = "note-empty") { StatusBanner(StatusKind.ERROR, stringResource(R.string.ef_error_note_empty)) }
                 }
                 item(key = "more") {
@@ -295,7 +299,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                                 minLines = 2, shape = fieldShape,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.fillMaxWidth())
-                            PhotoDraftControls(photoDraft, viewModel)
+                            PhotoDraftControls(photoDraft, viewModel, onRemoved = { draft -> noteState?.removePhoto(draft.id) })
                             OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags)) },
                                 placeholder = { Text(stringResource(R.string.travel_business_banking)) }, singleLine = true, shape = fieldShape,
                                 modifier = Modifier.fillMaxWidth())
@@ -305,7 +309,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     }
                 }
             }
-            if (noteState != null) RichNoteToolbar(noteState)
+            if (noteState != null) RichNoteToolbar(noteState, onPhoto = { camera ->
+                // The next photo from the picker or camera goes after the caret's line, and is saved with the note.
+                photoDraft.placing = { draft -> noteState.insertPhoto(draft.id) }
+                if (camera) photoDraft.addFromCamera() else photoDraft.addFromGallery()
+            })
         }
     }
     if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false }) { secondary = it; showGenerator = false }

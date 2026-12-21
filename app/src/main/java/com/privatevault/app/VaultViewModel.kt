@@ -1723,6 +1723,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (photo.encryptedThumbnailFileName.isNotBlank()) photoStore.delete(photo.encryptedThumbnailFileName)
             }
         } finally { key.fill(0) }
+        // A photo placed in a note leaves its text too (spec note-photo-block.md, section 5).
+        dao().entry(photo.entryId)?.takeIf { it.entry.type == com.privatevault.app.data.EntryType.NOTE }?.let { owner ->
+            val note = com.privatevault.app.notes.RichNotes.load(owner.entry)
+            if (note.source == com.privatevault.app.notes.RichNoteSource.RICH &&
+                photo.id in com.privatevault.app.notes.RichNotes.placedPhotoIds(note.document))
+                saveLocalEntry(com.privatevault.app.notes.RichNotes.applyTo(owner.entry,
+                    com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, listOf(photo.id))), owner.groups.map { it.id }.toSet())
+        }
         refresh()
         notify("Photo deleted", StatusKind.SUCCESS)
     }

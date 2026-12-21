@@ -1671,13 +1671,17 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         viewModel.saveEntry(RichNotes.applyTo(item.entry, note.document.toggleCheck(index)),
                             item.groups.map { it.id }.toSet())
                     },
-                    onLink = { pendingLink = it })
+                    onLink = { pendingLink = it },
+                    photo = { id -> NoteInlinePhoto(item.photos.firstOrNull { it.id == id }, viewModel) { selectedPhoto = it } })
             }
-            if (item.photos.isNotEmpty()) {
+            // Photos placed in a note's text show there; the strip keeps the rest.
+            val placed = if (note?.source == RichNoteSource.RICH) RichNotes.placedPhotoIds(note.document).toSet() else emptySet()
+            val stripPhotos = item.photos.filter { it.id !in placed }
+            if (stripPhotos.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.photos)) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(item.photos.sortedByDescending { it.isCover }, key = { it.id }) { photo ->
+                        items(stripPhotos.sortedByDescending { it.isCover }, key = { it.id }) { photo ->
                             EncryptedPhoto(photo, viewModel) { selectedPhoto = photo }
                         }
                     }

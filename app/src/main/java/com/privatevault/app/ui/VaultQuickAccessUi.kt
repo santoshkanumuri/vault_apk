@@ -71,6 +71,7 @@ internal fun quickCopyMatches(entries: List<VaultEntry>, category: QuickCategory
 internal fun ColumnScope.VaultQuickAccessContent(
     entries: List<VaultEntry>, suggestedApp: String?, notificationsOn: Boolean = false,
     usage: UsageSnapshot = UsageSnapshot.EMPTY, justFilledLogin: String? = null,
+    suggestedAppLabel: String? = null,
     copy: (VaultEntry, QuickField) -> Unit,
 ) {
     val tabStore = LocalQuickAccessTabStore.current
@@ -85,7 +86,10 @@ internal fun ColumnScope.VaultQuickAccessContent(
     val suggested = if (category == QuickCategory.CODES) suggestedCodeEntries(entries, suggestedApp, justFilledLogin) else emptyList()
     val forSignIn = suggested.isNotEmpty() && entries.any { it.id == justFilledLogin && it.linkedAuthenticatorId == suggested.first().id }
     val pool = if (search.isBlank() && !showAll && suggested.isNotEmpty()) suggested else entries
-    val matches = quickCopyMatches(pool, category, search, usage)
+    val listed = quickCopyMatches(pool, category, search, usage)
+    // "For Splitwise": the app's own items first on the other tabs (QuickCopyForApp.kt). Only with nothing typed.
+    val forApp = if (search.isBlank()) quickCopyForApp(listed, category, suggestedApp, suggestedAppLabel) else emptyList()
+    val matches = if (forApp.isEmpty()) listed else listed.filterNot { item -> forApp.any { it.id == item.id } }
     // Chosen from every saved password so a search never moves it (MostUsedRule: at most one per site).
     val mostUsed = remember(entries, usage) { mostUsedLogins(entries, usage) }
     // Each code's website, for its icon, as in the app (codeIconSites).
@@ -120,19 +124,35 @@ internal fun ColumnScope.VaultQuickAccessContent(
                 TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show suggested" else "Show all") }
             }
         }
-        if (matches.isEmpty()) item(key = "empty") {
+        if (forApp.isNotEmpty() && suggestedAppLabel != null) {
+            item(key = "for-app") { QuickCopyGroupHead(stringResource(R.string.quick_copy_for_app, suggestedAppLabel), StatusKind.INFO) }
+            items(forApp, key = { "for:" + it.id }) { entry ->
+                QuickCopyItem(entry, category, entries, entry.id in mostUsed, codeSites, copy)
+            }
+            if (matches.isNotEmpty()) item(key = "for-app-rest") {
+                QuickCopyGroupHead(stringResource(quickCopyOthersLabel(category)), StatusKind.NEUTRAL)
+            }
+        }
+        if (matches.isEmpty() && forApp.isEmpty()) item(key = "empty") {
             Text(if (accounts.isEmpty()) category.empty else "No matching accounts.")
         }
         items(matches, key = { it.id }) { entry ->
-            when (category) {
-                QuickCategory.PASSWORDS -> PasswordCopyCard(entry, entries, entry.id in mostUsed, copy)
-                QuickCategory.CODES -> androidx.compose.runtime.CompositionLocalProvider(LocalCodeIconSites provides codeSites) {
-                    TotpTile(entry, { _, _ -> copy(entry, QuickField.CODE) }, {}, initiallyMasked = true)
-                }
-                QuickCategory.CARDS -> CardCopyCard(entry, copy)
-                QuickCategory.QUESTIONS -> QuestionCopyCard(entry, copy)
-            }
+            QuickCopyItem(entry, category, entries, entry.id in mostUsed, codeSites, copy)
         }
+    }
+}
+
+/** One item of [category]'s list. */
+@Composable
+private fun QuickCopyItem(entry: VaultEntry, category: QuickCategory, entries: List<VaultEntry>, mostUsed: Boolean,
+    codeSites: Map<String, String>, copy: (VaultEntry, QuickField) -> Unit) {
+    when (category) {
+        QuickCategory.PASSWORDS -> PasswordCopyCard(entry, entries, mostUsed, copy)
+        QuickCategory.CODES -> androidx.compose.runtime.CompositionLocalProvider(LocalCodeIconSites provides codeSites) {
+            TotpTile(entry, { _, _ -> copy(entry, QuickField.CODE) }, {}, initiallyMasked = true)
+        }
+        QuickCategory.CARDS -> CardCopyCard(entry, copy)
+        QuickCategory.QUESTIONS -> QuestionCopyCard(entry, copy)
     }
 }
 

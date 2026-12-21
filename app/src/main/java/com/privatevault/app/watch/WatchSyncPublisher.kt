@@ -157,7 +157,7 @@ class WatchSyncPublisher(private val context: Context) {
         val usage = runCatching { ItemUsageStore.snapshot(context) }.getOrDefault(UsageSnapshot.EMPTY)
         val ranks = WatchYourCodes.ranks(codes.map { WatchCodeUse(it.id, usage.score(it.id), usage.count(it.id)) })
         val icons = runCatching { if (SiteIconSettings.enabled(context)) SiteIcons.load(context) else null }.getOrNull()
-        val sites = if (icons == null) emptyMap() else runCatching { codeIconSites(entries) }.getOrDefault(emptyMap())
+        val sites: Map<String, String> = if (icons == null) emptyMap() else runCatching { codeIconSites(entries) }.getOrDefault(emptyMap())
         return codes.map { code ->
             val icon = icons?.let { set -> set.lookup(sites[code.id]) ?: set.lookup(set.brandDomain(code.title)) }
             WatchAccount(code.id, code.title, code.primaryValue, code.secondaryValue, code.totpAlgorithm, code.totpDigits,

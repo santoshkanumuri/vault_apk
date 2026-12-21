@@ -7,7 +7,7 @@ import kotlin.math.pow
 /**
  * A code's logo on the watch, carried inside its [WatchAccount] (`mark`). Either a built-in brand glyph, [d] an SVG path
  * in a 24x24 box drawn on the brand color [rgb] (0xRRGGBB), the same glyph the phone's code avatar shows; or [same],
- * the id of an earlier account in the snapshot whose glyph this code shares (three Google accounts send it once).
+ * the id of another account in the snapshot whose glyph this code shares (three Google accounts send it once).
  * A code without a mark shows its letter tile, worked out on the watch from the name ([WatchMarks.tintIndex]).
  * Captured website pictures are never sent: they would not fit the snapshot.
  */
@@ -73,7 +73,7 @@ object WatchMarks {
 
     /**
      * [snapshot] with as many logos as fit under [limit] bytes of JSON, the codes in "Your codes" first, then by name.
-     * A glyph already sent for an earlier code is sent as a pointer ([WatchMark.same]). Codes that don't fit, and
+     * A glyph already sent for another code is sent as a pointer ([WatchMark.same]). Codes that don't fit, and
      * marks that are not glyphs, go without, so a large vault still gets every code, as before.
      */
     fun fit(snapshot: WatchSnapshot, limit: Int = WatchSync.MAX_SNAPSHOT_BYTES): WatchSnapshot {

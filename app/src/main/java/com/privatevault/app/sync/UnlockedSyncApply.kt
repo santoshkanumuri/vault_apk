@@ -44,7 +44,8 @@ internal object UnlockedSyncApply {
     private suspend fun republishWatchLater(context: Context, database: VaultDatabase, vaultKey: ByteArray) {
         val settings = runCatching { database.dao().settings() }.getOrNull() ?: return
         if (!settings.watchSyncEnabled) return
-        val accounts = runCatching { database.dao().authenticatorEntries() }.getOrNull() ?: return
+        // Logins too: a linked login gives a code its logo on the watch. Only codes are sent.
+        val accounts = runCatching { database.dao().loginAndCodeEntries() }.getOrNull() ?: return
         val key = vaultKey.copyOf()
         scope.launch {
             try {

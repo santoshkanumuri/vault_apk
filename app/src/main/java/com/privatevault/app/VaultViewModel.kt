@@ -886,7 +886,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val current = requireNotNull(db.dao().settings())
             val accounts = db.dao().authenticatorEntries()
-            val delivered = watchSyncPublisher.pair(current.vaultId, key, accounts, appearance.value.appearance.accent)
+            // Logins too: a linked login gives a code its logo on the watch. Only codes are sent.
+            val delivered = watchSyncPublisher.pair(current.vaultId, key, db.dao().loginAndCodeEntries(), appearance.value.appearance.accent)
             if (database !== db || _status.value !is VaultStatus.Unlocked) return@securedLaunch
             val updated = current.copy(watchSyncEnabled = true)
             db.dao().saveSettings(updated)
@@ -937,7 +938,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun watchAccount(entry: VaultEntry) = com.privatevault.app.watch.WatchAccount(
         entry.id, entry.title, entry.primaryValue, entry.secondaryValue,
-        entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod,
+        entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod, favorite = entry.favorite.takeIf { it },
     )
 
     private fun updateSecuritySettings(background: Long?, inactivity: Long?, master: Long?) {
@@ -3391,10 +3392,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             watchPublishJob?.cancel()
             val activeDatabase = database
             val key = sessionKey?.copyOf() ?: return
+            // Logins too, for the codes' logos on the watch (codeIconSites).
+            val withLogins = _entries.value.map { it.entry }.filter { it.type == com.privatevault.app.data.EntryType.PASSWORD } + current
             watchPublishJob = viewModelScope.launch {
                 try {
                     if (database === activeDatabase && _status.value is VaultStatus.Unlocked) {
-                        if (watchSyncPublisher.publish(_securitySettings.value.vaultId, key, current)) recordWatchSent()
+                        if (watchSyncPublisher.publish(_securitySettings.value.vaultId, key, withLogins)) recordWatchSent()
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

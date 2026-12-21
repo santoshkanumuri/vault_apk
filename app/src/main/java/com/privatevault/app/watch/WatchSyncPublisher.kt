@@ -4,8 +4,13 @@ import android.content.Context
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
+import com.privatevault.app.SiteIconSettings
+import com.privatevault.app.SiteIcons
+import com.privatevault.app.codeIconSites
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.security.ItemUsageStore
+import com.privatevault.app.security.UsageSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -123,10 +128,12 @@ class WatchSyncPublisher(private val context: Context) {
         WatchPairing.Removed -> null
     }
 
-    private fun publishLocked(vaultId: String, key: ByteArray, entries: List<VaultEntry>): ByteArray {
-        val snapshot = WatchSnapshot(vaultId, entries.filter { it.type == EntryType.AUTHENTICATOR }
-            .sortedWith(compareBy({ it.title.lowercase() }, { it.primaryValue.lowercase() }, { it.id }))
-            .map { WatchAccount(it.id, it.title, it.primaryValue, it.secondaryValue, it.totpAlgorithm, it.totpDigits, it.totpPeriod) })
+    /**
+     * [entries] may hold logins too: they give a code its website's logo, as on the phone ([codeIconSites]).
+     * Only codes are sent.
+     */
+    private suspend fun publishLocked(vaultId: String, key: ByteArray, entries: List<VaultEntry>): ByteArray {
+        val snapshot = WatchMarks.fit(WatchSnapshot(vaultId, watchAccounts(entries)))
         val plaintext = WatchSync.encode(snapshot)
         try {
             val payload = WatchSync.encrypt(key, plaintext)
@@ -135,5 +142,27 @@ class WatchSyncPublisher(private val context: Context) {
             Tasks.await(Wearable.getDataClient(context).putDataItem(request), 15, TimeUnit.SECONDS)
             return payload
         } finally { plaintext.fill(0) }
+    }
+
+    /**
+     * The codes as the watch lists them, A to Z, each with what "Your codes" needs: favorite, its place among the
+     * most used (every synced device's uses, as on the phone's Codes list) and its built-in logo. The logo follows
+     * the phone's order without captured website pictures: the website's icon, then the issuer's brand, else none
+     * (the watch draws the letter). None when "Website icons" is off. A failure here costs the extras, never the codes.
+     */
+    private suspend fun watchAccounts(entries: List<VaultEntry>): List<WatchAccount> {
+        val codes = entries.filter { it.type == EntryType.AUTHENTICATOR }
+            .sortedWith(compareBy({ it.title.lowercase() }, { it.primaryValue.lowercase() }, { it.id }))
+        if (codes.isEmpty()) return emptyList()
+        val usage = runCatching { ItemUsageStore.snapshot(context) }.getOrDefault(UsageSnapshot.EMPTY)
+        val ranks = WatchYourCodes.ranks(codes.map { WatchCodeUse(it.id, usage.score(it.id), usage.count(it.id)) })
+        val icons = runCatching { if (SiteIconSettings.enabled(context)) SiteIcons.load(context) else null }.getOrNull()
+        val sites = if (icons == null) emptyMap() else runCatching { codeIconSites(entries) }.getOrDefault(emptyMap())
+        return codes.map { code ->
+            val icon = icons?.let { set -> set.lookup(sites[code.id]) ?: set.lookup(set.brandDomain(code.title)) }
+            WatchAccount(code.id, code.title, code.primaryValue, code.secondaryValue, code.totpAlgorithm, code.totpDigits,
+                code.totpPeriod, favorite = code.favorite.takeIf { it }, rank = ranks[code.id],
+                mark = icon?.let { WatchMarks.glyph(it.pathData, it.rgb) })
+        }
     }
 }

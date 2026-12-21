@@ -49,7 +49,9 @@ internal fun WaysBackInPage(viewModel: VaultViewModel, open: (String) -> Unit) {
         while (true) {
             now = System.currentTimeMillis()
             seen = withContext(Dispatchers.IO) {
-                devices.associate { device -> device.deviceId to viewModel.deviceSyncContact(device.deviceId).let { maxOf(it.first, it.second) } }
+                // The last finished exchange (Wi-Fi, or the device's signed Google Drive report), as Devices & sync shows it;
+                // a contact that didn't finish isn't a sync.
+                devices.associate { device -> device.deviceId to viewModel.deviceSyncContact(device.deviceId).second }
             }
             delay(30_000)
         }

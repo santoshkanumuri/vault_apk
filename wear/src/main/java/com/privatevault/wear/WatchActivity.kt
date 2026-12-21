@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -325,7 +326,8 @@ private fun WatchCodeBadge(account: WatchAccount) {
 @Composable
 private fun WatchSectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.caption1, textAlign = TextAlign.Center,
-        color = MaterialTheme.colors.onBackground.copy(alpha = .72f), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        color = MaterialTheme.colors.onBackground.copy(alpha = .72f),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics { heading() })
 }
 
 /**
@@ -425,7 +427,8 @@ private fun WatchSyncedLabel(syncedAt: Long, modifier: Modifier = Modifier) {
 private fun WatchLetterIndex(count: Int, recentCount: Int, letters: List<Pair<String, Int>>, syncedAt: Long,
     yours: List<WatchAccount>, openCode: (WatchAccount) -> Unit, open: (String) -> Unit) {
     val options = (if (recentCount > 0) listOf(RECENT to recentCount) else emptyList()) + listOf("All" to count) + letters
-    val seconds = rememberEpochSeconds()
+    // The clock ticks only when Your codes show live codes here, so the letters alone don't redraw every second.
+    val seconds = if (yours.isNotEmpty()) rememberEpochSeconds() else 0L
     val listState = rememberScalingLazyListState()
     WatchScreen(listState) {
         ScalingLazyColumn(

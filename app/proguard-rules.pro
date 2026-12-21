@@ -5,6 +5,7 @@
 -dontwarn java.beans.Transient
 -keep class com.privatevault.app.watch.WatchAccount { *; }
 -keep class com.privatevault.app.watch.WatchSnapshot { *; }
+-keep class com.privatevault.app.watch.WatchMark { *; }
 -keep class com.privatevault.app.data.Sync*Entity { *; }
 -keepattributes Signature
 # Commons CSV marks CSVPrinter with SpotBugs' @SuppressFBWarnings, a build-time annotation that is not

@@ -319,6 +319,9 @@ fun PrivateVaultApp(
                                 openSyncSettings, onSyncSettingsOpened)
                         } }
                 }
+                // FILL-1: a browser new on this phone, once, after unlock; never over the update reminder or a task.
+                NewBrowserPromptHost(unlocked = status is VaultStatus.Unlocked,
+                    allowed = updateReminder.code == 0L && firstRunChoice == FirstRunChoice.NEW && !openSyncSettings)
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                     // Above the bottom bar when unlocked, and above the "Privacy policy" button on the lock screen.
                     .padding(bottom = when {

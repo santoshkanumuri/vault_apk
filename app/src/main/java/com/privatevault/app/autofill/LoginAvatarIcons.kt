@@ -33,34 +33,51 @@ internal object LoginAvatarIcons {
         val websiteIcons = SiteIconSettings.enabled(context)
         val drawn = HashMap<String, Icon?>()
         val icons = HashMap<String, Icon>()
+        // Bytes of the logos drawn so far: past LoginAvatarRules.MAX_STRIP_BYTES the rows show letters.
+        var used = 0
         for (entry in entries) {
             val site = loginIconSite(entry)
             // Logins of one site share one drawing; letters differ by title.
             val key = if (websiteIcons && SiteIconLogic.hostOf(site) != null) "site:${SiteIconLogic.lookupKeys(site).firstOrNull()}|${entry.title}"
                 else "letter:${entry.title}"
-            val icon = drawn.getOrPut(key) { runCatching { draw(entry.title, site, websiteIcons, night, side) }.getOrNull() }
+            val icon = drawn.getOrPut(key) {
+                runCatching {
+                    val logo = if (websiteIcons) logoPng(site, night, side) else null
+                    if (logo != null && LoginAvatarRules.logoFits(logo.size, used)) {
+                        used += logo.size
+                        iconOf(logo)
+                    } else png(letterTile(entry.title, side, night))?.let { iconOf(it) }
+                }.getOrNull()
+            }
             if (icon != null) icons[entry.id] = icon
         }
         return icons
     }
 
-    private fun draw(title: String, site: String, websiteIcons: Boolean, night: Boolean, side: Int): Icon? {
-        val synced = if (websiteIcons) SyncedSiteIconCache.png(site) else null
-        val builtIn = if (websiteIcons && synced == null) SiteIcons.loaded()?.lookup(site) else null
-        val bitmap = when (LoginAvatarRules.source(websiteIcons, synced != null, builtIn != null)) {
-            LoginAvatarRules.Source.SYNCED -> syncedTile(requireNotNull(synced), side, night) ?: letterTile(title, side, night)
+    /** The site's synced icon, else its built-in brand icon, as PNG bytes; null means the letter. */
+    private fun logoPng(site: String, night: Boolean, side: Int): ByteArray? {
+        val synced = SyncedSiteIconCache.png(site)
+        val builtIn = if (synced == null) SiteIcons.loaded()?.lookup(site) else null
+        val bitmap = when (LoginAvatarRules.source(websiteIcons = true, synced = synced != null, builtIn = builtIn != null)) {
+            LoginAvatarRules.Source.SYNCED -> syncedTile(requireNotNull(synced), side, night)
             LoginAvatarRules.Source.BUILT_IN -> brandTile(requireNotNull(builtIn), side, night)
-            LoginAvatarRules.Source.LETTER -> letterTile(title, side, night)
-        }
+            LoginAvatarRules.Source.LETTER -> null
+        } ?: return null
+        return png(bitmap)
+    }
+
+    /** The bitmap as PNG bytes (it is recycled), or null when it won't compress. */
+    private fun png(bitmap: Bitmap): ByteArray? {
         val out = ByteArrayOutputStream()
         try {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
         } finally {
             bitmap.recycle()
         }
-        val bytes = out.toByteArray()
-        return Icon.createWithData(bytes, 0, bytes.size)
+        return out.toByteArray()
     }
+
+    private fun iconOf(bytes: ByteArray): Icon = Icon.createWithData(bytes, 0, bytes.size)
 
     private fun tile(side: Int, fill: Int, border: Int?): Pair<Bitmap, Canvas> {
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)

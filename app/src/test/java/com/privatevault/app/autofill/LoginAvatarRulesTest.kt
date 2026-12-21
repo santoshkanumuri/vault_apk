@@ -32,6 +32,14 @@ class LoginAvatarRulesTest {
         assertEquals(LoginAvatarRules.tint(0, night = false), LoginAvatarRules.tint(6, night = false))
     }
 
+    @Test fun logosStaySmallEnoughForOneFillAnswer() {
+        assertEquals(true, LoginAvatarRules.logoFits(4_000, used = 0))
+        assertEquals(false, LoginAvatarRules.logoFits(LoginAvatarRules.MAX_LOGO_BYTES + 1, used = 0))
+        assertEquals(false, LoginAvatarRules.logoFits(0, used = 0))
+        assertEquals(true, LoginAvatarRules.logoFits(4_000, used = LoginAvatarRules.MAX_STRIP_BYTES - 4_000))
+        assertEquals(false, LoginAvatarRules.logoFits(4_000, used = LoginAvatarRules.MAX_STRIP_BYTES - 3_999))
+    }
+
     @Test fun theAvatarIsThirtyTwoDpAndAtMostNinetySixPixels() {
         assertEquals(32, LoginAvatarRules.sidePx(1f))
         assertEquals(84, LoginAvatarRules.sidePx(2.625f))

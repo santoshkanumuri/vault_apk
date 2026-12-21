@@ -22,6 +22,19 @@ internal object LoginAvatarRules {
         else -> Source.LETTER
     }
 
+    /** Largest PNG of one logo. A logo that compresses worse (a photo-like icon) shows the letter instead. */
+    const val MAX_LOGO_BYTES = 12 * 1024
+
+    /**
+     * Logos of one strip together. The fill answer crosses to the system in one Binder call (about 1 MB for the whole
+     * transaction), and each avatar rides in the dropdown row and the keyboard chip of both fields, so a strip keeps its
+     * logos small; past this, rows show their letters.
+     */
+    const val MAX_STRIP_BYTES = 64 * 1024
+
+    /** Whether a drawn logo of [bytes] fits after [used] bytes of earlier logos in the strip. Letters always fit. */
+    fun logoFits(bytes: Int, used: Int): Boolean = bytes in 1..MAX_LOGO_BYTES && used + bytes <= MAX_STRIP_BYTES
+
     /** The avatar's side in pixels: 32dp, as in the row's layout, at most 96 px so the fill answer stays small. */
     fun sidePx(density: Float): Int = (32 * density.coerceAtLeast(1f)).roundToInt().coerceIn(32, 96)
 

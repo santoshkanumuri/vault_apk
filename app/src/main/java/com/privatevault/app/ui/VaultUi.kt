@@ -519,6 +519,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     LaunchedEffect(firstRunChoice) { if (firstRunChoice != FirstRunChoice.NEW) onFirstRunChoiceHandled() }
     var showQuickAdd by remember { mutableStateOf(false) }
     var selectedFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Notes' Tag filter, like the folder: cleared when another destination opens.
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var showFolderEditor by remember { mutableStateOf(false) }
     var folderName by remember { mutableStateOf("") }
     var folderToEdit by remember { mutableStateOf<VaultGroup?>(null) }
@@ -586,14 +588,14 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         if (target == tab && selectedId == null) {
             // Tapping the current destination again goes back to its top.
             when {
-                selectedFolderId != null -> selectedFolderId = null
+                selectedFolderId != null || selectedTag != null -> { selectedFolderId = null; selectedTag = null }
                 else -> scope.launch {
                     listStates.getValue(tab).animateScrollToItem(0)
                     if (tab == VaultTab.CARDS) cardScroll.animateScrollTo(0)
                 }
             }
         } else {
-            tabIndex = index; selectedId = null; selectedFolderId = null
+            tabIndex = index; selectedId = null; selectedFolderId = null; selectedTag = null
         }
     } }
     val lockVault: () -> Unit = {
@@ -633,6 +635,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         tabIndex = VaultTab.entries.first { it.type == type }.ordinal
         selectedId = null
         selectedFolderId = null
+        selectedTag = null
     } }
     val signInMethods by viewModel.signInMethods.collectAsStateWithLifecycle()
     val homeContent: @Composable (Modifier) -> Unit = { modifier ->
@@ -654,6 +657,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         searchAtTop = atTop
         searchOpen = true
     }
+    // A tag chip on an item's page: search everything for that tag, as typed (one rule for every item's tags).
+    val searchForTag: (String) -> Unit = { tagName ->
+        searchText = tagName; searchType = null
+        searchFrom = tab.searchKind
+        searchAtTop = false
+        searchOpen = true
+    }
     // Back, Escape or the back arrow: focus returns to the search button once it shows again.
     var focusSearchButton by remember { mutableStateOf(false) }
     val closeSearch: () -> Unit = { searchOpen = false; focusSearchButton = true }
@@ -663,13 +673,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         when (target) {
             is SearchTarget.Item -> navigate {
                 val itemTab = VaultTab.entries.first { it.type == target.type }.ordinal
-                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null }
+                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null; selectedTag = null }
                 selectedId = target.id
                 viewModel.markOpened(target.id)
             }
             is SearchTarget.Folder -> navigate {
                 tabIndex = VaultTab.entries.first { it.type == target.type }.ordinal
-                selectedId = null; selectedFolderId = target.id
+                selectedId = null; selectedFolderId = target.id; selectedTag = null
             }
             is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
                 SearchReveal.target = target
@@ -753,13 +763,16 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                     { folderToDelete = it }, selectedId, selectEntry, onCopySecret, onBiometricAction, Modifier.fillMaxSize(),
                     listState = listStates.getValue(shownTab), cardScroll = cardScroll,
                     onAdd = { navigate { addType = shownTab.type } },
-                    source = loginSource, onSource = { loginSource = it })
+                    source = loginSource, onSource = { loginSource = it },
+                    tag = if (shownTab == tab) selectedTag else null, onTag = { selectedTag = it })
             }
         }
     }
     // The count beside a list's title ("Passwords 16", "12 of 16" in a folder); none on an empty list.
     val titleCount = tab.type?.let { type ->
-        remember(entries, type, selectedFolder?.id, loginSource) { typeListCount(entries, type, selectedFolder?.id, loginSource) }
+        remember(entries, type, selectedFolder?.id, loginSource, selectedTag) {
+            typeListCount(entries, type, selectedFolder?.id, loginSource, selectedTag)
+        }
     }?.takeIf { it.second > 0 }
     val collectionContent: @Composable (Modifier) -> Unit = { modifier ->
         AnimatedContent(tab, modifier, label = "destination",
@@ -817,7 +830,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                             transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                             val item = entries.firstOrNull { it.entry.id == id }
                                             if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                                { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry)
+                                                { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry,
+                                                openTag = searchForTag)
                                             else EmptyDetail(Modifier.fillMaxSize())
                                         }
                                     }
@@ -864,7 +878,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry)
+                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry,
+                            openTag = searchForTag)
                     }
                 }
             }
@@ -1496,7 +1511,8 @@ private fun CompactCardAction(label: String, accessibleLabel: String? = null, ac
 }
 
 @Composable
-internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {}) {
+internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {},
+    openTag: ((String) -> Unit)? = null) {
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1534,6 +1550,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     Column(Modifier.fillMaxSize().padding(contentPadding).background(MaterialTheme.colorScheme.background)) {
         // The top bar: back, the item (icon, name, kind), Edit, and one menu for everything else (Delete last, in red).
         val favoriteAccent = statusColors(StatusKind.WARNING).accent
+        // Notes say "Pin" where other items say "favorite".
+        val isNote = item.entry.type == EntryType.NOTE
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BackIcon(close)
@@ -1542,8 +1560,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             Column(Modifier.weight(1f)) {
                 Text(item.entry.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // A favourite shows as a small star here; adding or removing it is in the menu.
-                    if (item.entry.favorite) Icon(NuvoriIcons.StarFilled, contentDescription = stringResource(R.string.p2e_favorite),
+                    // A favourite shows as a small star here (a pinned note as a pin); adding or removing it is in the menu.
+                    if (item.entry.favorite && isNote) Icon(NuvoriIcons.Pin, contentDescription = stringResource(R.string.notebook_pinned),
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                    else if (item.entry.favorite) Icon(NuvoriIcons.StarFilled, contentDescription = stringResource(R.string.p2e_favorite),
                         tint = favoriteAccent, modifier = Modifier.size(14.dp))
                     Text(listOfNotNull(item.entry.type.itemLabel,
                         if (item.entry.type == EntryType.PASSWORD) accountSiteLabel(item.entry) else null).joinToString(" · "),
@@ -1566,7 +1586,11 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.copy_text)) },
                         onClick = { actionsMenuExpanded = false; copy("Note", RichNotes.plainText(note.document)) },
                         leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
-                    DropdownMenuItem(
+                    if (isNote) DropdownMenuItem(
+                        text = { Text(stringResource(if (item.entry.favorite) R.string.notebook_unpin else R.string.notebook_pin)) },
+                        onClick = { actionsMenuExpanded = false; viewModel.toggleFavorite(item.entry) },
+                        leadingIcon = { Icon(if (item.entry.favorite) NuvoriIcons.PinOff else NuvoriIcons.Pin, null, Modifier.size(18.dp)) })
+                    else DropdownMenuItem(
                         text = { Text(stringResource(if (item.entry.favorite) R.string.p2e_remove_favorite else R.string.p2e_add_favorite)) },
                         onClick = { actionsMenuExpanded = false; viewModel.toggleFavorite(item.entry) },
                         leadingIcon = {
@@ -1687,15 +1711,17 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.notes)) }
                 item { PlainRow(stringResource(R.string.additional_details), item.entry.notes) }
             }
-            // Folders, groups and tags are labels: chips that open nothing.
+            // Folders and groups are labels that open nothing; a tag opens search with the tag typed in.
             if (item.groups.isNotEmpty()) {
                 item { SectionTitle(if (item.entry.type == EntryType.CARD) "Groups" else "Folders and groups") }
                 item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { item.groups.forEach { GroupLabel(it.name) } } }
             }
-            val tagLabels = item.entry.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val tagLabels = com.privatevault.app.notes.NotebookList.tags(item.entry.tags)
             if (tagLabels.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.tags)) }
-                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tagLabels.forEach { GroupLabel(it) } } }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tagLabels.forEach { tagName -> TagChip(tagName, openTag?.let { open -> { open(tagName) } }) }
+                } }
             }
         }
     }

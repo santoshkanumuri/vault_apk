@@ -24,19 +24,21 @@ internal enum class ListSort(val key: String) {
     companion object {
         /**
          * The choices a list offers, in the order shown; the first is the default. Codes start with [MOST_USED];
-         * logins ([logins]) start with [SUGGESTED] and offer [MOST_USED] too.
+         * logins ([logins]) start with [SUGGESTED] and offer [MOST_USED] too. Notes ([notes]) keep pinned ones in a
+         * group of their own at the top, so they don't offer [FAVORITES], as on Windows.
          */
-        fun options(codes: Boolean, logins: Boolean = false): List<ListSort> = when {
+        fun options(codes: Boolean, logins: Boolean = false, notes: Boolean = false): List<ListSort> = when {
             codes -> listOf(MOST_USED, FAVORITES, NAME, RECENT)
             logins -> listOf(SUGGESTED, MOST_USED, RECENT, NAME, FAVORITES)
+            notes -> listOf(RECENT, NAME)
             else -> listOf(RECENT, NAME, FAVORITES)
         }
 
-        fun default(codes: Boolean, logins: Boolean = false): ListSort = options(codes, logins).first()
+        fun default(codes: Boolean, logins: Boolean = false, notes: Boolean = false): ListSort = options(codes, logins, notes).first()
 
         /** A saved [key] back to its choice; unknown or not offered for this list gives the default. */
-        fun fromKey(key: String?, codes: Boolean, logins: Boolean = false): ListSort =
-            options(codes, logins).firstOrNull { it.key == key } ?: default(codes, logins)
+        fun fromKey(key: String?, codes: Boolean, logins: Boolean = false, notes: Boolean = false): ListSort =
+            options(codes, logins, notes).firstOrNull { it.key == key } ?: default(codes, logins, notes)
     }
 }
 

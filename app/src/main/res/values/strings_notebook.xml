@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Notes list as a notebook (NOTE-4): pinned notes, previews, checklist progress and the tag filter. -->
+<resources>
+    <string name="notebook_pinned">Pinned</string>
+    <string name="notebook_other_notes">Notes</string>
+    <string name="notebook_pin">Pin</string>
+    <string name="notebook_unpin">Unpin</string>
+    <string name="notebook_pinned_done">Pinned</string>
+    <string name="notebook_unpinned_done">Unpinned</string>
+    <string name="notebook_progress">%1$d of %2$d</string>
+    <string name="notebook_progress_spoken">%1$d of %2$d checked</string>
+    <string name="notebook_row_spoken">Open note: %1$s</string>
+    <string name="notebook_filter_tag">Tag</string>
+    <string name="notebook_all_tags">All tags</string>
+    <string name="notebook_empty_tag">No notes with this tag</string>
+    <string name="notebook_search_tag">Search for %1$s</string>
+</resources>

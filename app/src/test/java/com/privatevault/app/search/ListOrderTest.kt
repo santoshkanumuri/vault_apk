@@ -48,6 +48,13 @@ class ListOrderTest {
         assertEquals(ListSort.RECENT, ListSort.default(codes = false))
     }
 
+    @Test fun notesKeepPinnedOnTopSoTheyOfferNoFavoritesSort() {
+        assertEquals(listOf(ListSort.RECENT, ListSort.NAME), ListSort.options(codes = false, notes = true))
+        // A notes list saved as "Favorites first" before pinned notes had their own group goes back to Recent first.
+        assertEquals(ListSort.RECENT, ListSort.fromKey("favorites", codes = false, notes = true))
+        assertEquals(ListSort.NAME, ListSort.fromKey("name", codes = false, notes = true))
+    }
+
     @Test fun savedChoicesReadBackAndUnknownOnesFallBack() {
         // The keys are what a choice is saved as; changing one would forget everyone's choice.
         assertEquals(listOf("recent", "name", "favorites", "most_used", "suggested"), ListSort.entries.map { it.key })

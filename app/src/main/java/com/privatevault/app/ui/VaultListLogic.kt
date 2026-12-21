@@ -114,14 +114,18 @@ internal fun hasAppLogins(type: EntryType?, items: List<EntryWithDetails>): Bool
     type == EntryType.PASSWORD && items.any { isAndroidAppLogin(it.entry) }
 
 /**
- * The count beside a list's title: how many items of [type] the list shows with [folderId] and [source], and how many
- * there are. [source] counts only where the list offers it ([hasAppLogins]), as [typeList]'s caller filters.
+ * The count beside a list's title: how many items of [type] the list shows with [folderId], [source] and, on Notes,
+ * [tag], and how many there are. [source] counts only where the list offers it ([hasAppLogins]), as [typeList]'s
+ * caller filters.
  */
-internal fun typeListCount(all: List<EntryWithDetails>, type: EntryType, folderId: String?, source: LoginSource): Pair<Int, Int> {
+internal fun typeListCount(all: List<EntryWithDetails>, type: EntryType, folderId: String?, source: LoginSource,
+    tag: String? = null): Pair<Int, Int> {
     val ofType = all.filter { it.entry.type == type }
     val bySource = if (hasAppLogins(type, ofType)) source else LoginSource.ALL
+    val byTag = tag?.takeIf { type == EntryType.NOTE && ofType.any { item -> com.privatevault.app.notes.NotebookList.hasTag(item.entry.tags, it) } }
     val shown = ofType.count { item ->
-        (folderId == null || item.groups.any { it.id == folderId }) && matchesLoginSource(item.entry, bySource)
+        (folderId == null || item.groups.any { it.id == folderId }) && matchesLoginSource(item.entry, bySource) &&
+            (byTag == null || com.privatevault.app.notes.NotebookList.hasTag(item.entry.tags, byTag))
     }
     return shown to ofType.size
 }

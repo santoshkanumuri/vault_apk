@@ -1418,14 +1418,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveEntry(entry: VaultEntry, groupIds: Set<String>) = securedLaunch("Couldn't save that entry.") {
+    /** Saves [entry]; [notice] replaces the usual "Note updated" (Untick all says "All unticked", as on Windows). */
+    fun saveEntry(entry: VaultEntry, groupIds: Set<String>, notice: String? = null) = securedLaunch("Couldn't save that entry.") {
         if (entry.type == com.privatevault.app.data.EntryType.AUTHENTICATOR) {
             com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod)
         }
         val existed = dao().entry(entry.id) != null
         saveLocalEntry(entry, groupIds)
         refresh()
-        notify("${entry.type.noticeName()} ${if (existed) "updated" else "saved"}", StatusKind.SUCCESS)
+        notify(notice ?: "${entry.type.noticeName()} ${if (existed) "updated" else "saved"}", StatusKind.SUCCESS)
     }
 
     internal fun saveEntryWithPhotos(entry: VaultEntry, groupIds: Set<String>, drafts: List<DraftPhoto>) = securedLaunch("Couldn't save that entry.") {

@@ -553,7 +553,7 @@ internal fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composa
 }
 
 @Composable
-internal fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline)
         .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = onClick)
@@ -567,3 +567,8 @@ internal fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String
         Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
+
+/** A row of a [NuvoriSheet] on another screen (note templates), drawn like the Add sheet's rows. */
+@Composable
+internal fun NuvoriSheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) =
+    SheetRow(icon, tint, title, hint, index, count, onClick = onClick)

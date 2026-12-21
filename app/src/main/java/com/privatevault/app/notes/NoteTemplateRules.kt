@@ -76,15 +76,16 @@ internal object NoteExpiry {
     private val MONTH_NAMES = listOf("january", "february", "march", "april", "may", "june", "july", "august", "september",
         "october", "november", "december")
     private const val MONTH_WORD = "([A-Za-z]{3,9}\\.?)"
-    private val ISO_DAY = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
-    private val ISO_MONTH = Regex("^(\\d{4})-(\\d{2})$")
-    private val DAY_MONTH_YEAR = Regex("^(\\d{1,2}) $MONTH_WORD,? (\\d{4})$")
-    private val MONTH_DAY_YEAR = Regex("^$MONTH_WORD (\\d{1,2}),? (\\d{4})$")
-    private val MONTH_YEAR = Regex("^$MONTH_WORD,? (\\d{4})$")
-    private val CARD_MONTH = Regex("^(\\d{1,2}) ?/ ?(\\d{4}|\\d{2})$")
-    private val DOTTED = Regex("^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})$")
-    private val SLASHED = Regex("^(\\d{1,2})/(\\d{1,2})/(\\d{4})$")
-    private val SPACES = Regex("\\s+")
+    private val ISO_DAY = Regex("^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
+    private val ISO_MONTH = Regex("^([0-9]{4})-([0-9]{2})$")
+    private val DAY_MONTH_YEAR = Regex("^([0-9]{1,2}) $MONTH_WORD,? ([0-9]{4})$")
+    private val MONTH_DAY_YEAR = Regex("^$MONTH_WORD ([0-9]{1,2}),? ([0-9]{4})$")
+    private val MONTH_YEAR = Regex("^$MONTH_WORD,? ([0-9]{4})$")
+    private val CARD_MONTH = Regex("^([0-9]{1,2}) ?/ ?([0-9]{4}|[0-9]{2})$")
+    private val DOTTED = Regex("^([0-9]{1,2})\\.([0-9]{1,2})\\.([0-9]{4})$")
+    private val SLASHED = Regex("^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$")
+    /** Any run of spaces, as JavaScript's \s reads it (no-break spaces too), so both apps read the same values. */
+    private val SPACES = Regex("[\\s\\p{Z}\\uFEFF]+")
 
     private fun monthNumber(word: String): Int? {
         val w = word.lowercase().removeSuffix(".")
@@ -103,9 +104,9 @@ internal object NoteExpiry {
         return Date(year, month, day)
     }
 
-    /** Reads one value the way the spec's table lists, or null. */
+    /** Reads one value the way the spec's table lists, or null. Digits are ASCII only, as on Windows. */
     fun parse(value: String): Date? {
-        val v = value.trim().replace(SPACES, " ")
+        val v = value.replace(SPACES, " ").trim()
         ISO_DAY.matchEntire(v)?.let { m -> val (y, mo, d) = m.destructured; return make(y.toInt(), mo.toInt(), d.toInt()) }
         ISO_MONTH.matchEntire(v)?.let { m -> val (y, mo) = m.destructured; return make(y.toInt(), mo.toInt(), null) }
         DAY_MONTH_YEAR.matchEntire(v)?.let { m -> val (d, w, y) = m.destructured; return monthNumber(w)?.let { make(y.toInt(), it, d.toInt()) } }

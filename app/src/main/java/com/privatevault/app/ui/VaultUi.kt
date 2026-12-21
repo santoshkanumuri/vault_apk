@@ -1594,11 +1594,13 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
                         leadingIcon = { Icon(TemplateIcons.Template, null, Modifier.size(18.dp)) })
                     // Offered when a line counts as ticked in the Notes list's "4 of 12"; a normal note save.
+                    val untickedNotice = stringResource(R.string.nt_all_unticked)
                     if (note != null && (note.source == RichNoteSource.RICH || note.source == RichNoteSource.PLAIN) &&
                         NoteTicks.hasTicked(item.entry.notes)) DropdownMenuItem(text = { Text(stringResource(R.string.nt_untick_all)) },
                         onClick = {
                             actionsMenuExpanded = false
-                            viewModel.saveEntry(RichNotes.applyTo(item.entry, note.document.untickAll()), item.groups.map { it.id }.toSet())
+                            viewModel.saveEntry(RichNotes.applyTo(item.entry, note.document.untickAll()), item.groups.map { it.id }.toSet(),
+                                untickedNotice)
                         },
                         leadingIcon = { Icon(TemplateIcons.Untick, null, Modifier.size(18.dp)) })
                     HorizontalDivider(color = MaterialTheme.colorScheme.hairline)

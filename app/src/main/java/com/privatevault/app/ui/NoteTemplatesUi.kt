@@ -123,7 +123,7 @@ internal fun NoteTemplateStart(onPick: (NoteTemplate) -> Unit) {
                     Text(stringResource(caption), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).semantics { heading() })
                     rows.forEachIndexed { index, template ->
-                        SheetRow(TemplateIcons.of(template.stored.icon), tint(templates.indexOf(template)), template.stored.name,
+                        NuvoriSheetRow(TemplateIcons.of(template.stored.icon), tint(templates.indexOf(template)), template.stored.name,
                             template.stored.description, index, rows.size) { open = false; onPick(template) }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -135,7 +135,9 @@ internal fun NoteTemplateStart(onPick: (NoteTemplate) -> Unit) {
 /** A note's calm Expires line under its title, from an "Expires" row. Never red, and nowhere else. */
 @Composable
 internal fun NoteExpiryLine(plain: String) {
-    val line = remember(plain) { NoteExpiry.forNote(plain) } ?: return
+    // Worked out again when the note changes, or when the page is drawn again on another day.
+    val today = java.time.LocalDate.now()
+    val line = remember(plain, today) { NoteExpiry.forNote(plain, today) } ?: return
     val text = when (line.kind) {
         NoteExpiry.Kind.EXPIRED -> stringResource(R.string.nt_expired, line.label)
         NoteExpiry.Kind.TODAY -> stringResource(R.string.nt_expires_today)

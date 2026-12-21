@@ -101,12 +101,13 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     val noteEmpty by remember(noteState) { derivedStateOf { noteState?.isEmpty ?: true } }
     val notePalette = rememberRichNotePalette()
     var noteError by remember { mutableStateOf<String?>(null) }
-    // A new, still empty note offers templates; once one is picked, until the body changes, another can replace it.
+    // A new note offers templates while its body is empty, or still exactly the template last picked: then another
+    // can replace it. Anything typed, or a body emptied again (Undo, clearing it), keeps or brings back the plain rule.
     var pickedTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedPlain by rememberSaveable { mutableStateOf<String?>(null) }
     val offerTemplates by remember(noteState) { derivedStateOf {
         existing == null && noteState != null &&
-            (pickedPlain?.let { RichNotes.plainText(noteState.document()) == it } ?: noteState.isEmpty)
+            (noteState.isEmpty || pickedPlain?.let { RichNotes.plainText(noteState.document()) == it } == true)
     } }
     var profile by draft.profile { existing?.autofillProfile() ?: AutofillProfile() }
     var tags by draft.text("tags") { existing?.tags.orEmpty() }

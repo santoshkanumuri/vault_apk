@@ -261,6 +261,8 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
         runCatching { Totp.parse(text) }.onSuccess {
             issuer = it.issuer.ifBlank { it.account }; account = it.account; secret = it.secret
             algorithm = it.algorithm; digits = it.digits.toString(); period = it.period.toString(); error = null
+            // A link with unusual settings (8 digits, SHA256, 60 s) shows them, so the owner sees what was filled.
+            if (!usualCodeSettings(algorithm, digits, period)) settingsOpen = true
             linkFilled = true
         }.onFailure { error = context.getString(R.string.setup_link_unusable) }
     }

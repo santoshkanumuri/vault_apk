@@ -568,7 +568,10 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     LaunchedEffect(setupLinkWaiting) {
         if (setupLinkWaiting && com.privatevault.app.security.SetupLinks.waiting(android.os.SystemClock.elapsedRealtime()) &&
             !(addType == EntryType.AUTHENTICATOR && editing == null))
-            navigate { showSettings = false; selectedId = null; addType = EntryType.AUTHENTICATOR }
+            navigate {
+                showSettings = false; searchOpen = false; showGroups = false; showQuickAdd = false; showScanImport = false
+                selectedId = null; addType = EntryType.AUTHENTICATOR
+            }
     }
     WeakMasterPasswordPrompt(viewModel) { openSettings("Security") }
     val pendingPick by viewModel.pendingPick.collectAsStateWithLifecycle()

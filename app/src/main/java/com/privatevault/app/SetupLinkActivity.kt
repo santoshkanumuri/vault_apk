@@ -3,6 +3,8 @@ package com.privatevault.app
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.privatevault.app.security.SetupLinks
 
@@ -17,6 +19,9 @@ class SetupLinkActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null && intent?.action == Intent.ACTION_VIEW) {
             intent?.dataString?.let { SetupLinks.offer(it, SystemClock.elapsedRealtime()) }
+            // Not taken within 5 minutes (the vault stayed locked): drop it from memory then, not at the next unlock.
+            Handler(Looper.getMainLooper()).postDelayed({ SetupLinks.waiting(SystemClock.elapsedRealtime()) },
+                SetupLinks.MAX_AGE_MS + 1_000)
             // The link holds the setup key: drop it from this intent now that it is in memory.
             intent?.data = null
             startActivity(Intent(this, MainActivity::class.java)

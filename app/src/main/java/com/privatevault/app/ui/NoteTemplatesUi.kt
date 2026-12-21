@@ -123,7 +123,7 @@ internal fun NoteTemplateStart(onPick: (NoteTemplate) -> Unit) {
                     Text(stringResource(caption), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).semantics { heading() })
                     rows.forEachIndexed { index, template ->
-                        SheetRow(TemplateIcons.of(template.stored.icon), tint(templates.indexOf(template)), template.stored.name,
+                        NuvoriSheetRow(TemplateIcons.of(template.stored.icon), tint(templates.indexOf(template)), template.stored.name,
                             template.stored.description, index, rows.size) { open = false; onPick(template) }
                     }
                     Spacer(Modifier.height(12.dp))

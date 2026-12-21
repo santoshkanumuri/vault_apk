@@ -17,6 +17,13 @@ internal class BarcodeModules(val width: Int, val height: Int, private val bits:
     fun row(): String = buildString { for (x in 0 until width) append(if (get(x, 0)) '1' else '0') }
 
     val isSquare: Boolean get() = height > 1
+
+    companion object {
+        /** White modules a scanner needs on each side of a 1D code (Code 128, Code 39, Codabar, EAN and UPC ask for 9 to 10). */
+        const val LINEAR_QUIET = 10
+        /** White modules a scanner needs around a QR code. */
+        const val QR_QUIET = 4
+    }
 }
 
 internal object BarcodeMatrix {
@@ -61,7 +68,27 @@ internal object BarcodeReading {
     )
 
     /** The format and number in [source], or null when nothing an other card can show is there. */
-    fun read(source: com.google.zxing.LuminanceSource): Pair<OtherCardBarcode, String>? = runCatching {
+    fun read(source: com.google.zxing.LuminanceSource): Pair<OtherCardBarcode, String>? = read(source, rotate = true)
+
+    /**
+     * The camera's frames are in the sensor's landscape rows, so a card held level in front of an upright phone shows
+     * its bars running across those rows: 1D readers scan rows, and the camera's own source can't rotate. So the
+     * frame is read as it is, then turned a quarter.
+     */
+    private fun read(source: com.google.zxing.LuminanceSource, rotate: Boolean): Pair<OtherCardBarcode, String>? =
+        readAsIs(source) ?: if (rotate) turned(source)?.let { readAsIs(it) } else null
+
+    /** [source] turned a quarter clockwise, or null when it can't be read. */
+    internal fun turned(source: com.google.zxing.LuminanceSource): com.google.zxing.LuminanceSource? = runCatching {
+        val width = source.width
+        val height = source.height
+        val pixels = source.matrix
+        val rotated = ByteArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) rotated[x * height + (height - 1 - y)] = pixels[y * width + x]
+        com.google.zxing.PlanarYUVLuminanceSource(rotated, height, width, 0, 0, height, width, false)
+    }.getOrNull()
+
+    private fun readAsIs(source: com.google.zxing.LuminanceSource): Pair<OtherCardBarcode, String>? = runCatching {
         val result = com.google.zxing.MultiFormatReader().decode(com.google.zxing.BinaryBitmap(
             com.google.zxing.common.HybridBinarizer(source)), hints)
         val format = when (result.barcodeFormat) {

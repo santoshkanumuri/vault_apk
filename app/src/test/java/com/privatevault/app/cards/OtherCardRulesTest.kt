@@ -90,4 +90,24 @@ class OtherCardRulesTest {
             assertEquals(read, BarcodeReading.decode(BarcodeReading.encode(requireNotNull(read))))
         }
     }
+
+    /** A card held level in front of an upright phone: its bars run across the camera's rows, and it still reads. */
+    @Test fun aBarcodeAcrossTheCamerasRowsStillReads() {
+        val modules = requireNotNull(BarcodeMatrix.modules(OtherCardBarcode.CODE_128, "290012345678"))
+        val scale = 3
+        val quiet = 12
+        val length = (modules.width + 2 * quiet) * scale
+        val across = 40
+        // Transposed: each module is a row band, so every row of the frame is a single shade.
+        val pixels = IntArray(across * length) { 0xFFFFFFFF.toInt() }
+        for (y in 0 until length) for (x in 0 until across) {
+            val m = y / scale - quiet
+            if (m in 0 until modules.width && modules[m, 0]) pixels[y * across + x] = 0xFF000000.toInt()
+        }
+        val source = com.google.zxing.RGBLuminanceSource(across, length, pixels)
+        assertEquals(OtherCardBarcode.CODE_128 to "290012345678", BarcodeReading.read(source))
+        val turned = requireNotNull(BarcodeReading.turned(source))
+        assertEquals(length, turned.width)
+        assertEquals(across, turned.height)
+    }
 }

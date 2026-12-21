@@ -247,8 +247,10 @@ private fun BarcodeAndNumber(entry: VaultEntry, modifier: Modifier, large: Boole
 @Composable
 private fun BarcodeCanvas(modules: BarcodeModules, modifier: Modifier) {
     Canvas(modifier) {
-        val module = floor(min(size.width / modules.width, if (modules.isSquare) size.height / modules.height else Float.MAX_VALUE))
-            .coerceAtLeast(1f)
+        // The quiet zone scanners need is part of the module count: 10 modules each side of a 1D code, 4 around a QR code.
+        val quiet = if (modules.isSquare) BarcodeModules.QR_QUIET else BarcodeModules.LINEAR_QUIET
+        val module = floor(min(size.width / (modules.width + 2 * quiet),
+            if (modules.isSquare) size.height / (modules.height + 2 * quiet) else Float.MAX_VALUE)).coerceAtLeast(1f)
         val width = module * modules.width
         val height = if (modules.isSquare) module * modules.height else size.height
         val left = floor((size.width - width) / 2)

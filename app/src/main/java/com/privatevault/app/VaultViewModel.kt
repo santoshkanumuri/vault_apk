@@ -3186,6 +3186,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun saveLocalEntry(entry: VaultEntry, groupIds: Set<String>) {
         val activeDatabase = requireNotNull(database) { "Vault is locked" }
+        // WALL-1: a new other card waits until every paired device reads them, whatever screen saves it (the add row
+        // says so too). A device that doesn't would keep it aside and not show it. Editing one already here goes on.
+        if (entry.type == com.privatevault.app.data.EntryType.PASS && activeDatabase.dao().entryRow(entry.id) == null) {
+            val waiting = devicesWithoutOtherCards()
+            require(waiting.isEmpty()) { com.privatevault.app.cards.OtherCardRules.waitingLine(waiting).orEmpty() }
+        }
         com.privatevault.app.sync.LocalEntryChangeWriter(activeDatabase, deviceIdentityStore)
             .save(entry, groupIds, requireNotNull(sessionKey))
         // A replaced password joins the login's previous passwords, which sync on their own.

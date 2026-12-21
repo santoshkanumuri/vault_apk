@@ -1697,6 +1697,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.tags)) }
                 item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tagLabels.forEach { GroupLabel(it) } } }
             }
+            item(key = "on-your-devices") { OnYourDevicesLine(item.entry.id, item.entry.updatedAt, viewModel) }
         }
     }
     }

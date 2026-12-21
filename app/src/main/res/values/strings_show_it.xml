@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Show it: an item's photos full screen and bright (top-15 #7). -->
+<resources>
+    <string name="show_button">Show</string>
+    <string name="show_button_description">Show photos full screen and bright</string>
+    <string name="show_close">Close</string>
+    <string name="show_turn">Turn sideways</string>
+    <string name="show_turn_back">Turn back</string>
+    <string name="show_photo_count">%1$d of %2$d</string>
+</resources>

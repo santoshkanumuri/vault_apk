@@ -787,7 +787,14 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var backProgress by remember { mutableFloatStateOf(0f) }
 
     // Lists, search and item pages draw the covers the owner chose (CoverPhotosUi.kt); Home's own rows don't.
-    val coverSource = remember(entries) { CoverSource(coverPhotos(entries), viewModel::loadThumbnail) }
+    // Only covers chosen since covers in lists came, or chosen again here (CoverRules.listed).
+    val coverSince = remember { CoverListSetting.since(appContext) }
+    val coverChosen = CoverListSetting.chosen(appContext)
+    val coverSource = remember(entries, coverChosen) {
+        CoverSource(coverPhotos(entries) { photo ->
+            com.privatevault.app.photos.CoverRules.listed(photo.addedAt, coverSince, photo.id in coverChosen)
+        }, viewModel::loadThumbnail)
+    }
     CompositionLocalProvider(LocalCoverPhotos provides coverSource) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
@@ -1763,6 +1770,12 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
     var crop by remember { mutableStateOf(com.privatevault.app.security.PhotoCrop()) }
     var edgeControls by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // A cover from before covers in lists, on a note, contact details or a security question: Show in lists.
+    val viewerEntries by viewModel.entries.collectAsStateWithLifecycle()
+    val viewerContext = LocalContext.current
+    val coverType = viewerEntries.firstOrNull { it.entry.id == photo.entryId }?.entry?.type
+    val coverWaits = coverType != null && com.privatevault.app.photos.CoverRules.showsCover(coverType.name) &&
+        CoverListSetting.waits(viewerContext, photo)
     val bytes = remember(photo.id, revision) { viewModel.loadPhoto(photo) }
     val bitmap = remember(bytes) { bytes?.let { runCatching { decodePhoto(it, 4096) }.getOrNull() } }
     DisposableEffect(bytes) { onDispose { bytes?.fill(0) } }
@@ -1812,7 +1825,10 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
                         SettingsSecondaryButton(stringResource(R.string.rotate), { transform(rotation = 90f) }, enabled = !busy && bitmap != null, fill = false)
                         SettingsSecondaryButton(stringResource(R.string.crop), { crop = com.privatevault.app.security.PhotoCrop(); cropping = true },
                             enabled = !busy && bitmap != null, fill = false)
-                        SettingsSecondaryButton(stringResource(if (photo.isCover) R.string.p2e_cover_photo else R.string.p2e_set_as_cover),
+                        // A cover from before covers in lists waits for Show in lists (CoverRules.listed).
+                        if (coverWaits) SettingsSecondaryButton(stringResource(R.string.covers_show_in_lists),
+                            { viewModel.showCoverInLists(photo) }, enabled = !busy, fill = false)
+                        else SettingsSecondaryButton(stringResource(if (photo.isCover) R.string.p2e_cover_photo else R.string.p2e_set_as_cover),
                             { viewModel.setCoverPhoto(photo) }, enabled = !busy && !photo.isCover, fill = false)
                         SettingsDangerButton(stringResource(R.string.delete), { viewModel.deletePhoto(photo); close() }, enabled = !busy, fill = false)
                     }

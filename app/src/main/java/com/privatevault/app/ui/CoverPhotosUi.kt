@@ -39,10 +39,16 @@ import kotlinx.coroutines.withContext
  * (FLAG_SECURE), as for every photo.
  */
 
-/** "Cover photos in lists" (Settings > Appearance), on this phone only. On unless turned off. */
+/**
+ * "Cover photos in lists" (Settings > Appearance), on this phone only. On unless turned off. Also what lets an older
+ * cover show ([CoverRules.listed]): when this phone first ran covers in lists, and the covers chosen here since.
+ */
 internal object CoverListSetting {
     private const val KEY = "cover_photos_in_lists"
+    private const val SINCE = "cover_photos_since"
+    private const val CHOSEN = "cover_photos_chosen"
     private var state by mutableStateOf<Boolean?>(null)
+    private var chosenState by mutableStateOf<Set<String>?>(null)
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("vault_preferences", Context.MODE_PRIVATE)
 
@@ -51,6 +57,30 @@ internal object CoverListSetting {
     fun set(context: Context, on: Boolean) {
         if (prefs(context).edit().putBoolean(KEY, on).commit()) state = on
     }
+
+    /** When this phone first ran covers in lists (read first, kept for good): covers on older photos wait to be chosen. */
+    fun since(context: Context): Long {
+        val prefs = prefs(context)
+        val stored = prefs.getLong(SINCE, 0L)
+        if (stored > 0L) return stored
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(SINCE, now).commit()
+        return now
+    }
+
+    /** The photos chosen as covers on this phone since covers in lists came (ids only). */
+    fun chosen(context: Context): Set<String> =
+        chosenState ?: (prefs(context).getStringSet(CHOSEN, null)?.toSet() ?: emptySet()).also { chosenState = it }
+
+    /** Set as cover or Show in lists on this phone: lists here may show [photoId] however old the photo. */
+    fun markChosen(context: Context, photoId: String) {
+        val next = chosen(context) + photoId
+        if (prefs(context).edit().putStringSet(CHOSEN, next).commit()) chosenState = next
+    }
+
+    /** [photo] is its item's cover from before covers in lists, not chosen here since: Show in lists is offered. */
+    fun waits(context: Context, photo: VaultPhoto): Boolean =
+        photo.isCover && !CoverRules.listed(photo.addedAt, since(context), photo.id in chosen(context))
 }
 
 /**
@@ -84,11 +114,11 @@ internal class CoverSource(val covers: Map<String, VaultPhoto>, val load: (Vault
 /** Provided by the vault's screens; elsewhere (Quick copy, Home's own rows) there is none, so letters show. */
 internal val LocalCoverPhotos = compositionLocalOf<CoverSource?> { null }
 
-/** The chosen cover of every item that may show one ([CoverRules]), by item id. */
-internal fun coverPhotos(entries: List<EntryWithDetails>): Map<String, VaultPhoto> = buildMap {
+/** The chosen cover of every item that may show one ([CoverRules]) and is [listed] on this phone, by item id. */
+internal fun coverPhotos(entries: List<EntryWithDetails>, listed: (VaultPhoto) -> Boolean): Map<String, VaultPhoto> = buildMap {
     entries.forEach { item ->
         if (!CoverRules.showsCover(item.entry.type.name)) return@forEach
-        CoverRules.cover(item.photos) { it.isCover }?.let { put(item.entry.id, it) }
+        CoverRules.cover(item.photos) { it.isCover }?.takeIf(listed)?.let { put(item.entry.id, it) }
     }
 }
 

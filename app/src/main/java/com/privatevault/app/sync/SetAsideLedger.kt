@@ -25,6 +25,20 @@ internal data class SetAsideLedger(val vaultId: String, val types: Set<String>, 
     fun plus(added: List<Item>): SetAsideLedger =
         copy(items = (items + added).distinctBy { it.mutationId }.take(MAX_ITEMS))
 
+    /**
+     * The list after a pass tried every listed change: [left] still wait, as do the changes [current] (the list as it
+     * is now) gained meanwhile, from a join. The next pass tries again when something waits for what comes by itself
+     * ([waiting]: an image, a linked item, a key), when changes were listed meanwhile, or when a photo or cover waits
+     * for its item ([waitingForItem]) and something applied. Otherwise only an update tries again.
+     */
+    fun afterPass(known: Set<String>, left: List<Item>, waiting: Boolean, waitingForItem: Boolean, applied: Int,
+        current: SetAsideLedger?): SetAsideLedger {
+        val tried = items.mapTo(hashSetOf()) { it.mutationId }
+        val meanwhile = current?.takeIf { it.vaultId == vaultId }?.items.orEmpty().filter { it.mutationId !in tried }
+        return SetAsideLedger(vaultId, known, waiting || meanwhile.isNotEmpty() || (waitingForItem && applied > 0), left)
+            .plus(meanwhile)
+    }
+
     fun encode(): String = JSONObject().put("vaultId", vaultId).put("types", JSONArray(types.sorted()))
         .put("retry", retry)
         .put("items", JSONArray().apply { items.forEach { put(JSONObject().put("m", it.mutationId).put("d", it.deviceId)) } })

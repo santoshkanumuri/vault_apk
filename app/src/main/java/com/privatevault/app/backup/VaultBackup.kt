@@ -82,43 +82,53 @@ class VaultBackupManager(
             val (now, still) = SetAsideBackup.takeKnown(bundle, known)
             if (now.entries.length() == 0 && now.groups.length() == 0) continue
             fun objects(array: JSONArray) = (0 until array.length()).map { array.getJSONObject(it) }
-            val entries = objects(now.entries).map { it.toEntry() }.filter { dao.entryRow(it.id) == null }
-            val existingGroups = dao.allGroupsWithEntries().mapTo(hashSetOf()) { it.group.id }
-            val groups = objects(now.groups).map { it.toGroup() }.filter { it.id !in existingGroups }
-            val entryTypes = entries.associate { it.id to it.type }
-            val folderTypes = dao.allGroupsWithEntries().associate { it.group.id to it.group.folderType } +
-                groups.associate { it.id to it.folderType }
-            val links = objects(now.links).map { EntryGroupCrossRef(it.getString("entryId"), it.getString("groupId")) }
-                .filter { it.entryId in entryTypes && it.groupId in folderTypes &&
-                    folderTypes[it.groupId].let { folder -> folder == null || folder == entryTypes[it.entryId] } }
-                .distinct()
-            val photos = objects(now.photos).filter { it.getString("entryId") in entryTypes }.mapNotNull { photo ->
-                val kept = (photo.opt("file") as? String) ?: return@mapNotNull null
+            // A set that can't be read now stays as it is, and is tried again at the next unlock.
+            val parsed = runCatching {
+                Triple(objects(now.entries).map { it.toEntry() }, objects(now.groups).map { it.toGroup() },
+                    objects(now.links).map { EntryGroupCrossRef(it.getString("entryId"), it.getString("groupId")) })
+            }.getOrNull() ?: continue
+            // Each kept image takes a photo's name first; if the items can't be added, the names go back.
+            val moved = objects(now.photos).mapNotNull { photo ->
+                val kept = (photo.opt("file") as? String)?.takeIf { photoStore.encryptedFile(it).exists() } ?: return@mapNotNull null
                 val image = "${UUID.randomUUID()}.vaultphoto"
                 val thumbnail = "${UUID.randomUUID()}.vaultthumb"
                 runCatching {
                     check(photoStore.encryptedFile(kept).renameTo(photoStore.encryptedFile(image)))
                     runCatching { photoStore.createThumbnail(image, thumbnail, vaultKey) }
-                    VaultPhoto(photo.getString("id"), photo.getString("entryId"), image,
+                    Triple(VaultPhoto(photo.getString("id"), photo.getString("entryId"), image,
                         if (photoStore.encryptedFile(thumbnail).exists()) thumbnail else "",
-                        photo.optBoolean("isCover", false), photo.optLong("addedAt", System.currentTimeMillis()))
+                        photo.optBoolean("isCover", false), photo.optLong("addedAt", System.currentTimeMillis())), kept, thumbnail)
                 }.getOrNull()
-            }.filter { dao.photo(it.id) == null }
-            dao.insertGroups(groups)
-            dao.insertEntries(entries)
-            dao.insertLinks(links)
-            dao.insertPhotos(photos)
-            // Photo files of items that were already here are no longer needed.
+            }
+            fun dropThumbnail(thumbnail: String) { if (photoStore.encryptedFile(thumbnail).exists()) photoStore.delete(thumbnail) }
+            val (count, photoIds) = try { dao.addSetAside(parsed.first, parsed.second, parsed.third, moved.map { it.first }) }
+            catch (failure: Exception) {
+                moved.forEach { (photo, kept, thumbnail) ->
+                    photoStore.encryptedFile(photo.encryptedFileName).renameTo(photoStore.encryptedFile(kept))
+                    dropThumbnail(thumbnail)
+                }
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                continue
+            }
+            // Photos of items that were already here, or were deleted here, are no longer needed.
+            moved.filter { it.first.id !in photoIds }.forEach { (photo, _, thumbnail) ->
+                photoStore.delete(photo.encryptedFileName); dropThumbnail(thumbnail)
+            }
             SetAsideBackup.photoFiles(now).forEach { file -> if (photoStore.encryptedFile(file).exists()) photoStore.delete(file) }
             store.write(name, still, vaultKey)
-            added += entries.size
+            added += count
         }
         return added
     }
 
     /** unknown-types-v1: the items kept aside here ([SetAsideStore]); every backup and pairing copy carries them. */
     private fun keptAside(vaultKey: ByteArray): List<SetAsideBackup.Bundle> =
-        runCatching { SetAsideStore(photoStore).all(vaultKey) }.getOrDefault(emptyList())
+        runCatching { SetAsideStore(photoStore).all(vaultKey) }.getOrDefault(emptyList()).map { bundle ->
+            // A kept image that is gone or can't be opened would fail the whole backup: that photo stays out.
+            SetAsideBackup.withPhotos(bundle) { file ->
+                runCatching { photoStore.decryptedBytes(file, vaultKey).fill(0) }.isSuccess
+            }
+        }
 
     /** Plain logical backup body for the already authenticated and encrypted pairing channel. */
     suspend fun exportForWindowsPairing(output: OutputStream, vaultKey: ByteArray) {
@@ -214,7 +224,7 @@ class VaultBackupManager(
                 photo.copy(encryptedFileName = encryptedName, encryptedThumbnailFileName = thumbnailName)
             }
             return PreparedRestore(parsed.copy(photos = newPhotos, setAsideItems = aside.itemCount), stagedNames.toList(),
-                photoStore, renames)
+                photoStore, renames, SetAsideBackup.present(aside))
         } catch (failure: Exception) {
             stagedNames.forEach(photoStore::delete)
             throw failure
@@ -466,7 +476,9 @@ data class BackupData(
 
 class PreparedRestore internal constructor(val data: BackupData, private val files: List<String>, private val store: EncryptedPhotoStore,
     /** unknown-types-v1: staged kept-aside files and their final names ([SetAsideStore.install]). */
-    internal val setAsideRenames: Map<String, String> = emptyMap()) : AutoCloseable {
+    internal val setAsideRenames: Map<String, String> = emptyMap(),
+    /** unknown-types-v1: the kept-aside items and folders, as ("entry" or "group", ID): present, though not shown. */
+    internal val setAsidePresent: Set<Pair<String, String>> = emptySet()) : AutoCloseable {
     internal var committed = false
     internal var committing = false
     internal var closed = false

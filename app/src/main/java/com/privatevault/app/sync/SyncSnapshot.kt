@@ -236,8 +236,9 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
             require(prepared.data.vaultId == expectedVaultId) { "Snapshot vault mismatch" }
             if (version == 4) {
                 // Each present item must have its witness: the vault copy and the history agree.
+                // unknown-types-v1: an item of a type this version doesn't read is in the copy too, kept aside.
                 val present = prepared.data.entries.map { "entry" to it.id } + prepared.data.groups.map { "group" to it.id } +
-                    prepared.data.passkeys.map { "passkey" to it.id }
+                    prepared.data.passkeys.map { "passkey" to it.id } + prepared.setAsidePresent
                 require(SyncCheckpoints.unwitnessed(state.records, state.operations, present.toSet()).isEmpty()) {
                     "Snapshot items do not match the sync history"
                 }

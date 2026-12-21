@@ -1128,7 +1128,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val added = runCatching { VaultBackupManager(getApplication(), db.dao(), photoStore).importSetAside(setAsideKey) }
                     .getOrDefault(0)
-                if (added > 0 && database === db && _status.value is VaultStatus.Unlocked) refresh()
+                if (added > 0) {
+                    // Their photos and covers that waited in the sync history are tried on the next pass.
+                    runCatching { lockedSyncStore.retrySetAside() }
+                    if (database === db && _status.value is VaultStatus.Unlocked) refresh()
+                }
             } finally { setAsideKey.fill(0) }
         }
         val photoUpgradeKey = key.copyOf()

@@ -96,6 +96,14 @@ internal object SetAsideBackup {
             root.getJSONArray("photos")) to stillAside
     }
 
+    /** [bundle] with only the photos whose kept image file [readable] accepts. */
+    fun withPhotos(bundle: Bundle, readable: (String) -> Boolean): Bundle = Bundle(bundle.entries, bundle.groups, bundle.links,
+        JSONArray(objects(bundle.photos).filter { photo -> (photo.opt("file") as? String)?.takeIf(String::isNotBlank)?.let(readable) == true }))
+
+    /** The items and folders [bundle] keeps, as ("entry" or "group", ID), for a pairing copy's witness check. */
+    fun present(bundle: Bundle): Set<Pair<String, String>> =
+        (objects(bundle.entries).map { "entry" to it.optString("id") } + objects(bundle.groups).map { "group" to it.optString("id") }).toSet()
+
     /** The kept image files [bundle] names. */
     fun photoFiles(bundle: Bundle): List<String> = objects(bundle.photos).mapNotNull { (it.opt("file") as? String)?.takeIf(String::isNotBlank) }
 

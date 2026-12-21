@@ -540,7 +540,7 @@ internal fun ScanImportSheet(onDismiss: () -> Unit, scanCode: () -> Unit, import
 }
 
 @Composable
-private fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = NuvoriShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -553,7 +553,7 @@ private fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) {
+internal fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline)
         .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = onClick)

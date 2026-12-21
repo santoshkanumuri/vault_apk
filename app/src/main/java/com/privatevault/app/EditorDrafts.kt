@@ -47,6 +47,8 @@ internal class EditorDrafts(
     /** The type of the new item the editor adds. */
     val adding: MutableState<EntryType?> get() = addingState
     private var draft: EditorDraft? = null
+    /** What a new note's draft starts with after "Use as template" ([addNoteFrom]); taken by the next [draftFor]. */
+    private var seed: Map<String, String>? = null
 
     private val offerState = mutableStateOf<EditorDraftData?>(null)
     /** A draft kept at the last lock, offered once after unlock. */
@@ -68,7 +70,20 @@ internal class EditorDrafts(
     fun draftFor(existing: VaultEntry?, type: EntryType): EditorDraft {
         val target = target()
         draft?.takeIf { it.target == target }?.let { return it }
-        return EditorDraft(target, existing?.id, type, emptyMap(), typed).also { draft = it }
+        val start = seed?.takeIf { existing == null && type == EntryType.NOTE }.orEmpty()
+        seed = null
+        return EditorDraft(target, existing?.id, type, start, typed).also { draft = it }
+    }
+
+    /**
+     * "Use as template": opens the editor for a new note holding [title] and [document] (spec note-templates.md). Nothing
+     * is saved until Save, and the draft is kept through a lock like any other.
+     */
+    fun addNoteFrom(title: String, document: RichNoteDocument) {
+        val json = runCatching { RichNotes.encode(document) }.getOrNull() ?: return
+        seed = mapOf("title" to title, EditorDraft.NOTE_PLAIN to RichNotes.plainText(document), EditorDraft.NOTE_JSON to json)
+        editingState.value = null
+        addingState.value = EntryType.NOTE
     }
 
     /**
@@ -81,6 +96,7 @@ internal class EditorDrafts(
         offerState.value = null
         val open = draft
         draft = null
+        seed = null
         editingState.reset(null)
         addingState.reset(null)
         when {
@@ -280,7 +296,7 @@ internal class EditorDraft(
         return EditorDraftData.of(entryId, type.name, list, photos?.size ?: 0, sets)
     }
 
-    private companion object {
+    internal companion object {
         const val NOTE_PLAIN = "note.plain"
         const val NOTE_JSON = "note.json"
     }

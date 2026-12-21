@@ -205,6 +205,14 @@ internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNo
 
     fun insertDivider() = insertAfterCaret(DividerItem())
 
+    /** Replaces the whole body with [document]: a template picked for a new note. Undo brings back what was there. */
+    fun startFrom(document: RichNoteDocument) {
+        checkpoint(true)
+        load(RichNotes.normalize(document))
+        focusedKey = items.filterIsInstance<TextItem>().first().key
+        focusedCell = null
+    }
+
     /** Places a photo after the caret's line (spec note-photo-block.md, section 4). */
     fun insertPhoto(photoId: String) { if (RichNotes.isPhotoId(photoId)) insertAfterCaret(PhotoItem(photoId)) }
 

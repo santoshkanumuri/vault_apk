@@ -309,7 +309,8 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     }
                 }
             }
-            if (noteState != null) RichNoteToolbar(noteState, onPhoto = { camera ->
+            if (noteState != null) RichNoteToolbar(noteState, onPhoto = onPhoto@{ camera ->
+                if (photoDraft.busy) return@onPhoto
                 // The next photo from the picker or camera goes after the caret's line, and is saved with the note.
                 photoDraft.placing = { draft -> noteState.insertPhoto(draft.id) }
                 if (camera) photoDraft.addFromCamera() else photoDraft.addFromGallery()

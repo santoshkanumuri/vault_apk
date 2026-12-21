@@ -1451,6 +1451,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 photosFailed = true
+                dropUnaddedNotePhotos(entry, groupIds, remaining.map { it.id })
                 notify("Entry saved, but some photos could not be added. Open the entry to add them again.", StatusKind.WARNING)
             }
         } finally {
@@ -1459,6 +1460,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             refresh()
         }
         if (!photosFailed) notify("${entry.type.noticeName()} ${if (existed) "updated" else "saved"}", StatusKind.SUCCESS)
+    }
+
+    /**
+     * A note keeps no place for a photo that couldn't be added (spec note-photo-block.md, section 4): the note
+     * is saved again without those photos' blocks, so no device shows an empty spot for them.
+     */
+    private suspend fun dropUnaddedNotePhotos(entry: VaultEntry, groupIds: Set<String>, photoIds: List<String>) {
+        if (entry.type != com.privatevault.app.data.EntryType.NOTE || photoIds.isEmpty()) return
+        val note = com.privatevault.app.notes.RichNotes.load(entry)
+        if (note.source != com.privatevault.app.notes.RichNoteSource.RICH) return
+        val placed = com.privatevault.app.notes.RichNotes.placedPhotoIds(note.document)
+        if (photoIds.none { it in placed }) return
+        try {
+            saveLocalEntry(com.privatevault.app.notes.RichNotes.applyTo(entry,
+                com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, photoIds)), groupIds)
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+        }
     }
 
     fun refreshAutofillCopy() = securedLaunch { refresh() }

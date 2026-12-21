@@ -24,6 +24,8 @@ import com.privatevault.app.security.mostUsedLogins
  * [usage]: logins this device fills most come first, and a login that earns "Most used" ([mostUsedLogins], chosen from
  * every saved login, so a login alone for its site can earn it) ends in a small orange flame (`ic_most_used`) in place
  * of the words "Most used", which took half the chip. Its description still says "Most used".
+ * Each login's chip and row start with its avatar ([LoginAvatarIcons]: the site's logo, else its tinted letter) in place
+ * of the Nuvori mark; the "Choose another login" row keeps the mark, as the locked "Unlock to fill" chip does.
  */
 @Suppress("DEPRECATION")
 internal fun passwordSuggestions(context: Context, request: LoginFillRequest, entries: List<VaultEntry>,
@@ -37,14 +39,16 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
         inlineRequest.maxSuggestionCount.coerceIn(1, 9) else 9
     val attribution = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
         .setAction("vault.autofill.attribution"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    fun menu(title: String, subtitle: String, description: String, mostUsed: Boolean = false) = RemoteViews(context.packageName, R.layout.autofill_suggestion).apply {
+    fun menu(title: String, subtitle: String, description: String, mostUsed: Boolean = false,
+        avatar: android.graphics.drawable.Icon? = null) = RemoteViews(context.packageName, R.layout.autofill_suggestion).apply {
+        avatar?.let { setImageViewIcon(R.id.autofill_suggestion_icon, it) }
         setTextViewText(R.id.autofill_suggestion_title, title)
         setTextViewText(R.id.autofill_suggestion_subtitle, subtitle)
         setContentDescription(R.id.autofill_suggestion_root, description)
         if (mostUsed) setViewVisibility(R.id.autofill_suggestion_mark, android.view.View.VISIBLE)
     }
     fun inline(position: Int, title: String, subtitle: String, description: String, passkey: Boolean = false,
-        mostUsed: Boolean = false): InlinePresentation? {
+        mostUsed: Boolean = false, avatar: android.graphics.drawable.Icon? = null): InlinePresentation? {
         if (Build.VERSION.SDK_INT < 30 || inlineRequest == null) return null
         return runCatching {
             val specs = inlineRequest.inlinePresentationSpecs
@@ -53,7 +57,7 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
                     .contains(androidx.autofill.inline.UiVersions.INLINE_UI_VERSION_1)) return null
             val builder = androidx.autofill.inline.v1.InlineSuggestionUi.newContentBuilder(attribution)
                 .setTitle(title).setSubtitle(subtitle)
-                .setStartIcon(android.graphics.drawable.Icon.createWithResource(context, R.mipmap.ic_launcher))
+                .setStartIcon(avatar ?: android.graphics.drawable.Icon.createWithResource(context, R.mipmap.ic_launcher))
                 .setContentDescription(description)
             // One end icon fits: the flame wins and the subtitle says "Passkey" instead (see the caller), so neither
             // mark hides the other. The most used login also comes first in the strip.
@@ -66,17 +70,20 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
     val response = FillResponse.Builder()
     // A sign-in reminder (the provider's mark with a sign-in badge and the account, SignInReminders) takes one place after the logins.
     val visible = matches.take((slots - 1 - (if (reminder != null) 1 else 0)).coerceAtLeast(0))
+    // Logos the phone already holds; drawn once per site, and only for the logins this strip shows.
+    val avatars = runCatching { LoginAvatarIcons.forLogins(context, visible) }.getOrDefault(emptyMap())
     // Chosen from every saved login, as on the Passwords page, not only from this strip.
     visible.forEachIndexed { index, entry ->
         val label = loginSuggestionLabel(entry)
         val passkey = entry.id in passkeyLogins
         val mostUsed = entry.id in mostUsedIds
         val description = label.contentDescription + (if (mostUsed) ". Most used" else "") + (if (passkey) ". Passkey saved" else "")
+        val avatar = avatars[entry.id]
         val menu = menu(label.title, listOfNotNull(label.subtitle, "Passkey".takeIf { passkey }).joinToString(" · "),
-            description, mostUsed)
+            description, mostUsed, avatar)
         // The chip's end icon is the flame then, so its subtitle names the passkey.
         val inlineSubtitle = if (passkey && mostUsed) "${entry.title} · Passkey" else entry.title
-        val inline = inline(index, label.title, inlineSubtitle, description, passkey, mostUsed)
+        val inline = inline(index, label.title, inlineSubtitle, description, passkey, mostUsed, avatar)
         val dataset = Dataset.Builder(menu).setId(entry.id)
         request.username?.let { dataset.presentField(it, AutofillValue.forText(entry.primaryValue), menu, inline) }
         request.password?.let { dataset.presentField(it, AutofillValue.forText(entry.secondaryValue), menu, inline) }

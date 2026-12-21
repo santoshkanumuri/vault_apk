@@ -5,7 +5,9 @@
     android:orientation="horizontal" android:gravity="center_vertical"
     android:minHeight="56dp" android:padding="12dp"
     android:background="@drawable/autofill_suggestion_background">
-    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+    <!-- The Nuvori mark; an unlocked login's own avatar replaces it (LoginSuggestions.kt, FILL-2). -->
+    <ImageView android:id="@+id/autofill_suggestion_icon"
+        android:layout_width="32dp" android:layout_height="32dp"
         android:src="@mipmap/ic_launcher" android:importantForAccessibility="no" />
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:orientation="vertical" android:layout_marginStart="12dp">

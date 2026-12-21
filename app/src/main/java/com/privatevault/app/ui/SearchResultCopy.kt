@@ -117,7 +117,8 @@ internal fun rememberSearchCopy(entry: VaultEntry, kind: SearchCopy, copy: (Stri
 
 /**
  * A code result's second line: the code (a tap copies it), its ring, the next code in the last seconds, then the
- * account. TalkBack reads the code through the row and copies it with the copy button, so this line is quiet.
+ * account. TalkBack hears the code in the copy button's name ("Copy code for GitHub, 482 913"), so the code, its
+ * ring and the next code are quiet here.
  */
 @Composable
 internal fun SearchCodeLine(live: SearchLiveCode, account: AnnotatedString, onCopy: () -> Unit) {

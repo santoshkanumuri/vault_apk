@@ -125,6 +125,13 @@ internal fun FavoriteMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
         modifier = modifier.size(size))
 }
 
+/** A pinned note's mark where other items show the favorite star (notes say "Pin"). */
+@Composable
+internal fun PinMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
+    Icon(NuvoriIcons.Pin, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(size))
+}
+
 /** "passkey_mark": a passkey for this login's account is saved too. The row's description says so. */
 @Composable
 internal fun PasskeyMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
@@ -189,7 +196,7 @@ internal fun EntryListRow(
                 Text(item.entry.title.ifBlank { "Untitled" }, Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (item.entry.favorite) FavoriteMark()
+                if (item.entry.favorite) { if (item.entry.type == EntryType.NOTE) PinMark() else FavoriteMark() }
                 if (passkey) PasskeyMark()
                 // The row's description already says "Most used", so the flame stays decorative.
                 if (mostUsed) MostUsedBadge()

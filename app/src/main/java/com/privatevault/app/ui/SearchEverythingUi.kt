@@ -106,6 +106,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.privatevault.app.data.EntryType
 import com.privatevault.app.search.EverythingSearch
 import com.privatevault.app.search.SearchDoc
 import com.privatevault.app.search.SearchKind
@@ -471,7 +472,7 @@ private fun SearchRow(hit: SearchHit, query: String, onClick: () -> Unit) {
                 Text(marked(title, query, mark), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The marks of the lists, in their order: star, passkey, flame.
-                if (hit.entry != null && hit.doc.favorite) FavoriteMark()
+                if (hit.entry != null && hit.doc.favorite) { if (hit.entry?.type == EntryType.NOTE) PinMark() else FavoriteMark() }
                 if (hit.doc.passkey) PasskeyMark()
                 if (hit.doc.mostUsed) MostUsedBadge()
             }

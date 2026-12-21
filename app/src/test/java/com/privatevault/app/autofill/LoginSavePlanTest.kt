@@ -67,6 +67,9 @@ class LoginSavePlanTest {
             loginAnswer(elsewhere = false, unverified = false, saveOnly = false, keyboardSuggestions = true, codeOrNewPassword = true))
         assertEquals(LoginAnswer(offerLogin = true, keyboard = false, watchSave = false),
             loginAnswer(elsewhere = false, unverified = true, saveOnly = false, keyboardSuggestions = false, codeOrNewPassword = false))
+        // An app's sign-up read only by the unverified fallback: nothing to fill and nothing to save.
+        assertEquals(LoginAnswer(offerLogin = false, keyboard = false, watchSave = false),
+            loginAnswer(elsewhere = false, unverified = true, saveOnly = true, keyboardSuggestions = true, codeOrNewPassword = true))
         // An app's sign-up: nothing to fill, only the save.
         assertEquals(LoginAnswer(offerLogin = false, keyboard = false, watchSave = true),
             loginAnswer(elsewhere = false, unverified = false, saveOnly = true, keyboardSuggestions = true, codeOrNewPassword = true))

@@ -154,34 +154,72 @@ private fun isAccountField(item: FormItem, html: Boolean, native: Boolean): Bool
     return native && nativeUsernameField(item.tokens, node.idEntry, node.hintText, node.inputType)
 }
 
-private val CONFIRM_WORDS = listOf("confirm", "repeat", "retype", "reenter", "verify", "again", "repassword")
+private val CONFIRM_WORDS = listOf("confirm", "repeat", "retype", "reenter", "verif", "again", "confpass", "passconf")
+/** Repeat-box words in other languages, accents removed: Passwort wiederholen, Repetir, Confermare, Herhaal, ... */
+private val CONFIRM_WORDS_ABROAD = listOf("wiederhol", "bestatig", "repet", "repit", "conferm", "ripet", "herhaal", "bevestig")
+/** A label must name a password too ("Verify with your PIN" is no repeat box). */
+private val PASSWORD_WORDS = listOf("pass", "pwd", "contrasena", "clave", "senha", "wachtwoord", "kennwort")
+private val ACCENTS = Regex("\\p{Mn}+")
+private val WORD_SPLIT = Regex("(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+")
 
-/**
- * What a field is called: a web field's name and id, or a native view's resource id and hint ("Confirm password").
- * Normalized; empty ones dropped.
- */
+/** A field's own name: a web field's name and id, or a native view's resource id. Normalized; empty ones dropped. */
 private fun namesOf(item: FormItem): List<String> =
-    (if (item.web) listOfNotNull(item.attrs["name"], item.attrs["id"]) else listOfNotNull(item.node.idEntry, item.node.hintText))
+    (if (item.web) listOfNotNull(item.attrs["name"], item.attrs["id"]) else listOfNotNull(item.node.idEntry))
         .map(::normalizeToken).filter { it.isNotEmpty() }
 
 /**
+ * The words shown on or for a field: a native view's hint ("Re-enter password"), a web field's placeholder, label
+ * or aria-label. Lower case with accents removed, so "Contraseña" reads as "contrasena".
+ */
+private fun labelsOf(item: FormItem): List<String> =
+    (if (item.web) listOfNotNull(item.attrs["placeholder"], item.attrs["label"], item.attrs["aria-label"], item.node.hintText)
+        else listOfNotNull(item.node.hintText))
+        .map { java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFD).replace(ACCENTS, "") }
+        .filter { it.isNotBlank() }
+
+/**
+ * "re" (or "c") as its own word before the password ("etRePassword", "re_password", "Re-enter", "cPassword"), never
+ * inside one ("restorePassword", "securePassword").
+ */
+private fun reEntered(text: String): Boolean {
+    val words = text.split(WORD_SPLIT).map { it.lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+    return words.indices.any { i ->
+        val word = words[i]
+        word.startsWith("repass") || word.startsWith("repwd") || word.startsWith("cpass") ||
+            (word == "re" && words.getOrNull(i + 1)?.let { next -> next.startsWith("pass") || next == "pwd" || next == "enter" } == true) ||
+            (word == "c" && words.getOrNull(i + 1)?.let { next -> next.startsWith("pass") || next == "pwd" } == true)
+    }
+}
+
+/** A label that says [words] and names a password ("Confirm password"), or is the word alone ("Confirm"). */
+private fun labelSays(label: String, words: List<String>): Boolean {
+    val text = normalizeToken(label)
+    return words.any { it in text } && (PASSWORD_WORDS.any { it in text } || text in words)
+}
+
+/**
  * Named as a confirmation (password_confirmation, password2, "Re-enter password"), which only follows the new
- * password it repeats. A web field's placeholder or aria-label counts too, since many sign-up pages name no field.
+ * password it repeats. Many sign-up screens and pages name no field, so what the field shows counts too: a native
+ * hint, a web placeholder, label or aria-label. A label must also name a password (or be the word alone), and only a
+ * name may end in "2" ("Step 2" is no confirmation).
  */
 private fun confirmsPassword(item: FormItem): Boolean {
     if (namesOf(item).any { name -> CONFIRM_WORDS.any { it in name } || name.endsWith("2") }) return true
-    if (!item.web) return false
-    return listOfNotNull(item.attrs["placeholder"], item.attrs["aria-label"], item.node.hintText).map(::normalizeToken)
-        .any { label -> CONFIRM_WORDS.any { it in label } }
+    val raw = (if (item.web) listOfNotNull(item.attrs["name"], item.attrs["id"]) else listOfNotNull(item.node.idEntry)) + labelsOf(item)
+    if (raw.any(::reEntered)) return true
+    return labelsOf(item).any { labelSays(it, CONFIRM_WORDS + CONFIRM_WORDS_ABROAD) }
 }
 
-private fun kindOf(item: FormItem): PasswordKind {
+/** New, current or plain, by hint and name; [labels] also reads what the field shows ("Old password"). */
+private fun kindOf(item: FormItem, labels: Boolean): PasswordKind {
     if ("newpassword" in item.norm) return PasswordKind.NEW
     if ("currentpassword" in item.norm) return PasswordKind.CURRENT
     val names = namesOf(item)
+    val shown = if (labels) labelsOf(item) else emptyList()
     return when {
-        names.any { name -> NEW_WORDS.any { it in name } || name.endsWith("2") } -> PasswordKind.NEW
-        names.any { name -> CURRENT_WORDS.any { it in name } } -> PasswordKind.CURRENT
+        names.any { name -> NEW_WORDS.any { it in name } || name.endsWith("2") } ||
+            shown.any { labelSays(it, NEW_WORDS + CONFIRM_WORDS_ABROAD) } -> PasswordKind.NEW
+        names.any { name -> CURRENT_WORDS.any { it in name } } || shown.any { labelSays(it, CURRENT_WORDS) } -> PasswordKind.CURRENT
         else -> PasswordKind.PLAIN
     }
 }
@@ -191,7 +229,8 @@ private fun kindOf(item: FormItem): PasswordKind {
  * unambiguously are accepted: a lone field, registration (password + confirmation), or change (current + new + confirmation).
  */
 private fun splitPasswords(secrets: List<FormItem>): Pair<FormItem?, List<FormItem>>? {
-    val kinds = secrets.map(::kindOf)
+    // A lone field reads by its hint and name only: a login box whose placeholder says "new" is still a login.
+    val kinds = secrets.map { kindOf(it, labels = secrets.size > 1) }
     return when (secrets.size) {
         1 -> if (kinds[0] == PasswordKind.NEW) Pair(null, secrets) else Pair(secrets[0], emptyList())
         2 -> when {
@@ -212,8 +251,11 @@ private fun splitPasswords(secrets: List<FormItem>): Pair<FormItem?, List<FormIt
  * by hint, resource id or hint text: a sign-up (password and its confirmation) or a change (current, new, confirmation).
  * Two unnamed fields stay unread: they could be either.
  */
-private fun nativeSplit(secrets: List<FormItem>): Pair<FormItem?, List<FormItem>>? = when (secrets.size) {
-    1 -> if (secrets[0].role == FieldRole.NEW_PASSWORD) Pair(null, secrets) else Pair(secrets[0], emptyList())
+private fun nativeSplit(secrets: List<FormItem>): Pair<FormItem?, List<FormItem>>? = when {
+    secrets.size == 1 -> if (secrets[0].role == FieldRole.NEW_PASSWORD) Pair(null, secrets) else Pair(secrets[0], emptyList())
+    // A box the app marked as a new password, then an unnamed one: its repeat. The save checks that both match.
+    secrets.size == 2 && secrets[0].role == FieldRole.NEW_PASSWORD && kindOf(secrets[1], labels = true) == PasswordKind.PLAIN ->
+        Pair(null, secrets)
     else -> splitPasswords(secrets)
 }
 

@@ -181,6 +181,59 @@ class LoginFormClassifierTest {
         assertEquals(0, login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "new_password")))!!.password)
     }
 
+    @Test fun nativeNewPasswordThenAnUnnamedRepeat() {
+        val form = login(appScreen(appInput(0, EMAIL_INPUT), appInput(1, PASSWORD_INPUT, hints = listOf("newPassword")),
+            appInput(2, PASSWORD_INPUT)))!!
+        assertEquals(listOf(1, 2), form.newPasswords); assertNull(form.password); assertEquals(0, form.username)
+        listOf("conf_password", "password_verification", "cpassword", "cPassword", "passconf").forEach {
+            assertEquals(it, listOf(0, 1), login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "password"),
+                appInput(1, PASSWORD_INPUT, idEntry = it)))!!.newPasswords)
+        }
+    }
+
+    @Test fun wordsInsideOtherWordsAreNoConfirmation() {
+        // A bank's second secret ("securePassword", "storePassword") is no repeat box, in an app or on a page.
+        listOf("securePassword", "restorePassword", "storepassword").forEach {
+            assertNull(it, login(appScreen(appInput(0, PASSWORD_INPUT, idEntry = "password"), appInput(1, PASSWORD_INPUT, idEntry = it))))
+            assertNull(it, login(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
+                htmlInput(1, type = "password", name = it))), browser = true))
+        }
+        // A label must name a password, and only a name may end in "2".
+        assertNull(login(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
+            htmlInput(1, type = "password", ariaLabel = "Verify with your PIN"))), browser = true))
+        assertNull(login(appScreen(appInput(0, PASSWORD_INPUT, hint = "Password"), appInput(1, PASSWORD_INPUT, hint = "MPIN (step 2)"))))
+        // A lone login box reads by its name and hint, never by its placeholder.
+        assertEquals(0, login(webPage(htmlForm(htmlInput(0, type = "email"),
+            htmlInput(1, type = "password", placeholder = "New password? Choose one"))), browser = true)!!.username)
+        assertEquals(1, login(webPage(htmlForm(htmlInput(0, type = "email"),
+            htmlInput(1, type = "password", placeholder = "New password? Choose one"))), browser = true)!!.password)
+    }
+
+    @Test fun confirmationLabelsInOtherLanguages() {
+        listOf("Passwort wiederholen", "Repetir contraseña", "Confirmar contraseña", "Confirmez le mot de passe",
+            "Ripeti la password", "Herhaal wachtwoord").forEach {
+            assertEquals(it, listOf(1, 2), login(appScreen(appInput(0, EMAIL_INPUT), appInput(1, PASSWORD_INPUT, hint = "x"),
+                appInput(2, PASSWORD_INPUT, hint = it)))!!.newPasswords)
+        }
+    }
+
+    @Test fun mixedAppAndWebViewScreens() {
+        // A native sign-up beside a WebView (an ad, say) is still the app's own sign-up.
+        val native = login(appScreen(appInput(0, EMAIL_INPUT), appInput(1, PASSWORD_INPUT, hints = listOf("newPassword")),
+            webPage(domain = "ads.example.com")))!!
+        assertEquals(listOf(1), native.newPasswords); assertNull(native.origin)
+        // A WebView page asking for a new password, even in a hidden box, still spoils the screen.
+        assertNull(login(appScreen(appInput(0, EMAIL_INPUT), appInput(1, PASSWORD_INPUT),
+            webPage(htmlForm(htmlInput(2, type = "password", autocomplete = "new-password", visible = false))))))
+    }
+
+    @Test fun theUnverifiedFallbackReadsANativeSignUpButTheServiceDropsIt() {
+        // The service's loginAnswer gives such a page no suggestion and no save (LoginSavePlanTest).
+        val form = classifyLoginForm(listOf(appScreen(appInput(0, PASSWORD_INPUT, hints = listOf("newPassword"), focused = true))),
+            browser = false, lenient = true)!!
+        assertEquals(listOf(0), form.newPasswords); assertNull(form.origin)
+    }
+
     @Test fun anAppWebViewPageStillGetsOneCurrentPasswordAtMost() {
         assertNull(login(appScreen(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
             htmlInput(1, type = "password", name = "password_confirmation"))))))
@@ -394,10 +447,14 @@ class LoginFormClassifierTest {
         val byPlaceholder = login(webPage(htmlForm(htmlInput(0, type = "email"), htmlInput(1, type = "password", placeholder = "Password"),
             htmlInput(2, type = "password", placeholder = "Confirm password"))), browser = true)!!
         assertNull(byPlaceholder.password); assertEquals(listOf(1, 2), byPlaceholder.newPasswords); assertEquals(0, byPlaceholder.username)
+        val byLabel = login(webPage(htmlForm(htmlInput(0, type = "password"),
+            FormNode(1, htmlTag = "input", htmlAttributes = mapOf("type" to "password", "label" to "Confirm password"))
+        )), browser = true)!!
+        assertEquals(listOf(0, 1), byLabel.newPasswords)
         val byAriaLabel = login(webPage(htmlForm(htmlInput(0, type = "password"),
             htmlInput(1, type = "password", ariaLabel = "Re-enter your password"))), browser = true)!!
         assertEquals(listOf(0, 1), byAriaLabel.newPasswords)
-        listOf("repassword", "reenter_password").forEach {
+        listOf("repassword", "reenter_password", "re-password").forEach {
             assertEquals(it, listOf(0, 1), login(webPage(htmlForm(htmlInput(0, type = "password", name = "password"),
                 htmlInput(1, type = "password", name = it))), browser = true)!!.newPasswords)
         }

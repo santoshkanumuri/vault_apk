@@ -189,6 +189,12 @@ internal fun autofillTextOf(structure: AssistStructure, id: AutofillId): CharSeq
     return null
 }
 
+/**
+ * How long a login suggestion made while the user is in another field of the form stays usable. Android won't ask
+ * again when they reach the login fields, and a long sign-up form can take minutes. The request holds field ids only.
+ */
+private const val ELSEWHERE_LOGIN_LIFETIME_MS = 15 * 60_000L
+
 /** A login's "Unlock to choose a login" suggestion: the dataset, the fields it covers and its parts for a keyboard unlock. */
 private class LoginUnlock(val dataset: Dataset.Builder, val fieldIds: List<AutofillId>, val sender: android.content.IntentSender,
     val menu: android.widget.RemoteViews, val inline: InlinePresentation?)
@@ -276,8 +282,6 @@ class VaultAutofillService : AutofillService() {
              * the request.
              */
             fun loginDataset(login: LoginFillRequest, keyboard: Boolean, cleanups: MutableList<() -> Unit>): LoginUnlock {
-                // The Vault codes tile can suggest this app's codes without Usage access. Package and time only, in memory.
-                RecentAutofillApps.record(destination, browser, packageName, SystemClock.elapsedRealtime())
                 val token = PendingLoginFills.put(login)
                 cleanups += { PendingLoginFills.remove(token) }
                 val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.autofill.$token")
@@ -292,7 +296,9 @@ class VaultAutofillService : AutofillService() {
                 fieldIds.forEach { dataset.presentField(it, null, presentation, inline) }
                 return LoginUnlock(dataset, fieldIds, pendingIntent.intentSender, presentation, inline)
             }
-            if (!loginForm) {
+            // An app's own sign-up screen, the user in one of its login fields: the login part of the answer is its save.
+            val saveOnlyHere = !elsewhere && answer != null && !answer.offerLogin && answer.watchSave
+            if (!loginForm || saveOnlyHere) {
                 // A checkout can hold card and address fields: each kind gets its own dataset, and Android shows the
                 // one that covers the focused field.
                 val datasets = ArrayList<Dataset>()
@@ -311,7 +317,7 @@ class VaultAutofillService : AutofillService() {
                     datasets += fromCopy
                     // Fallback only: without a device copy, offer an unlock that leads to the profile picker.
                     if (fromCopy.isEmpty() && copy.isEmpty() && vault && AutofillPreferences.offerLockedProfiles(this) &&
-                        lockedProfileOfferWorthwhile(profileIds.values, loginForm))
+                        lockedProfileOfferWorthwhile(profileIds.values, loginForm = false))
                         lockedProfileDataset(structure, browser, destination, identity, inlineRequest, cleanups)?.let(datasets::add)
                     // Offer to save what is typed here, only where Nuvori can tell what is already saved: with the device
                     // copy, the save sheet stays away when every value is saved (shared rule, SPEC 3). Never on a form with
@@ -324,11 +330,21 @@ class VaultAutofillService : AutofillService() {
                  * number on a checkout that also makes an account). Android asks again for the login fields only when no
                  * answer named them, and after an empty answer it asks for no field of this screen at all, and only the
                  * last answer's SaveInfo is ever used. So this answer carries the login too: its suggestion over its own
-                 * fields and its save, as the answer for the login fields would.
+                 * fields and its save, as the answer for the login fields would. A lone account box (a newsletter or
+                 * contact form's e-mail) is left to its own request, as before.
                  */
-                val withLogin = elsewhere && answer != null
-                val loginHere = if (withLogin && answer?.offerLogin == true) loginDataset(requireNotNull(fill), keyboard = false, cleanups) else null
+                val withLogin = answer != null && (saveOnlyHere || (elsewhere &&
+                    (fill?.password != null || fill?.otp != null || !fill?.newPasswords.isNullOrEmpty())))
+                val loginHere = if (withLogin && answer?.offerLogin == true) {
+                    val login = requireNotNull(fill)
+                    if (login.otp != null) rememberKeyboardSignIn(destination, identity)
+                    // The user may take a while to reach the login fields; the request holds field ids only.
+                    loginDataset(login.copy(expiresAt = SystemClock.elapsedRealtime() + ELSEWHERE_LOGIN_LIFETIME_MS),
+                        keyboard = false, cleanups)
+                } else null
                 if (datasets.isNotEmpty() || profileSave != null || withLogin) {
+                    // The Vault codes tile can suggest this app's codes without Usage access. Package and time only, in memory.
+                    if (saveOnlyHere) RecentAutofillApps.record(destination, browser, packageName, SystemClock.elapsedRealtime())
                     cancellationSignal.setOnCancelListener { cleanups.forEach { it() } }
                     return@runCatching FillResponse.Builder().apply {
                         datasets.forEach { addDataset(it) }
@@ -339,6 +355,7 @@ class VaultAutofillService : AutofillService() {
                 }
             }
             if (fill == null || answer == null || elsewhere) return@runCatching null
+            RecentAutofillApps.record(destination, browser, packageName, SystemClock.elapsedRealtime())
             if (fill.otp != null) rememberKeyboardSignIn(destination, identity)
             val response = FillResponse.Builder()
             val cleanups = ArrayList<() -> Unit>()

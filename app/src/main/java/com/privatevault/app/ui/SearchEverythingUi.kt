@@ -285,6 +285,7 @@ internal fun SearchEverythingPanel(
     onGoTo: (SearchGoTo) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    copy: ((String, String) -> Unit)? = null,
 ) {
     val results = remember(index, query, from) { EverythingSearch.search(index.docs, query, from) }
     // A type with no results left shows All.
@@ -338,7 +339,7 @@ internal fun SearchEverythingPanel(
                     if (recent.isNotEmpty()) {
                         item(key = "recent-head") { GroupHead(stringResource(R.string.search_recently_opened), null) }
                         items(recent, key = { "recent:" + it.key }) { doc ->
-                            index.hit(doc)?.let { hit -> SearchRow(hit, "") { open(doc) } }
+                            index.hit(doc)?.let { hit -> SearchRow(hit, "", copy) { open(doc) } }
                         }
                     }
                     // What search finds is behind the heading's (i), not a line under the grid.
@@ -362,7 +363,7 @@ internal fun SearchEverythingPanel(
                     val total = group.docs.size
                     item(key = "head:" + kind.name) { GroupHead(stringResource(kind.labelRes), total) }
                     items(group.docs.take(rows), key = { it.key }) { doc ->
-                        index.hit(doc)?.let { hit -> SearchRow(hit, query) { open(doc) } }
+                        index.hit(doc)?.let { hit -> SearchRow(hit, query, copy) { open(doc) } }
                     }
                     if (rows < total) item(key = "more:" + kind.name) {
                         val label = stringResource(kind.labelRes)
@@ -456,12 +457,20 @@ private fun GroupHead(label: String, count: Int?, info: SettingsInfo? = null) {
     }
 }
 
-/** One result: its mark, its name and one line under it with the typed words marked, and a chevron. */
+/**
+ * One result: its mark, its name and one line under it with the typed words marked, and a chevron. With [copy], an
+ * item that has something to copy gets a copy button in place of the chevron, and a code shows its live code
+ * (SearchResultCopy.kt).
+ */
 @Composable
-private fun SearchRow(hit: SearchHit, query: String, onClick: () -> Unit) {
+private fun SearchRow(hit: SearchHit, query: String, copy: ((String, String) -> Unit)?, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val mark = SpanStyle(background = scheme.primaryContainer, color = scheme.onPrimaryContainer)
     val title = hit.doc.title.ifBlank { stringResource(R.string.codes_tile_untitled) }
+    val entry = hit.entry
+    val copyKind = if (copy != null && entry != null) searchCopyFor(entry) else null
+    val live = if (copyKind == SearchCopy.CODE && entry != null) rememberSearchLiveCode(entry) else null
+    val copyNow = if (copyKind != null && entry != null && copy != null) rememberSearchCopy(entry, copyKind, copy) else null
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -475,10 +484,12 @@ private fun SearchRow(hit: SearchHit, query: String, onClick: () -> Unit) {
                 if (hit.doc.passkey) PasskeyMark()
                 if (hit.doc.mostUsed) MostUsedBadge()
             }
-            if (hit.doc.subtitle.isNotBlank()) Text(marked(hit.doc.subtitle, query, mark), style = MaterialTheme.typography.bodySmall,
+            if (live != null && copyNow != null) SearchCodeLine(live, marked(hit.doc.subtitle, query, mark), copyNow)
+            else if (hit.doc.subtitle.isNotBlank()) Text(marked(hit.doc.subtitle, query, mark), style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = .7f),
+        if (copyKind != null && copyNow != null) SearchCopyButton(title, copyKind, live, copyNow)
+        else Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = .7f),
             modifier = Modifier.size(18.dp))
     }
 }

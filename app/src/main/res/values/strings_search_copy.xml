@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-tap copy in search results (SearchResultCopy.kt). -->
+<resources>
+    <string name="search_copy_password">Copy password for %1$s</string>
+    <string name="search_copy_card_number">Copy card number for %1$s</string>
+    <string name="search_copy_answer">Copy answer for %1$s</string>
+    <string name="search_copy_code">Copy code for %1$s</string>
+    <string name="search_copy_code_value">Copy code for %1$s, %2$s</string>
+</resources>

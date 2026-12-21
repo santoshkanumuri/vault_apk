@@ -715,7 +715,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources), mostUsed, passkeyLogins)
         }
         SearchEverythingPanel(index, searchText, { searchText = it }, searchType, { searchType = it }, searchFrom, atTop,
-            onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier)
+            onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier, copy = onCopySecret)
     }
     // Leaving Settings, however it closes, drops a passkey, site or answer search was about to show there.
     LaunchedEffect(showSettings) { if (!showSettings) SearchReveal.target = null }

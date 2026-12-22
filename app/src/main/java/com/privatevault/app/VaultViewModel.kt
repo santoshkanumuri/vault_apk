@@ -1314,6 +1314,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _trash.value = emptyList()
         _passkeyTrash.value = emptyList()
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
+        // Cover pictures in lists are decoded photos: they never outlive the open vault.
+        CoverThumbnails.clear()
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
         _localSyncDevice.value = null
@@ -1779,8 +1781,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     lockedSyncStore.photoBlobs, photoStore).setCover(photo, key)
             }
         } finally { key.fill(0) }
+        // Chosen here: lists on this phone may show it, however old the photo (CoverRules.listed).
+        CoverListSetting.markChosen(getApplication<Application>(), photo.id)
         refresh()
         notify("Cover photo set", StatusKind.SUCCESS)
+    }
+
+    /** Show in lists: a cover from before covers in lists, chosen again on this phone. Nothing syncs. */
+    fun showCoverInLists(photo: VaultPhoto) {
+        CoverListSetting.markChosen(getApplication<Application>(), photo.id)
+        notify(getApplication<Application>().getString(R.string.covers_shown_in_lists), StatusKind.SUCCESS)
     }
 
     fun transformPhoto(photo: VaultPhoto, rotateDegrees: Float = 0f, crop: com.privatevault.app.security.PhotoCrop? = null) = securedLaunch("Couldn't update that photo.") {

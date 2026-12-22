@@ -109,14 +109,21 @@ internal fun MiniCardSwatch(color: Long, modifier: Modifier = Modifier, width: D
 }
 
 /**
- * Leading visual for an item: card swatch for cards; a login's or code's website icon ([CodeAvatar]); otherwise a
- * letter avatar in the shared tint.
+ * Leading visual for an item: card swatch for cards; a login's or code's website icon ([CodeAvatar]); the cover the
+ * owner chose for a note, contact details or a security question ([rememberCoverPicture]); otherwise a letter avatar
+ * in the shared tint.
  */
 @Composable
-internal fun EntryLeading(entry: VaultEntry, size: Dp = 36.dp) = when (entry.type) {
-    EntryType.CARD -> Box(Modifier.size(size), contentAlignment = Alignment.Center) { MiniCardSwatch(entry.color, width = size) }
-    EntryType.AUTHENTICATOR -> CodeAvatar(entry, size = size)
-    else -> NuvoriAvatar(entry.title, size = size, site = if (entry.type == EntryType.PASSWORD) com.privatevault.app.security.loginIconSite(entry) else null)
+internal fun EntryLeading(entry: VaultEntry, size: Dp = 36.dp) {
+    when (entry.type) {
+        EntryType.CARD -> Box(Modifier.size(size), contentAlignment = Alignment.Center) { MiniCardSwatch(entry.color, width = size) }
+        EntryType.AUTHENTICATOR -> CodeAvatar(entry, size = size)
+        else -> {
+            val cover = rememberCoverPicture(entry)
+            if (cover != null) CoverTile(cover, size)
+            else NuvoriAvatar(entry.title, size = size, site = if (entry.type == EntryType.PASSWORD) com.privatevault.app.security.loginIconSite(entry) else null)
+        }
+    }
 }
 
 @Composable

@@ -1551,7 +1551,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var selectedPhoto by remember { mutableStateOf<VaultPhoto?>(null) }
+    // Only the open photo's id: Rotate, Crop, Set as cover and sync change its record, so the viewer gets the current one.
+    var openPhotoId by remember(item.entry.id) { mutableStateOf<String?>(null) }
     var showingPhotos by remember(item.entry.id) { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (viewModel.pickerReturned(PickerAction.PHOTO, uri) && uri != null) viewModel.addPhoto(item.entry.id, uri) else viewModel.touch()
@@ -1753,7 +1754,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                             item.groups.map { it.id }.toSet())
                     },
                     onLink = { pendingLink = it },
-                    photo = { id -> NoteInlinePhoto(item.photos.firstOrNull { it.id == id }, viewModel) { selectedPhoto = it } })
+                    photo = { id -> NoteInlinePhoto(item.photos.firstOrNull { it.id == id }, viewModel) { openPhotoId = it.id } })
             }
             // Photos placed in a note's text show there; the strip keeps the rest.
             val placed = if (note?.source == RichNoteSource.RICH) RichNotes.placedPhotoIds(note.document).toSet() else emptySet()
@@ -1772,7 +1773,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(stripPhotos.sortedByDescending { it.isCover }, key = { it.id }) { photo ->
-                            EncryptedPhoto(photo, viewModel) { selectedPhoto = photo }
+                            EncryptedPhoto(photo, viewModel) { openPhotoId = photo.id }
                         }
                     }
                 }
@@ -1810,7 +1811,10 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         confirmButton = { DeleteButton(onClick = { viewModel.deleteEntry(item); confirmDelete = false; close() }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
-    selectedPhoto?.let { photo -> PhotoViewer(photo, viewModel, { selectedPhoto = null }) }
+    val openPhoto = com.privatevault.app.photos.ViewerRules.shown(item.photos, openPhotoId) { it.id }
+    if (openPhoto != null) PhotoViewer(openPhoto, viewModel, { openPhotoId = null })
+    // A photo deleted elsewhere closes the viewer for good, so it can't open by itself later.
+    else if (openPhotoId != null) LaunchedEffect(openPhotoId) { openPhotoId = null }
     if (showingPhotos) ShowPhotos(item.photos, viewModel) { showingPhotos = false }
 }
 
@@ -1831,32 +1835,40 @@ private fun EncryptedPhoto(photo: VaultPhoto, viewModel: VaultViewModel, open: (
 
 @Composable
 internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: () -> Unit) {
-    var revision by remember { mutableIntStateOf(0) }
-    var cropping by remember { mutableStateOf(false) }
+    // A new picture (its file name changes with every Rotate and Crop) starts fitted, with cropping over.
+    var cropping by remember(photo.encryptedFileName) { mutableStateOf(false) }
     var crop by remember { mutableStateOf(com.privatevault.app.security.PhotoCrop()) }
     var edgeControls by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // A cover from before covers in lists, on a note, contact details or a security question: Show in lists.
     val viewerEntries by viewModel.entries.collectAsStateWithLifecycle()
     val viewerContext = LocalContext.current
     val coverType = viewerEntries.firstOrNull { it.entry.id == photo.entryId }?.entry?.type
     val coverWaits = coverType != null && com.privatevault.app.photos.CoverRules.showsCover(coverType.name) &&
         CoverListSetting.waits(viewerContext, photo)
-    val bytes = remember(photo.id, revision) { viewModel.loadPhoto(photo) }
+    val bytes = remember(photo.id, photo.encryptedFileName) { viewModel.loadPhoto(photo) }
     val bitmap = remember(bytes) { bytes?.let { runCatching { decodePhoto(it, 4096) }.getOrNull() } }
     DisposableEffect(bytes) { onDispose { bytes?.fill(0) } }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var scale by remember(photo.encryptedFileName) { mutableFloatStateOf(1f) }
+    var offset by remember(photo.encryptedFileName) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val transformState = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 5f)
         offset += pan
     }
     val scope = rememberCoroutineScope()
-    fun transform(rotation: Float = 0f, region: com.privatevault.app.security.PhotoCrop? = null) {
+    // The photo's record as the vault holds it now, which a tap can see a moment before this screen redraws.
+    fun newest(): VaultPhoto? = viewModel.entries.value.firstOrNull { it.entry.id == photo.entryId }?.photos?.firstOrNull { it.id == photo.id }
+    // One edit at a time, each starting from the picture on screen.
+    fun edit(start: (VaultPhoto) -> kotlinx.coroutines.Job) {
+        val current = newest() ?: return
+        if (!com.privatevault.app.photos.ViewerRules.mayEdit(busy, photo.encryptedFileName, current.encryptedFileName)) return
         busy = true
-        val job = viewModel.transformPhoto(photo, rotation, region)
-        scope.launch { job.join(); revision++; scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero; cropping = false; busy = false }
+        val job = start(current)
+        scope.launch { job.join(); cropping = false; busy = false }
     }
+    fun transform(rotation: Float = 0f, region: com.privatevault.app.security.PhotoCrop? = null) =
+        edit { viewModel.transformPhoto(it, rotation, region) }
     val back: () -> Unit = { if (!busy) { if (cropping) cropping = false else close() } }
     val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
@@ -1895,12 +1907,17 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
                         if (coverWaits) SettingsSecondaryButton(stringResource(R.string.covers_show_in_lists),
                             { viewModel.showCoverInLists(photo) }, enabled = !busy, fill = false)
                         else SettingsSecondaryButton(stringResource(if (photo.isCover) R.string.p2e_cover_photo else R.string.p2e_set_as_cover),
-                            { viewModel.setCoverPhoto(photo) }, enabled = !busy && !photo.isCover, fill = false)
-                        SettingsDangerButton(stringResource(R.string.delete), { viewModel.deletePhoto(photo); close() }, enabled = !busy, fill = false)
+                            { edit { viewModel.setCoverPhoto(it) } }, enabled = !busy && !photo.isCover, fill = false)
+                        SettingsDangerButton(stringResource(R.string.delete), { confirmDelete = true }, enabled = !busy, fill = false)
                     }
                 }
             }
         }
+        if (confirmDelete) PhotoDeleteDialog(photo.id, viewerEntries.firstOrNull { it.entry.id == photo.entryId }?.entry,
+            enabled = !busy, onCancel = { confirmDelete = false }, onDelete = {
+                // Once, even when tapped twice.
+                if (confirmDelete) { confirmDelete = false; newest()?.let { viewModel.deletePhoto(it) }; close() }
+            })
     }
 }
 

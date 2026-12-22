@@ -280,6 +280,25 @@ class DetailLayoutTest {
             compose.onNodeWithText("Delete").isDisplayed() && delete.bottom <= safeWindow.bottom)
     }
 
+    @Test fun deletingAPhotoAsksFirst() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
+        val model = VaultViewModel(app)
+        val closed = mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme { PhotoViewer(VaultPhoto(entryId = "example", encryptedFileName = "missing"), model) { closed.value = true } }
+        }
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete this photo?").assertIsDisplayed()
+        compose.runOnIdle { assertTrue("Delete must wait for the answer", !closed.value) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Delete this photo?").assertDoesNotExist()
+        compose.runOnIdle { assertTrue("Cancel must keep the photo open", !closed.value) }
+        compose.onNodeWithText("Delete").performClick()
+        // The dialog's own Delete is the last one.
+        compose.onAllNodesWithText("Delete").onLast().performClick()
+        compose.runOnIdle { assertTrue(closed.value) }
+    }
+
     @Test fun groupDeleteActionStaysAboveTheBottomEdge() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
         val model = VaultViewModel(app)

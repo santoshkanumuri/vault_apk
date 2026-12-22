@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick copy starts with the app you came from (QuickCopyForApp.kt). -->
+<resources>
+    <string name="quick_copy_for_app">For %1$s</string>
+    <string name="quick_copy_other_passwords">Other passwords</string>
+    <string name="quick_copy_other_cards">Other cards</string>
+    <string name="quick_copy_other_questions">Other questions</string>
+    <string name="quick_copy_other_codes">Other codes</string>
+</resources>

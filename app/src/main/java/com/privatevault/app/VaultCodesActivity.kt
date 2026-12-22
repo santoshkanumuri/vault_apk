@@ -152,6 +152,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var savingId by mutableStateOf<String?>(null)
     private var authentication: Job? = null
     private var suggestedApp: String? = null
+    /** The app's name for Quick copy's "For Splitwise" group; in memory only, like [suggestedApp]. */
+    private var suggestedAppLabel: String? = null
     /** Codes tile: the login just filled with a linked code (RecentLoginFills), so its code is suggested first. Id only. */
     private var justFilledLogin: String? = null
     private var loginFill: LoginFillRequest? = null
@@ -270,6 +272,7 @@ class VaultCodesActivity : FragmentActivity() {
             if (loginFill == null) { dismissPicker(); return }
         } else {
             suggestedApp = recentCodeApp(this)
+            suggestedAppLabel = suggestedApp?.let(::appLabel)?.trim()?.takeIf { it.isNotEmpty() }
             justFilledLogin = RecentLoginFills.peek(android.os.SystemClock.elapsedRealtime())?.entryId
         }
         setContent {
@@ -528,6 +531,7 @@ class VaultCodesActivity : FragmentActivity() {
         entries = emptyList()
         signInReminder = null
         suggestedApp = null
+        suggestedAppLabel = null
         justFilledLogin = null
         loginFill = null
         profileFill = null
@@ -1138,7 +1142,7 @@ class VaultCodesActivity : FragmentActivity() {
                         FillContent()
                     } else if (unlocked) {
                         val notificationsOn = remember { QuickCopySession.canNotify(applicationContext) }
-                        VaultQuickAccessContent(entries, suggestedApp, notificationsOn, usage, justFilledLogin, ::copy)
+                        VaultQuickAccessContent(entries, suggestedApp, notificationsOn, usage, justFilledLogin, suggestedAppLabel, ::copy)
                     } else {
                         UnlockContent(password, { password = it }, submit) { password = ""; authenticate(null) }
                     }

@@ -1778,6 +1778,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     tagLabels.forEach { tagName -> TagChip(tagName, openTag?.let { open -> { open(tagName) } }) }
                 } }
             }
+            item(key = "on-your-devices") { OnYourDevicesLine(item.entry.id, item.entry.updatedAt, viewModel) }
         }
     }
     }

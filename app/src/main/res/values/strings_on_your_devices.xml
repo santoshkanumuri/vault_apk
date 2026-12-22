@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "On your devices" at the end of an item's details (sync/ItemDevices.kt, ui/OnYourDevicesUi.kt). The same
+     words as Windows src/text/on-your-devices.ts. -->
+<resources>
+    <string name="oyd_changed_here">Changed here %1$s</string>
+    <string name="oyd_changed_on">Changed on %1$s %2$s</string>
+    <string name="oyd_changed_elsewhere">Changed on another device %1$s</string>
+    <string name="oyd_all_devices">on all your devices</string>
+    <string name="oyd_on">on %1$s</string>
+    <plurals name="oyd_not_yet">
+        <item quantity="one">%1$s hasn\'t got it yet</item>
+        <item quantity="other">%1$s haven\'t got it yet</item>
+    </plurals>
+    <string name="oyd_not_checked">not checked yet on %1$s</string>
+    <string name="oyd_two_names">%1$s and %2$s</string>
+    <plurals name="oyd_device_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="oyd_unnamed">A paired device</string>
+    <string name="oyd_just_now">just now</string>
+    <string name="oyd_minutes_ago">%1$d min ago</string>
+    <string name="oyd_hours_ago">%1$d h ago</string>
+    <string name="oyd_on_date">on %1$s</string>
+    <string name="oyd_info_title">On your devices</string>
+    <string name="oyd_info_text">Each of your devices reports the changes it has applied when it syncs over Wi-Fi or Google Drive. This line compares those reports with this item\'s latest change.\n\nA device that hasn\'t reported yet reads \"not checked yet\". Removed devices and the watch aren\'t counted. Devices &amp; sync shows each device.</string>
+</resources>

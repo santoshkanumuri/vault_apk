@@ -280,6 +280,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** True while changes wait for new sync keys from the managing device ([com.privatevault.app.sync.EpochKeys]). */
     fun waitingForSyncKeys(): Boolean = lockedSyncStore.waitingForKeys()
 
+    /** "On your devices" for one item ([com.privatevault.app.sync.ItemDevicesRules]); null outside a sync group or while locked. */
+    internal suspend fun itemDevices(entryId: String, unnamed: String): com.privatevault.app.sync.ItemDevicesRules.Result? {
+        val vault = database ?: return null
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.sync.ItemDevicesReader.read(vault, lockedSyncStore.snapshot(), entryId, unnamed)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { null }
+    }
+
     internal fun deviceSyncCounts(deviceId: String): com.privatevault.app.sync.PeerSyncCounts {
         val mirror = lockedSyncStore.snapshot() ?: return com.privatevault.app.sync.PeerSyncCounts(0, 0, 0, 0)
         return com.privatevault.app.sync.peerSyncCounts(mirror.localDeviceId, deviceId,

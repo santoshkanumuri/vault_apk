@@ -96,7 +96,8 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
         val dataset = Dataset.Builder(menu).setId(PICKER_DATASET_ID).setAuthentication(picker.intentSender)
         listOfNotNull(request.username, request.password).forEach { dataset.presentField(it, null, menu, inline) }
         response.addDataset(dataset.build())
-        request.saveInfo()?.let(response::setSaveInfo)
+        // This answer replaces the one before it: keep a username step's delayed save, or the next page saves no account.
+        (request.saveInfo() ?: request.delayedUsernameSave())?.let(response::setSaveInfo)
         // Also stamps where and when this strip was built, so a code screen next can offer the picked login's code.
         response.setClientState(request.suggestionClientState(android.os.SystemClock.elapsedRealtime()))
         return response.build()

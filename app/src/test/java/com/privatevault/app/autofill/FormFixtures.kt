@@ -14,11 +14,11 @@ internal fun htmlForm(vararg children: FormNode) = FormNode(null, htmlTag = "for
 
 internal fun htmlInput(id: Int, type: String? = "text", name: String? = null, elementId: String? = null,
     autocomplete: String? = null, focused: Boolean = false, visible: Boolean = true, enabled: Boolean = true,
-    placeholder: String? = null, inputType: Int = 0, hints: List<String> = emptyList()) =
+    placeholder: String? = null, inputType: Int = 0, hints: List<String> = emptyList(), ariaLabel: String? = null) =
     FormNode(id, hints = hints, htmlTag = "input", inputType = inputType, hintText = placeholder, visible = visible,
         enabled = enabled, focused = focused,
         htmlAttributes = listOfNotNull(type?.let { "type" to it }, name?.let { "name" to it }, elementId?.let { "id" to it },
-            autocomplete?.let { "autocomplete" to it }).toMap())
+            autocomplete?.let { "autocomplete" to it }, ariaLabel?.let { "aria-label" to it }).toMap())
 
 internal fun appScreen(vararg children: FormNode) =
     FormNode(null, className = "android.widget.LinearLayout", children = children.toList())

@@ -216,6 +216,15 @@ internal class RichNoteEditorState(initial: RichNoteDocument, val source: RichNo
     /** Places a photo after the caret's line (spec note-photo-block.md, section 4). */
     fun insertPhoto(photoId: String) { if (RichNotes.isPhotoId(photoId)) insertAfterCaret(PhotoItem(photoId)) }
 
+    /** Puts a mention of an item at the caret of the focused text, and gives that text the keyboard back (spec note-mentions.md). */
+    fun insertMention(id: String, name: String) {
+        val target = items.firstOrNull { it.key == focusedKey } as? TextItem ?: items.filterIsInstance<TextItem>().last()
+        target.segment.insertMention(id, name)
+        focusedKey = target.key
+        focusedCell = null
+        focusRequest++
+    }
+
     /** Takes a photo out of the text (its draft was removed); the rest of the note stays as it is. */
     fun removePhoto(photoId: String) {
         val placed = items.filter { it is PhotoItem && it.photoId == photoId }

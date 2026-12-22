@@ -34,6 +34,11 @@ data class RichMarks(
     val color: NoteColor? = null,
     val bg: NoteColor? = null,
     val link: String? = null,
+    /**
+     * A mention of a vault item by its id (nuvori-build spec note-mentions.md). A mention span carries no other
+     * marks, and is never merged with the spans around it. Older apps drop the key and keep the text.
+     */
+    val item: String? = null,
 ) {
     val isPlain: Boolean get() = this == NONE
 
@@ -117,9 +122,26 @@ object RichNotes {
     /** The plain-text line of a photo placed in a note. */
     const val PHOTO_TEXT = "(photo)"
     private val PHOTO_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+    /** The longest name a mention writes into the note. */
+    const val MAX_MENTION_CHARS = 200
 
     /** A photo id a photo block may hold (photo ids are UUIDs). */
     fun isPhotoId(id: String?): Boolean = id != null && PHOTO_ID.matches(id)
+
+    /** An item id a mention may hold: the same rule as photo ids (item ids are UUIDs). */
+    fun isItemId(id: String?): Boolean = isPhotoId(id)
+
+    /**
+     * The name a mention of an item titled [title] writes into the note: clean text on one line, runs of spaces
+     * made one, at most [MAX_MENTION_CHARS] characters, "Untitled" when nothing is left (spec section 1).
+     */
+    fun mentionText(title: String): String {
+        val clean = sanitizeText(title).replace(Regex("[\\n\\t]"), " ").replace(Regex(" {2,}"), " ").trim()
+        if (clean.isEmpty()) return "Untitled"
+        if (clean.length <= MAX_MENTION_CHARS) return clean
+        val end = if (Character.isHighSurrogate(clean[MAX_MENTION_CHARS - 1])) MAX_MENTION_CHARS - 1 else MAX_MENTION_CHARS
+        return clean.substring(0, end).trimEnd()
+    }
 
     /** The ids of the photos placed in the document, in order, each once. */
     fun placedPhotoIds(document: RichNoteDocument): List<String> =
@@ -307,9 +329,12 @@ object RichNotes {
         for (raw in spans) {
             val span = RichSpan(sanitizeText(raw.text).replace('\n', ' '), raw.marks)
             if (span.text.isEmpty()) continue
-            val marks = span.marks.copy(link = sanitizeLink(span.marks.link))
+            // A mention keeps only its item: the chip draws its own style.
+            val marks = if (isItemId(span.marks.item)) RichMarks(item = span.marks.item)
+                else span.marks.copy(link = sanitizeLink(span.marks.link), item = null)
             val last = out.lastOrNull()
-            if (last != null && last.marks == marks) out[out.lastIndex] = RichSpan(last.text + span.text, marks)
+            // Mentions are never merged, not even two of the same item side by side.
+            if (last != null && last.marks == marks && marks.item == null) out[out.lastIndex] = RichSpan(last.text + span.text, marks)
             else out += RichSpan(span.text, marks)
         }
         return out
@@ -387,6 +412,7 @@ object RichNotes {
                 m.color?.let { addProperty("color", it.token) }
                 m.bg?.let { addProperty("bg", it.token) }
                 m.link?.let { addProperty("link", it) }
+                m.item?.let { addProperty("item", it) }
             })
         }
     }
@@ -438,7 +464,8 @@ object RichNotes {
                 bold = o.bool("bold") == true, italic = o.bool("italic") == true,
                 underline = o.bool("underline") == true, strike = o.bool("strike") == true,
                 code = o.bool("code") == true, color = NoteColor.fromToken(o.string("color")),
-                bg = NoteColor.fromToken(o.string("bg")), link = sanitizeLink(o.string("link"))))
+                bg = NoteColor.fromToken(o.string("bg")), link = sanitizeLink(o.string("link")),
+                item = o.string("item")?.takeIf(::isItemId)))
         }
     }
 
@@ -462,20 +489,37 @@ object RichNoteMerge {
     /** Above this many block pairs the middle parts are kept one after the other instead. */
     private const val MAX_PAIRS = 1_000_000
 
-    /** A block with the facts [combine] compares: an unformatted line, and its plain text. */
+    /**
+     * A block with the facts [combine] compares: an unformatted line, its plain text, and the block as an app without
+     * item mentions keeps it (the mentions' names as plain text; spec note-mentions.md, section 6).
+     */
     private class Keyed(val block: RichBlock) {
         val plainLine = block is TextBlock && block.kind == BlockKind.PARAGRAPH && block.spans.all { it.marks.isPlain }
         val text = RichNotes.plainText(RichNoteDocument(listOf(block))).trim()
+        val bare = withoutMentions(block)
+        val mentions = bare != block
+    }
+
+    private fun withoutMentions(block: RichBlock): RichBlock {
+        fun bare(spans: List<RichSpan>) = if (spans.none { it.marks.item != null }) spans
+            else RichNotes.normalizeSpans(spans.map { it.copy(marks = it.marks.copy(item = null)) })
+        return when (block) {
+            is TextBlock -> block.copy(spans = bare(block.spans))
+            is TableBlock -> block.copy(rows = block.rows.map { row -> row.map(::bare) })
+            else -> block
+        }
     }
 
     /**
-     * Two blocks are the same content when equal, or when one is an unformatted line (as an
-     * app without rich notes writes) that reads like the other's plain text.
+     * Two blocks are the same content when equal, when one is an unformatted line (as an app without rich notes
+     * writes) that reads like the other's plain text, or when one is the other as an app without mentions saved it.
      */
-    private fun matches(a: Keyed, b: Keyed) = a.block == b.block || (a.plainLine != b.plainLine && a.text == b.text)
+    private fun matches(a: Keyed, b: Keyed) = a.block == b.block || (a.mentions != b.mentions && a.bare == b.bare) ||
+        (a.plainLine != b.plainLine && a.text == b.text)
 
-    /** Of two matching blocks, the formatted one is kept. */
-    private fun pick(a: Keyed, b: Keyed): RichBlock = if (a.plainLine && !b.plainLine) b.block else a.block
+    /** Of two matching blocks, the formatted one, and the one that keeps its mentions, is kept. */
+    private fun pick(a: Keyed, b: Keyed): RichBlock =
+        if ((a.plainLine && !b.plainLine) || (!a.mentions && b.mentions && a.bare == b.bare)) b.block else a.block
 
     fun combine(current: RichNoteDocument, incoming: RichNoteDocument): RichNoteDocument {
         val a = RichNotes.normalize(current).blocks.map(::Keyed)

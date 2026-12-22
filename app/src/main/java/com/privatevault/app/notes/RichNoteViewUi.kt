@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -144,13 +143,9 @@ private fun RichTextBlockView(block: TextBlock, number: Int, palette: RichNotePa
 }
 
 @Composable
-private fun LinkedText(spans: List<RichSpan>, style: TextStyle, palette: RichNotePalette, onLink: (String) -> Unit, modifier: Modifier) {
-    val text = spansToAnnotated(spans, palette)
-    if (spans.none { it.marks.link != null }) Text(text, modifier, style = style)
-    else ClickableText(text, modifier, style = style) { offset ->
-        text.getStringAnnotations("link", offset, offset).firstOrNull()?.let { onLink(it.item) }
-    }
-}
+private fun LinkedText(spans: List<RichSpan>, style: TextStyle, palette: RichNotePalette, onLink: (String) -> Unit, modifier: Modifier) =
+    // Links and mention chips (NoteMentionsUi.kt).
+    RichSpansText(spans, style, palette, onLink, modifier)
 
 @Composable
 private fun RichTableView(table: TableBlock, palette: RichNotePalette, onLink: (String) -> Unit) {

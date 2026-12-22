@@ -196,6 +196,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.notes.LinkConfirmDialog
+import com.privatevault.app.notes.LocalNoteMentions
 import com.privatevault.app.notes.RichNoteFallbackNotice
 import com.privatevault.app.notes.RichNoteSource
 import com.privatevault.app.notes.RichNoteToolbar
@@ -1533,6 +1534,9 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     }
     val notePalette = rememberRichNotePalette()
     var pendingLink by remember(item.entry.id) { mutableStateOf<String?>(null) }
+    // Mentions: what a note's chips open, and the notes that mention this item (NoteMentionsDetailUi.kt).
+    val mentionLinks = rememberNoteMentionLinks(vaultEntries, viewModel, openEntry)
+    val mentionedIn = rememberMentionedIn(item.entry.id, vaultEntries)
     val detailContent: @Composable (PaddingValues) -> Unit = { contentPadding ->
     pendingLink?.let { link -> LinkConfirmDialog(link) { pendingLink = null } }
     Column(Modifier.fillMaxSize().padding(contentPadding).background(MaterialTheme.colorScheme.background)) {
@@ -1716,6 +1720,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     }
                 }
             }
+            mentionedInItems(mentionedIn, openEntry) { SectionTitle(it) }
             if (item.entry.type != EntryType.NOTE && item.entry.notes.isNotBlank()) {
                 item { SectionTitle(stringResource(R.string.notes)) }
                 item { PlainRow(stringResource(R.string.additional_details), item.entry.notes) }
@@ -1733,7 +1738,9 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         }
     }
     }
-    Box(modifier.background(MaterialTheme.colorScheme.background)) { detailContent(PaddingValues()) }
+    Box(modifier.background(MaterialTheme.colorScheme.background)) {
+        CompositionLocalProvider(LocalNoteMentions provides mentionLinks) { detailContent(PaddingValues()) }
+    }
     if (confirmDelete) AlertDialog(
         modifier = wideDialogModifier,
         properties = wideDialogProperties,

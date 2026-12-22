@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- After an encrypted backup was exported to a file: what went wrong with that file (BackupFile.kt). Each is shown as a notice, under 160 characters. -->
+<resources>
+    <string name="backup_file_unfinished">The backup wasn\'t finished, so that file won\'t open. Export it again.</string>
+    <string name="backup_file_different">The saved file doesn\'t match the backup, so it may not open. Export it again under a new name.</string>
+    <string name="backup_file_unreadable">Nuvori couldn\'t read the saved backup to check it. Export it again to another place.</string>
+</resources>

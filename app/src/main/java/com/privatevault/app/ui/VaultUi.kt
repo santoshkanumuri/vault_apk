@@ -2981,7 +2981,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 pendingBackupPassword = password.toCharArray(); password = ""
                 pendingBackupKit = withKit
                 viewModel.externalFlowActive = true
-                if (action == "export") export.launch("nuvori.pvault") else restore.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+                if (action == "export") export.launch(com.privatevault.app.backup.backupFileName(java.time.LocalDate.now())) else restore.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
             }
             action = null
         }, enabled = if (action == "restore" && restoreWithKit) recoveryKitTypingReady(password) else password.isNotEmpty()) { Text(when {

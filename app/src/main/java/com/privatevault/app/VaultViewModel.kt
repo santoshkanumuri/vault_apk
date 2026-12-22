@@ -2864,11 +2864,29 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             // Authenticate before opening/truncating the chosen destination.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
-            val output = requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "w"))
             val vaultKey = requireNotNull(sessionKey)
             // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
             val kit = sealingKit(vaultKey)
-            output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, vaultKey, kit) }
+            val resolver = getApplication<Application>().contentResolver
+            // The chosen file may be an older, larger backup: nothing of it may stay behind the new one.
+            val output = com.privatevault.app.backup.MeasuredOutput(com.privatevault.app.backup.openEmptied { mode -> resolver.openOutputStream(uri, mode) })
+            try {
+                output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, vaultKey, kit) }
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException || failure is IllegalArgumentException) throw failure
+                throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_unfinished))
+            }
+            // Only a file that reads back whole counts as a backup (Home's backup reminder and Ways back in).
+            val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.backup.checkBackupFile(output.length, output.sha256()) { resolver.openInputStream(uri) }
+            }
+            when (state) {
+                com.privatevault.app.backup.BackupFileState.WHOLE -> Unit
+                com.privatevault.app.backup.BackupFileState.DIFFERENT ->
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_different))
+                com.privatevault.app.backup.BackupFileState.UNREADABLE ->
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_unreadable))
+            }
             com.privatevault.app.backup.BackupNudgeStore.exported(getApplication())
             notify(kit?.let { kitText(R.string.recovery_kit_backup_created, kitIdText(it.id)) } ?: "Encrypted backup created.", StatusKind.SUCCESS)
         } finally {

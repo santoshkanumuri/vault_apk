@@ -5,7 +5,11 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * The file an encrypted backup is exported to, chosen in the system file picker. It may be an older, larger backup
@@ -18,13 +22,11 @@ internal fun backupFileName(today: LocalDate): String = "Nuvori backup $today.pv
 
 /**
  * Opens the chosen file for writing from empty. [open] is ContentResolver.openOutputStream with a mode: only "wt" asks
- * for an empty file, and "w" may keep what is there. A storage app that refuses "wt" gets "w", and the file is cut
- * where it allows that; [checkBackupFile] finds anything left behind.
+ * for an empty file, and "w" may keep what is there. A storage app that refuses "wt" gets "w". Either way the file is
+ * cut where the storage app allows that, as some ignore the "t"; [checkBackupFile] finds anything left behind.
  */
 internal fun openEmptied(open: (mode: String) -> OutputStream?): OutputStream {
-    val emptied = try { open("wt") } catch (_: Exception) { null }
-    if (emptied != null) return emptied
-    val output = requireNotNull(open("w"))
+    val output = (try { open("wt") } catch (_: Exception) { null }) ?: requireNotNull(open("w"))
     runCatching { (output as? FileOutputStream)?.channel?.truncate(0) }
     return output
 }
@@ -47,37 +49,59 @@ internal class MeasuredOutput(private val output: OutputStream) : OutputStream()
     override fun close() = output.close()
 }
 
-internal enum class BackupFileState { WHOLE, DIFFERENT, UNREADABLE }
+internal enum class BackupFileState {
+    /** The file is exactly what was written. */
+    WHOLE,
+    /** The backup is there, but the end of an older, larger file still follows it: it won't open. */
+    LEFTOVER,
+    /**
+     * The file couldn't be read, or doesn't hold the backup yet. That is no proof of a bad file: a storage app that
+     * uploads (Google Drive) may still show the old file, a part or nothing for a while.
+     */
+    UNCONFIRMED,
+}
 
 /**
- * Reads the saved file once and compares it with what was written: [length] bytes with this [sha256]. No password is
+ * Reads the saved file and compares it with what was written: [length] bytes with this [sha256]. No password is
  * needed, and only a small buffer is held, so large photo backups are fine. Some storage apps finish saving a moment
- * after the file is closed, so a file that doesn't match yet is read again after each of [waitsMs].
+ * after the file is closed, so a file that doesn't match yet is read again after each of [waitsMs]. Stops after
+ * [limitMs], so a slow storage app can't hold up the answer for long.
  */
 internal suspend fun checkBackupFile(length: Long, sha256: ByteArray, waitsMs: List<Long> = listOf(500, 1_500, 3_000),
-    open: () -> InputStream?): BackupFileState {
-    var state = readBack(length, sha256, open)
-    for (wait in waitsMs) {
-        if (state == BackupFileState.WHOLE) break
-        delay(wait)
+    limitMs: Long = 120_000, open: () -> InputStream?): BackupFileState {
+    var state = BackupFileState.UNCONFIRMED
+    withTimeoutOrNull(limitMs) {
         state = readBack(length, sha256, open)
+        for (wait in waitsMs) {
+            if (state == BackupFileState.WHOLE) break
+            delay(wait)
+            state = readBack(length, sha256, open)
+        }
     }
     return state
 }
 
-private fun readBack(length: Long, sha256: ByteArray, open: () -> InputStream?): BackupFileState = try {
+private suspend fun readBack(length: Long, sha256: ByteArray, open: () -> InputStream?): BackupFileState = try {
     open()?.use { input ->
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(64 * 1024)
         var total = 0L
         while (total <= length) {
+            currentCoroutineContext().ensureActive()
             val count = input.read(buffer)
             if (count < 0) break
-            digest.update(buffer, 0, count)
+            // Only the backup's own length is compared; anything after it is an older file's end.
+            digest.update(buffer, 0, minOf(count.toLong(), length - total).toInt())
             total += count
         }
-        if (total == length && MessageDigest.isEqual(digest.digest(), sha256)) BackupFileState.WHOLE else BackupFileState.DIFFERENT
-    } ?: BackupFileState.UNREADABLE
+        when {
+            total < length || !MessageDigest.isEqual(digest.digest(), sha256) -> BackupFileState.UNCONFIRMED
+            total > length -> BackupFileState.LEFTOVER
+            else -> BackupFileState.WHOLE
+        }
+    } ?: BackupFileState.UNCONFIRMED
+} catch (cancelled: CancellationException) {
+    throw cancelled
 } catch (_: Exception) {
-    BackupFileState.UNREADABLE
+    BackupFileState.UNCONFIRMED
 }

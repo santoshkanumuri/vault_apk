@@ -28,7 +28,7 @@ class BackupFileTest {
     private fun save(output: OutputStream): MeasuredOutput =
         MeasuredOutput(output).also { measured -> measured.use { it.write(backup[0].toInt()); it.write(backup, 1, backup.size - 1) } }
     private fun check(saved: MeasuredOutput, waits: List<Long> = emptyList(), open: () -> InputStream?) =
-        runBlocking { checkBackupFile(saved.length, saved.sha256(), waits, open) }
+        runBlocking { checkBackupFile(saved.length, saved.sha256(), waits, open = open) }
 
     @Test fun theSuggestedNameHasTheDateAsOnWindows() =
         assertEquals("Nuvori backup 2026-11-05.pvault", backupFileName(LocalDate.of(2026, 11, 5)))
@@ -67,18 +67,39 @@ class BackupFileTest {
             override fun close() = kept.close()
         } })
         assertEquals(300_000L, file.length())
-        assertEquals(BackupFileState.DIFFERENT, check(saved) { file.inputStream() })
+        assertEquals(BackupFileState.LEFTOVER, check(saved) { file.inputStream() })
     }
 
-    @Test fun aShortChangedOrMissingFileIsNotABackup() {
+    @Test fun aStorageAppThatIgnoresTheTGetsAnEmptyFileToo() {
+        val file = older()
+        val saved = save(openEmptied { keeping(file) })
+        assertArrayEquals(backup, file.readBytes())
+        assertEquals(BackupFileState.WHOLE, check(saved) { file.inputStream() })
+    }
+
+    /** What a storage app that uploads later may show: never called a bad backup, and never counted as a good one. */
+    @Test fun aFileThatDoesntHoldTheBackupYetIsUnconfirmed() {
         val saved = { save(ByteArrayOutputStream()) }
         assertEquals(BackupFileState.WHOLE, check(saved()) { ByteArrayInputStream(backup) })
-        assertEquals(BackupFileState.DIFFERENT, check(saved()) { ByteArrayInputStream(backup, 0, backup.size - 1) })
-        assertEquals(BackupFileState.DIFFERENT, check(saved()) { ByteArrayInputStream(backup + 0.toByte()) })
-        assertEquals(BackupFileState.DIFFERENT, check(saved()) { ByteArrayInputStream(ByteArray(0)) })
-        assertEquals(BackupFileState.DIFFERENT, check(saved()) { ByteArrayInputStream(backup.copyOf().also { it[150_000] = 0; it[150_001] = 0 }) })
-        assertEquals(BackupFileState.UNREADABLE, check(saved()) { null })
-        assertEquals(BackupFileState.UNREADABLE, check(saved()) { throw IOException() })
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { ByteArrayInputStream(backup, 0, backup.size - 1) })
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { ByteArrayInputStream(ByteArray(0)) })
+        // The older file, larger or as large.
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { ByteArrayInputStream(ByteArray(300_000) { 1 }) })
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { ByteArrayInputStream(ByteArray(backup.size) { 1 }) })
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { null })
+        assertEquals(BackupFileState.UNCONFIRMED, check(saved()) { throw IOException() })
+    }
+
+    @Test fun oneByteLeftBehindIsFound() =
+        assertEquals(BackupFileState.LEFTOVER, check(save(ByteArrayOutputStream())) { ByteArrayInputStream(backup + 0.toByte()) })
+
+    @Test fun aStorageAppThatNeverEndsTheFileDoesntHoldUpTheAnswer() {
+        val saved = save(ByteArrayOutputStream())
+        val slow = object : InputStream() {
+            override fun read(): Int = 1
+            override fun read(bytes: ByteArray, offset: Int, count: Int): Int { Thread.sleep(5); bytes[offset] = 1; return 1 }
+        }
+        assertEquals(BackupFileState.UNCONFIRMED, runBlocking { checkBackupFile(saved.length, saved.sha256(), limitMs = 50) { slow } })
     }
 
     @Test fun aFileSavedAMomentLaterCounts() {

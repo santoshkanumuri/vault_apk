@@ -70,7 +70,9 @@ internal suspend fun readQrImage(context: Context, uri: Uri): String = kotlinx.c
 @Composable
 internal fun QrScanner(onResult: (String) -> Unit, close: () -> Unit,
                        title: String = "Scan authenticator setup QR",
-                       help: String = "Only standard TOTP setup codes are supported. No camera images are saved.") {
+                       help: String = "Only standard TOTP setup codes are supported. No camera images are saved.",
+                       // What a frame holds; other cards read their barcodes too (BarcodeReading). QR codes otherwise.
+                       read: (LuminanceSource) -> String? = { source -> decodeQr(source) ?: decodeQr(source.invert()) }) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val result by rememberUpdatedState(onResult)
@@ -97,7 +99,7 @@ internal fun QrScanner(onResult: (String) -> Unit, close: () -> Unit,
                         bytes[y * frame.width + x] = buffer.get(start + y * plane.rowStride + x * plane.pixelStride)
                     }
                     val source = PlanarYUVLuminanceSource(bytes, frame.width, frame.height, 0, 0, frame.width, frame.height, false)
-                    val text = decodeQr(source) ?: decodeQr(source.invert())
+                    val text = read(source)
                     if (text != null && delivered.compareAndSet(false, true)) main.execute {
                         if (active.get() && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) result(text)
                         else delivered.set(false)

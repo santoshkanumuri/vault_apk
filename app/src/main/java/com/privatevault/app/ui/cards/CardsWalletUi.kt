@@ -203,6 +203,11 @@ internal fun CardsWallet(
     authenticate: (() -> Unit) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    // Other cards (WALL-1, OtherCardsUi.kt): their own group after the payment cards. [otherCardsWaiting] says which
+    // devices must update first; while it is set, the group has no add slot.
+    others: List<EntryWithDetails> = emptyList(),
+    otherCardsWaiting: String? = null,
+    onAddOther: () -> Unit = {},
 ) {
     val prefs = rememberCardWalletPrefs()
     val today = rememberWalletToday()
@@ -223,7 +228,7 @@ internal fun CardsWallet(
         listOf(groups.inUse, groups.expiringSoon, groups.expired).any { it.size > 1 } || (keptOpen && groups.kept.size > 1)
     }
 
-    if (cards.isEmpty()) {
+    if (cards.isEmpty() && others.isEmpty()) {
         EmptyWallet(onAdd, modifier)
         return
     }
@@ -255,6 +260,7 @@ internal fun CardsWallet(
                         if (keptOpen) item(key = "stack-kept") { WalletStack(view, groups.kept, handoff = true) }
                     }
                 }
+                otherCardsSection(others, columns, selectedId, select, otherCardsWaiting, onAddOther)
             }
         }
     }
@@ -462,6 +468,10 @@ private fun WalletCalmLine(line: WalletLine, byId: Map<String, EntryWithDetails>
 
 @Composable
 private fun titleOf(card: WalletCard): String = card.title.ifBlank { stringResource(R.string.cw_face_untitled) }
+
+/** A wallet group's heading with its count, for the Other cards group (OtherCardsUi.kt). */
+@Composable
+internal fun WalletGroupHead(title: Int, count: Int) = GroupHead(title, count, null)
 
 @Composable
 private fun GroupHead(title: Int, count: Int, note: Int?) {

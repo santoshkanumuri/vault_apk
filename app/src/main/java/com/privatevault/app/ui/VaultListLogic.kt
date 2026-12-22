@@ -53,6 +53,8 @@ internal fun searchFields(item: EntryWithDetails): List<SearchField> {
             fields += WordSearch.field(profile.phone, SearchWeights.PHONE)
             fields += WordSearch.field(profile.city, SearchWeights.CITY)
         }
+        // Other cards: the name (above) and the issuer, never the number.
+        EntryType.PASS -> fields += WordSearch.field(entry.network, SearchWeights.CARD_NETWORK)
     }
     item.groups.forEach { fields += WordSearch.field(it.name, SearchWeights.FOLDER) }
     return fields.filterNotNull()

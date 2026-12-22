@@ -1406,6 +1406,17 @@ internal class LockedSyncStore(private val context: Context,
         return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "A paired device" } }
     }
 
+    /**
+     * "Do all my devices support [type]" ([ItemTypes.devicesWithout]): the other active members, by name, that didn't
+     * announce they read it (Wi-Fi handshake or Drive progress file). Empty when they all do, or with no sync group.
+     */
+    @Synchronized fun devicesWithoutItemType(type: String): List<String> {
+        val mirror = snapshot() ?: return emptyList()
+        val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
+        val missing = ItemTypes.devicesWithout(type, others.map { it.deviceId }, mirror.peerFeatures).toSet()
+        return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "a paired device" } }
+    }
+
     // Leave and removal notices.
 
     @Synchronized fun savePendingLeave(notice: PendingLeaveNotice) {

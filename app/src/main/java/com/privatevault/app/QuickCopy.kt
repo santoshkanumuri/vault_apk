@@ -75,7 +75,8 @@ internal fun quickCopyValues(entry: VaultEntry, all: List<VaultEntry>): Map<Quic
             text(QuickField.CVV, entry.fourthValue.trim())
         }
         EntryType.QUESTION -> text(QuickField.ANSWER, entry.secondaryValue)
-        EntryType.NOTE, EntryType.AUTOFILL -> Unit
+        // Other cards are never in Quick copy's card fields (WALL-1).
+        EntryType.NOTE, EntryType.AUTOFILL, EntryType.PASS -> Unit
     }
     return values
 }

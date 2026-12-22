@@ -3213,6 +3213,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun dao() = requireNotNull(database) { "Vault is locked" }.dao()
 
+    /**
+     * WALL-1: the paired devices that must update before other cards can be added (they would set them aside); empty
+     * when every device reads them, or with no sync group. Unreadable sync state keeps adding closed.
+     */
+    fun devicesWithoutOtherCards(): List<String> =
+        runCatching { lockedSyncStore.devicesWithoutItemType(com.privatevault.app.cards.OtherCardRules.TYPE) }
+            .getOrDefault(listOf("your other devices"))
+
     private fun EntryType.noticeName() = when (this) {
         EntryType.CARD -> "Card"
         EntryType.PASSWORD -> "Login"
@@ -3220,12 +3228,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         EntryType.NOTE -> "Note"
         EntryType.AUTHENTICATOR -> "Authenticator"
         EntryType.AUTOFILL -> "Autofill details"
+        EntryType.PASS -> "Other card"
     }
 
     private fun quantity(amount: Int, noun: String) = "$amount ${if (amount == 1) noun else noun + "s"}"
 
     private suspend fun saveLocalEntry(entry: VaultEntry, groupIds: Set<String>) {
         val activeDatabase = requireNotNull(database) { "Vault is locked" }
+        // WALL-1: a new other card waits until every paired device reads them, whatever screen saves it (the add row
+        // says so too). A device that doesn't would keep it aside and not show it. Editing one already here goes on.
+        if (entry.type == com.privatevault.app.data.EntryType.PASS && activeDatabase.dao().entryRow(entry.id) == null) {
+            val waiting = devicesWithoutOtherCards()
+            require(waiting.isEmpty()) { com.privatevault.app.cards.OtherCardRules.waitingLine(waiting).orEmpty() }
+        }
         com.privatevault.app.sync.LocalEntryChangeWriter(activeDatabase, deviceIdentityStore)
             .save(entry, groupIds, requireNotNull(sessionKey))
         // A replaced password joins the login's previous passwords, which sync on their own.

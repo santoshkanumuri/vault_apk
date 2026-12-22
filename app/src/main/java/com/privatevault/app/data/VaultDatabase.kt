@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.UUID
 
-enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL }
+/** PASS: an other card (library, gym, loyalty, transit), with the barcode on the back (WALL-1, cards/OtherCardRules.kt). */
+enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL, PASS }
 enum class CardKind { CREDIT, DEBIT }
 
 @Entity(tableName = "vault_settings")

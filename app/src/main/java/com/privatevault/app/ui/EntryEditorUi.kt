@@ -45,6 +45,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
+import com.privatevault.app.cards.OtherCardBarcode
+import com.privatevault.app.cards.OtherCardRules
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryType
@@ -83,9 +85,10 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     var primary by draft.text("primary") { existing?.primaryValue.orEmpty() }
     var secondary by draft.text("secondary") { existing?.secondaryValue.orEmpty() }
     var tertiary by draft.text("tertiary") { existing?.tertiaryValue.orEmpty() }
-    val fourth by draft.text("fourth") { existing?.fourthValue.orEmpty() }
+    // An other card keeps its barcode format here (OtherCardRules); a new one starts with Code 128.
+    var fourth by draft.text("fourth") { existing?.fourthValue ?: if (type == EntryType.PASS) OtherCardBarcode.CODE_128.token else "" }
     val cardKind by draft.cardKind { existing?.cardKind ?: CardKind.CREDIT }
-    val network by draft.text("network") { existing?.network.orEmpty() }
+    var network by draft.text("network") { existing?.network.orEmpty() }
     // Linked apps and their signing certificates are kept and restored as a pair.
     draft.together("linkedApps", "autofillSignatures")
     var loginApps by draft.text("linkedApps") { existing?.linkedApps.orEmpty() }
@@ -115,7 +118,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     val colors = remember(existing?.id) {
         colorsByUsage(viewModel.entries.value.filter { it.entry.type == EntryType.CARD }.groupingBy { it.entry.color }.eachCount())
     }
-    val color by draft.color { existing?.color ?: colors.first().value }
+    var color by draft.color { existing?.color ?: colors.first().value }
 
     // Screen state only: nothing typed. Kept when the phone turns.
     var tried by rememberSaveable { mutableStateOf(false) }
@@ -127,7 +130,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     var pickingMention by rememberSaveable { mutableStateOf(false) }
 
     val site = siteName(tertiary)
-    val nameFallback = when (type) { EntryType.PASSWORD -> site; EntryType.QUESTION -> primary; else -> "" }
+    val nameFallback = when (type) { EntryType.PASSWORD -> site; EntryType.QUESTION -> primary; EntryType.PASS -> network.trim(); else -> "" }
     val name = nameToSave(title, nameFallback)
     val titleError = tried && name.isEmpty()
     val passwordError = tried && type == EntryType.PASSWORD && secondary.isBlank()
@@ -135,7 +138,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     val answerError = tried && type == EntryType.QUESTION && secondary.isBlank()
     val profileError = tried && type == EntryType.AUTOFILL && !profile.hasValue
     val noteBodyError = tried && type == EntryType.NOTE && noteEmpty
-    val anyError = titleError || passwordError || questionError || answerError || profileError || noteBodyError
+    // An other card's number must fit its barcode (OtherCardRules), or the card would show a barcode it can't draw.
+    val formatInvalid = type == EntryType.PASS && primary.isNotBlank() &&
+        OtherCardBarcode.of(fourth)?.let { !OtherCardRules.fits(it, primary) } == true
+    val formatError = tried && formatInvalid
+    val anyError = titleError || passwordError || questionError || answerError || profileError || noteBodyError || formatError
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -154,6 +161,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
             nameMissing -> titleFocus
             type == EntryType.AUTOFILL && !profile.hasValue -> profileFocus
             type == EntryType.NOTE && noteEmpty -> null
+            formatInvalid -> null
             else -> return@save finish(existing, type, name, primary, secondary, tertiary, fourth, cardKind, network, notes, tags,
                 color, loginApps, loginSignatures, loginOrigins, linkedCode, profile, noteState, selectedGroups, photoDraft,
                 titleOf = { id -> vaultEntries.firstOrNull { it.entry.id == id }?.entry?.title },
@@ -171,12 +179,14 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
         EntryType.PASSWORD -> (if (isNew) R.string.ef_add_password else R.string.ef_edit_password) to R.string.ef_save_password
         EntryType.QUESTION -> (if (isNew) R.string.ef_add_question else R.string.ef_edit_question) to R.string.ef_save_question
         EntryType.AUTOFILL -> (if (isNew) R.string.ef_add_profile else R.string.ef_edit_profile) to R.string.ef_save_profile
+        EntryType.PASS -> (if (isNew) R.string.oc_add else R.string.oc_edit) to R.string.oc_save
         else -> (if (isNew) R.string.ef_add_note else R.string.ef_edit_note) to R.string.ef_save_note
     }
     val saveText = stringResource(if (isNew) saveLabel else R.string.ef_save_changes)
     val moreHint = stringResource(when (type) {
         EntryType.PASSWORD -> R.string.ef_more_hint_login
         EntryType.NOTE -> R.string.ef_more_hint_note
+        EntryType.PASS -> R.string.oc_more_hint
         else -> R.string.ef_more_hint
     })
     val fieldShape = NuvoriShapes.Control
@@ -284,6 +294,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                                     KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done)) { profile = profile.copy(country = it) }
                             }
                         }
+                    }
+                    EntryType.PASS -> item(key = "other-card") {
+                        OtherCardEditorFields(title, { title = it }, network, { network = it }, primary, { primary = it },
+                            fourth, { fourth = it }, secondary, { secondary = it }, tertiary, { tertiary = it }, color, { color = it },
+                            titleError = titleError, formatError = formatError, titleFocus = titleFocus)
                     }
                     else -> item(key = "note") {
                         EditorSection(stringResource(R.string.ef_section_note)) {

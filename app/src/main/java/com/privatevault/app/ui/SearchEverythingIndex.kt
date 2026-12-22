@@ -70,6 +70,8 @@ internal val EntryType.searchKind: SearchKind get() = when (this) {
     EntryType.NOTE -> SearchKind.NOTES
     EntryType.QUESTION -> SearchKind.QUESTIONS
     EntryType.AUTOFILL -> SearchKind.AUTOFILL
+    // Other cards are found with the cards, in the wallet.
+    EntryType.PASS -> SearchKind.CARDS
 }
 
 /** The group a destination's search puts first; Home and More keep the fixed order. */

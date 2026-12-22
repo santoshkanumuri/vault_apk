@@ -97,6 +97,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.privatevault.app.R
 import com.privatevault.app.DangerTextButton
+import com.privatevault.app.NuvoriIcons
 
 @Composable
 internal fun rememberRichNotePalette(): RichNotePalette {
@@ -108,8 +109,12 @@ internal fun rememberRichNotePalette(): RichNotePalette {
     }
 }
 
-/** The note body as editor rows, for the editor screen's list. */
-internal fun LazyListScope.richNoteEditorItems(state: RichNoteEditorState, palette: RichNotePalette) {
+/**
+ * The note body as editor rows, for the editor screen's list. [photo] draws a placed photo by its id, with
+ * a way to take it out of the text (the photo itself stays with the note).
+ */
+internal fun LazyListScope.richNoteEditorItems(state: RichNoteEditorState, palette: RichNotePalette,
+    photo: @Composable (photoId: String, remove: () -> Unit) -> Unit = { _, _ -> }) {
     val single = state.items.size == 1
     state.items.forEachIndexed { index, item ->
         item(key = "rich-${item.key}") {
@@ -124,6 +129,7 @@ internal fun LazyListScope.richNoteEditorItems(state: RichNoteEditorState, palet
                     }
                 }
                 is TableItem -> RichTableEditor(state, item)
+                is PhotoItem -> photo(item.photoId) { state.remove(item) }
             }
           }
         }
@@ -227,14 +233,16 @@ private fun RichTableEditor(state: RichNoteEditorState, table: TableItem) {
     }
 }
 
-private enum class RichSheet { NONE, STYLE, COLOR, HIGHLIGHT, TABLE, LINK }
+private enum class RichSheet { NONE, STYLE, COLOR, HIGHLIGHT, TABLE, LINK, PHOTO }
 
 /**
  * The formatting toolbar, shown above the keyboard while a note is edited. Its buttons act on
  * the focused text, and show their on state for the selection.
  */
 @Composable
-internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Modifier) {
+internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Modifier,
+    /** Places a photo from the gallery (false) or the camera (true); no Photo button when null. */
+    onPhoto: ((camera: Boolean) -> Unit)? = null) {
     var sheet by remember { mutableStateOf(RichSheet.NONE) }
     val segment = state.focusedSegment
     // Reading the segment's state here keeps the buttons in step with the selection.
@@ -270,6 +278,7 @@ internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Mo
                 ToolButton(Icons.Filled.Code, stringResource(R.string.inline_code), on = has(MarkKind.CODE)) { segment?.toggleMark(Mark(MarkKind.CODE)) }
                 ToolButton(Icons.Filled.TableChart, stringResource(R.string.insert_table)) { sheet = RichSheet.TABLE }
                 ToolButton(Icons.Filled.HorizontalRule, stringResource(R.string.insert_divider)) { state.insertDivider() }
+                if (onPhoto != null) ToolButton(NuvoriIcons.AddPhoto, stringResource(R.string.note_photo_tool)) { sheet = RichSheet.PHOTO }
                 ToolButton(Icons.Filled.FormatClear, stringResource(R.string.clear_formatting)) { segment?.clearFormatting() }
             }
             if (lineIs(BlockKind.CHECK)) Text(stringResource(R.string.tap_the_checklist_button_again_to_tick_t),
@@ -289,6 +298,8 @@ internal fun RichNoteToolbar(state: RichNoteEditorState, modifier: Modifier = Mo
         RichSheet.TABLE -> TableSheet(onInsert = { rows, columns, header -> state.insertTable(rows, columns, header) },
             onDismiss = { sheet = RichSheet.NONE })
         RichSheet.LINK -> segment?.let { LinkDialog(it, onDismiss = { sheet = RichSheet.NONE }) }
+        RichSheet.PHOTO -> PhotoSheet(onPick = { camera -> sheet = RichSheet.NONE; onPhoto?.invoke(camera) },
+            onDismiss = { sheet = RichSheet.NONE })
     }
 }
 
@@ -370,6 +381,29 @@ private fun Swatch(label: String, color: NoteColor?, selected: Boolean, text: Bo
         }
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+/** Where the photo comes from: the photo picker or the camera, the same flows as an item's Add photo. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoSheet(onPick: (camera: Boolean) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(stringResource(R.string.note_photo_add_title), Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.note_photo_add_hint), Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(Triple(NuvoriIcons.AddPhoto, R.string.note_photo_choose, false), Triple(NuvoriIcons.Camera, R.string.note_photo_take, true))
+                .forEach { (icon, label, camera) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onPick(camera) }.padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+        }
     }
 }
 

@@ -265,7 +265,11 @@ internal class EditorDraft(
     fun data(): EditorDraftData {
         val list = fields.map { (key, field) -> field.draftField(key) }.toMutableList()
         noteState?.let { state ->
-            val now = state.document()
+            // Photos added in the editor aren't kept through a lock, so their places in the text aren't either.
+            val now = state.document().let { document ->
+                val unsaved = photos?.map { it.id }.orEmpty()
+                if (unsaved.isEmpty()) document else RichNotes.withoutPhotos(document, unsaved)
+            }
             val changed = now != noteBaseline
             val plain = RichNotes.plainText(now)
             // A note too long for the formatting format keeps its text.

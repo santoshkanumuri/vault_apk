@@ -61,6 +61,8 @@ internal fun LazyListScope.richNoteViewItems(
     palette: RichNotePalette,
     onToggleCheck: ((Int) -> Unit)?,
     onLink: (String) -> Unit,
+    /** Draws a placed photo by its id: only one of this note's own photos (spec note-photo-block.md). */
+    photo: @Composable (photoId: String) -> Unit = { NotePhotoMissing() },
 ) {
     val numbers = lineNumbers(document.blocks.map { (it as? TextBlock)?.let { b -> LineAttrs(b.kind, b.level, b.indent, b.checked) } ?: LineAttrs() })
     document.blocks.forEachIndexed { index, block ->
@@ -69,6 +71,7 @@ internal fun LazyListScope.richNoteViewItems(
                 is TextBlock -> RichTextBlockView(block, numbers[index], palette, onToggleCheck?.let { { it(index) } }, onLink)
                 DividerBlock -> HorizontalDivider(Modifier.padding(vertical = 10.dp), thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 is TableBlock -> RichTableView(block, palette, onLink)
+                is PhotoBlock -> photo(block.id)
             }
         }
     }
@@ -84,8 +87,20 @@ internal fun RichNoteView(document: RichNoteDocument, palette: RichNotePalette, 
                 is TextBlock -> RichTextBlockView(block, numbers[index], palette, null, onLink)
                 DividerBlock -> HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 is TableBlock -> RichTableView(block, palette, onLink)
+                is PhotoBlock -> Text(stringResource(R.string.note_photo_in_note), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
             }
         }
+    }
+}
+
+/** A placed photo that isn't on this device: not synced yet, or deleted by an older app version. */
+@Composable
+internal fun NotePhotoMissing(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(vertical = 6.dp)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(14.dp)) {
+        Text(stringResource(R.string.note_photo_not_here), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

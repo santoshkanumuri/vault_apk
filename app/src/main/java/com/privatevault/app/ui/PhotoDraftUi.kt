@@ -41,6 +41,15 @@ internal class PhotoDraftEditorState {
     var error by mutableStateOf<String?>(null)
     var addFromGallery: () -> Unit = {}
     var addFromCamera: () -> Unit = {}
+    /** Set by a note's Photo tool for the next photo only: places it in the note's text as it arrives. */
+    var placing: ((DraftPhoto) -> Unit)? = null
+
+    /** Adds [draft], handing it to [placing] once. */
+    fun added(draft: DraftPhoto) {
+        photos.add(draft)
+        placing?.invoke(draft)
+        placing = null
+    }
 
     fun takeForSave(): List<DraftPhoto> = photos.toList().also { photos.clear() }
 }
@@ -51,18 +60,18 @@ internal fun rememberPhotoDraftEditor(viewModel: VaultViewModel): PhotoDraftEdit
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (!viewModel.pickerReturned(com.privatevault.app.PickerAction.PHOTO, uri) || uri == null) state.busy = false
+        if (!viewModel.pickerReturned(com.privatevault.app.PickerAction.PHOTO, uri) || uri == null) { state.busy = false; state.placing = null }
         else scope.launch {
-            try { state.photos.add(viewModel.stagePhoto(uri)) }
+            try { state.added(viewModel.stagePhoto(uri)) }
             catch (failure: Exception) { state.error = "Couldn't add that photo." }
-            finally { state.busy = false }
+            finally { state.busy = false; state.placing = null }
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         scope.launch {
-            try { viewModel.finishDraftCamera(success)?.let(state.photos::add) }
+            try { viewModel.finishDraftCamera(success)?.let(state::added) }
             catch (failure: Exception) { state.error = "Couldn't add that photo." }
-            finally { state.busy = false }
+            finally { state.busy = false; state.placing = null }
         }
     }
     fun launchCamera() {
@@ -107,14 +116,15 @@ internal fun rememberPhotoDraftEditor(viewModel: VaultViewModel): PhotoDraftEdit
 }
 
 @Composable
-internal fun PhotoDraftControls(state: PhotoDraftEditorState, viewModel: VaultViewModel) {
+internal fun PhotoDraftControls(state: PhotoDraftEditorState, viewModel: VaultViewModel, onRemoved: (DraftPhoto) -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.photos), style = MaterialTheme.typography.labelLarge)
         // Two same-size buttons, side by side.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSecondaryButton(stringResource(R.string.add_photo), state.addFromGallery, Modifier.weight(1f),
+            // These add a photo under the item; only a note's Photo tool places one in the text.
+            SettingsSecondaryButton(stringResource(R.string.add_photo), { state.placing = null; state.addFromGallery() }, Modifier.weight(1f),
                 icon = NuvoriIcons.AddPhoto, enabled = !state.busy, fill = false)
-            SettingsSecondaryButton(stringResource(R.string.camera), state.addFromCamera, Modifier.weight(1f),
+            SettingsSecondaryButton(stringResource(R.string.camera), { state.placing = null; state.addFromCamera() }, Modifier.weight(1f),
                 icon = NuvoriIcons.Camera, enabled = !state.busy, fill = false)
         }
         state.photos.forEachIndexed { index, draft ->
@@ -132,6 +142,7 @@ internal fun PhotoDraftControls(state: PhotoDraftEditorState, viewModel: VaultVi
                 TextButton(onClick = {
                     state.photos.remove(draft)
                     viewModel.discardDraftPhoto(draft)
+                    onRemoved(draft)
                 }) { Text(stringResource(R.string.remove)) }
             }
         }

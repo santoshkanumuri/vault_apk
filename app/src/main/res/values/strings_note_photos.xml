@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos placed in a note's text (nuvori-build spec note-photo-block.md). -->
+<resources>
+    <string name="note_photo_tool">Photo</string>
+    <string name="note_photo_add_title">Add a photo to the note</string>
+    <string name="note_photo_add_hint">It goes after the line you\'re on and is saved with the note.</string>
+    <string name="note_photo_choose">Choose a photo</string>
+    <string name="note_photo_take">Take a photo</string>
+    <string name="note_photo_in_note">Photo in this note</string>
+    <string name="note_photo_not_here">This photo isn\'t on this device yet.</string>
+    <string name="note_photo_remove">Take the photo out of the text</string>
+</resources>

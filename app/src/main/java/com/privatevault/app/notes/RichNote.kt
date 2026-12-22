@@ -75,6 +75,12 @@ data class TableBlock(val header: Boolean = true, val rows: List<List<List<RichS
     val columnCount: Int get() = rows.maxOfOrNull { it.size } ?: 0
 }
 
+/**
+ * One of the note's own photos, placed in the text by its id (nuvori-build spec note-photo-block.md).
+ * Older apps skip the block and still show the photo under the note.
+ */
+data class PhotoBlock(val id: String) : RichBlock
+
 data class RichNoteDocument(val blocks: List<RichBlock>) {
     val isEmpty: Boolean get() = RichNotes.plainText(this).isBlank()
 }
@@ -108,6 +114,20 @@ object RichNotes {
     const val MAX_STORED_BYTES = 900_000
     const val MAX_LINK_CHARS = 2_048
     const val DIVIDER_TEXT = "———"
+    /** The plain-text line of a photo placed in a note. */
+    const val PHOTO_TEXT = "(photo)"
+    private val PHOTO_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+
+    /** A photo id a photo block may hold (photo ids are UUIDs). */
+    fun isPhotoId(id: String?): Boolean = id != null && PHOTO_ID.matches(id)
+
+    /** The ids of the photos placed in the document, in order, each once. */
+    fun placedPhotoIds(document: RichNoteDocument): List<String> =
+        document.blocks.filterIsInstance<PhotoBlock>().map { it.id }.distinct()
+
+    /** The document without the photo blocks for [ids] (a deleted or discarded photo). */
+    fun withoutPhotos(document: RichNoteDocument, ids: Collection<String>): RichNoteDocument =
+        normalize(RichNoteDocument(document.blocks.filterNot { it is PhotoBlock && it.id in ids }))
 
     /** Reads the note the way every app must (plan: "Reading rules"). Never throws. */
     fun load(entry: VaultEntry): LoadedRichNote {
@@ -177,6 +197,7 @@ object RichNotes {
                     }
                 }
                 DividerBlock -> { number = IntArray(MAX_INDENT + 1); lines += DIVIDER_TEXT }
+                is PhotoBlock -> { number = IntArray(MAX_INDENT + 1); lines += PHOTO_TEXT }
                 is TableBlock -> {
                     number = IntArray(MAX_INDENT + 1)
                     block.rows.forEach { row -> lines += row.joinToString(" | ") { cell -> cell.joinToString("") { it.text }.replace('\n', ' ') } }
@@ -254,6 +275,7 @@ object RichNotes {
             when (block) {
                 is TextBlock -> block
                 DividerBlock -> DividerBlock
+                is PhotoBlock -> block.takeIf { isPhotoId(it.id) }
                 is TableBlock -> {
                     val rows = block.rows.filter { it.isNotEmpty() }
                     if (rows.isEmpty()) null else {
@@ -309,7 +331,7 @@ object RichNotes {
             when (block) {
                 is TextBlock -> block.text.length
                 is TableBlock -> block.rows.sumOf { row -> row.sumOf { cell -> cell.sumOf { it.text.length } } }
-                DividerBlock -> 0
+                DividerBlock, is PhotoBlock -> 0
             }
         }
         if (textChars > MAX_TEXT_CHARS) throw RichNoteTooLargeException("This note is too long. Split it into two notes.")
@@ -339,6 +361,7 @@ object RichNotes {
                 add("spans", spansJson(block.spans))
             }
             DividerBlock -> addProperty("type", "divider")
+            is PhotoBlock -> { addProperty("type", "photo"); addProperty("id", block.id) }
             is TableBlock -> {
                 addProperty("type", "table")
                 addProperty("header", block.header)
@@ -382,6 +405,7 @@ object RichNotes {
             val o = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             when (val type = o.string("type")) {
                 "divider" -> DividerBlock
+                "photo" -> o.string("id")?.takeIf(::isPhotoId)?.let(::PhotoBlock)
                 "table" -> {
                     val rows = o.get("rows")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@mapNotNull null
                     if (rows.size() > MAX_TABLE_ROWS) return null

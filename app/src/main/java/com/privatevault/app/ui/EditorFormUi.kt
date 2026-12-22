@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -120,24 +118,6 @@ internal fun MoreDetails(open: Boolean, hint: String, reduceMotion: Boolean, onT
         FoldRow(stringResource(R.string.ef_more_details), hint, open, stringResource(R.string.ef_more_details_open),
             stringResource(R.string.ef_more_details_closed), onToggle)
         FoldBody(open, reduceMotion, content)
-    }
-}
-
-/** Groups to link an item to, each a 48 dp row with a checkbox. Nothing when there are none. */
-@Composable
-internal fun GroupChecks(groups: List<VaultGroup>, selected: Set<String>, onChange: (Set<String>) -> Unit) {
-    if (groups.isEmpty()) return
-    Column {
-        Text(stringResource(R.string.groups), style = MaterialTheme.typography.labelLarge)
-        groups.forEach { group ->
-            val checked = group.id in selected
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .toggleable(checked, role = Role.Checkbox) { onChange(if (checked) selected - group.id else selected + group.id) },
-                verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked, null)
-                Text(group.name)
-            }
-        }
     }
 }
 

@@ -162,9 +162,15 @@ internal fun FolderChip(name: String, onClick: (() -> Unit)?) =
 internal fun ChangeGroupsChip(onClick: () -> Unit) = ItemPlaceChip(stringResource(R.string.groups_add_to_group), NuvoriIcons.Add,
     spoken = stringResource(R.string.groups_change), outlined = true, onClick = onClick)
 
+/** A group chosen in an editor. A tap takes it out. */
+@Composable
+internal fun RemovableGroupChip(name: String, onRemove: () -> Unit) = ItemPlaceChip(name, NuvoriIcons.Layers,
+    spoken = stringResource(R.string.groups_remove_from, name), removable = true, onClick = onRemove)
+
 /** [spoken] names the whole button for screen readers. Without [onClick] the chip is a plain label. */
 @Composable
-private fun ItemPlaceChip(name: String, icon: ImageVector, spoken: String, outlined: Boolean = false, onClick: (() -> Unit)?) {
+private fun ItemPlaceChip(name: String, icon: ImageVector, spoken: String, outlined: Boolean = false, removable: Boolean = false,
+    onClick: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     val shape = NuvoriShapes.Chip
     val interaction = remember { MutableInteractionSource() }
@@ -175,6 +181,7 @@ private fun ItemPlaceChip(name: String, icon: ImageVector, spoken: String, outli
             Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             Text(name, Modifier.widthIn(max = 260.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
                 maxLines = groupNameLines(), overflow = TextOverflow.Ellipsis)
+            if (removable) Icon(NuvoriIcons.Close, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
     if (onClick == null) { chip(Modifier); return }

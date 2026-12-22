@@ -167,7 +167,7 @@ internal val LocalUseCounts = compositionLocalOf<Map<String, Int>> { emptyMap() 
 
 /**
  * The standard item row: avatar, title with favorite star, one-line subtitle and a chevron, drawn as one
- * segment of a grouped 12dp card. Never shows secrets.
+ * segment of a grouped 12dp card. Never shows secrets. [action] is a 48 dp button in place of the chevron.
  */
 @Composable
 internal fun EntryListRow(
@@ -183,6 +183,8 @@ internal fun EntryListRow(
     trailingColor: Color? = null,
     contentDescription: String? = null,
     onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String = "Copy options",
+    action: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val container = if (selected) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
@@ -196,11 +198,12 @@ internal fun EntryListRow(
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
             .clip(segmentShape(index, count))
-            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Copy options" else null,
+            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
                 pressedScale = .985f, onClick = onClick)
             .semantics { this.contentDescription = description }
             .heightIn(min = 60.dp)
-            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = if (action == null) 10.dp else 2.dp)
+            .padding(vertical = if (action == null) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         EntryLeading(item.entry)
@@ -222,7 +225,8 @@ internal fun EntryListRow(
             style = MaterialTheme.typography.labelMedium, maxLines = 1)
         else if (uses > 0) Text(if (uses == 1) "1 use" else "$uses uses", Modifier.padding(start = 8.dp),
             color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = .7f),
+        if (action != null) action()
+        else Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = .7f),
             modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }

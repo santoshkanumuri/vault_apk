@@ -1693,7 +1693,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Puts the items [add] in the group and takes [remove] out of it. Only these change: see [changeMemberships]. */
     fun changeGroupItems(groupId: String, add: Set<String>, remove: Set<String>): Job = securedLaunch("Couldn't save that group.") {
-        require(_groups.value.any { it.id == groupId }) { "That group was deleted." }
+        require(_groups.value.any { it.id == groupId }) { getApplication<Application>().getString(R.string.groups_gone) }
         changeMemberships(add + remove) { id -> if (id in add) setOf(groupId) to emptySet<String>() else emptySet<String>() to setOf(groupId) }
         refresh()
         notify(getApplication<Application>().getString(R.string.groups_saved_group), StatusKind.SUCCESS)

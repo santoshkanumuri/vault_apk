@@ -501,8 +501,10 @@ private fun SearchLeading(hit: SearchHit) {
     val entry = hit.entry
     val provider = hit.provider
     val site = hit.site
+    val members = hit.members
     when {
         entry != null -> EntryLeading(entry, size = 36.dp)
+        members != null -> GroupMark(members, size = 36.dp)
         provider != null -> ProviderMark(provider, size = 36.dp)
         site != null -> NuvoriAvatar(site, size = 36.dp, icon = NuvoriIcons.Passkey, site = site)
         else -> TintedIcon(hit.icon ?: NuvoriIcons.Search, tint(hit.tintIndex), size = 36.dp)

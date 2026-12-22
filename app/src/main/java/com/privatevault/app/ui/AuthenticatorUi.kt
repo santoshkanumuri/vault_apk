@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContactPage
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Settings
@@ -399,7 +398,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                         OutlinedButton(onClick = { linkApps = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.linked_apps_2, (com.privatevault.app.security.linkedAppPackages(linkedApps).size).toString()))
                         }
-                        GroupChecks(groups, selectedGroups) { selectedGroups = it }
+                        GroupsField(groups, selectedGroups, issuer, viewModel) { selectedGroups = it }
                     }
                 }
             }

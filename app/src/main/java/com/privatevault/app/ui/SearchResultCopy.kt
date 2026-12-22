@@ -56,7 +56,7 @@ internal fun searchCopyFor(entry: VaultEntry): SearchCopy? = when (entry.type) {
     EntryType.CARD -> SearchCopy.CARD_NUMBER.takeIf { entry.primaryValue.isNotBlank() }
     EntryType.QUESTION -> SearchCopy.ANSWER.takeIf { entry.secondaryValue.isNotEmpty() }
     EntryType.AUTHENTICATOR -> SearchCopy.CODE.takeIf { entry.secondaryValue.isNotBlank() }
-    EntryType.NOTE, EntryType.AUTOFILL -> null
+    EntryType.NOTE, EntryType.AUTOFILL, EntryType.PASS -> null
 }
 
 /** A code as a result shows it: the code, the next one in the last seconds, and where the ring is. */

@@ -190,8 +190,9 @@ internal fun OtherCardFace(entry: VaultEntry, modifier: Modifier, selected: Bool
     val label = if (ending.isEmpty()) stringResource(R.string.oc_face_label, title)
         else stringResource(R.string.oc_face_label_ending, title, ending)
     BoxWithConstraints(modifier.aspectRatio(WALLET_CARD_RATIO)) {
-        val shape = RoundedCornerShape(maxWidth * .044f)
-        val unit = maxWidth / 100f
+        val width = maxWidth
+        val shape = RoundedCornerShape(width * .044f)
+        val unit = width / 100f
         Box(Modifier.fillMaxSize().clip(shape).background(background)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .then(if (onClick != null) Modifier.tappable(onClick = onClick) else Modifier)
@@ -206,7 +207,7 @@ internal fun OtherCardFace(entry: VaultEntry, modifier: Modifier, selected: Bool
                 overflow = TextOverflow.Ellipsis)
             if (ending.isNotEmpty()) Text(stringResource(R.string.oc_ending, ending), Modifier.align(Alignment.BottomStart),
                 color = ink.copy(alpha = .85f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-            if (entry.secondaryValue.isNotBlank()) Text(entry.secondaryValue, Modifier.align(Alignment.BottomEnd).widthIn(max = maxWidth * .5f),
+            if (entry.secondaryValue.isNotBlank()) Text(entry.secondaryValue, Modifier.align(Alignment.BottomEnd).widthIn(max = width * .5f),
                 color = ink.copy(alpha = .85f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

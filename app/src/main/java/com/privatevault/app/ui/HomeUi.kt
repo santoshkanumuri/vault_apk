@@ -543,7 +543,7 @@ internal fun ScanImportSheet(onDismiss: () -> Unit, scanCode: () -> Unit, import
     )
     NuvoriSheet(stringResource(R.string.scan_or_import), onDismiss) {
         rows.forEachIndexed { index, (row, action) ->
-            SheetRow(row.first, tint(if (index == 0) 0 else 1), row.second, row.third, index, rows.size, action)
+            SheetRow(row.first, tint(if (index == 0) 0 else 1), row.second, row.third, index, rows.size, onClick = action)
         }
     }
 }

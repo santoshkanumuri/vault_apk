@@ -45,6 +45,8 @@ object NoteMentions {
     /** The kinds of item a note can mention. */
     fun canMention(entry: VaultEntry): Boolean = when (entry.type) {
         EntryType.PASSWORD, EntryType.CARD, EntryType.AUTHENTICATOR, EntryType.NOTE, EntryType.QUESTION, EntryType.AUTOFILL -> true
+        // Other cards are not offered yet, as on Windows (MENTION_TYPES).
+        EntryType.PASS -> false
     }
 
     /**

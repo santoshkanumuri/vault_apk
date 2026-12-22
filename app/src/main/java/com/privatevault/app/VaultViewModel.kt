@@ -1567,7 +1567,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val favorite = !current.entry.favorite
         saveLocalEntry(current.entry.copy(favorite = favorite), current.groups.map { it.id }.toSet())
         refresh()
-        notify(if (favorite) "Added to favorites" else "Removed from favorites", StatusKind.SUCCESS, "Undo") {
+        // Notes say "Pin" where other items say "favorite".
+        val note = current.entry.type == EntryType.NOTE
+        val message = when {
+            note -> getApplication<Application>().getString(if (favorite) R.string.notebook_pinned_done else R.string.notebook_unpinned_done)
+            favorite -> "Added to favorites"
+            else -> "Removed from favorites"
+        }
+        notify(message, StatusKind.SUCCESS, "Undo") {
             if (_status.value is VaultStatus.Unlocked) toggleFavorite(current.entry)
         }
     }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultGroup
+import com.privatevault.app.notes.NotebookList
 import com.privatevault.app.search.ListSort
 import com.privatevault.app.security.ItemUsageStore
 import com.privatevault.app.security.LoginSource
@@ -58,10 +59,12 @@ import java.util.Locale
 @Stable
 internal class ListSorts(private val preferences: SharedPreferences?) {
     private val chosen = mutableStateMapOf<EntryType, ListSort>().apply {
-        EntryType.entries.forEach { type -> put(type, ListSort.fromKey(preferences?.getString(key(type), null), codes(type), logins(type))) }
+        EntryType.entries.forEach { type ->
+            put(type, ListSort.fromKey(preferences?.getString(key(type), null), codes(type), logins(type), notes(type)))
+        }
     }
 
-    fun of(type: EntryType): ListSort = chosen[type] ?: ListSort.default(codes(type), logins(type))
+    fun of(type: EntryType): ListSort = chosen[type] ?: ListSort.default(codes(type), logins(type), notes(type))
 
     fun set(type: EntryType, sort: ListSort) {
         chosen[type] = sort
@@ -70,6 +73,7 @@ internal class ListSorts(private val preferences: SharedPreferences?) {
 
     private fun codes(type: EntryType) = type == EntryType.AUTHENTICATOR
     private fun logins(type: EntryType) = type == EntryType.PASSWORD
+    private fun notes(type: EntryType) = type == EntryType.NOTE
     private fun key(type: EntryType) = "list_sort_" + type.name.lowercase(Locale.ROOT)
 }
 
@@ -85,7 +89,8 @@ internal fun rememberListSorts(): ListSorts {
  * One type's list (Passwords, Codes, Notes, Security questions, Autofill details): every item of the type, sorted as
  * chosen (the same choices as Nuvori for Windows), under one compact row of dropdown filters: sort, folder and, on
  * Passwords when app logins exist, websites or Android apps ([source]). Search everything finds items; the list has
- * no field of its own. Cards keep their wallet ([CategoryCollection]).
+ * no field of its own. Cards keep their wallet ([CategoryCollection]). Notes read like a notebook ([notebookItems]):
+ * pinned ones on top, and a Tag filter ([tag]) when notes have tags.
  */
 @Composable
 internal fun TypeCollection(
@@ -99,6 +104,8 @@ internal fun TypeCollection(
     onAdd: (() -> Unit)? = null,
     source: LoginSource = LoginSource.ALL,
     onSource: (LoginSource) -> Unit = {},
+    tag: String? = null,
+    onTag: (String?) -> Unit = {},
 ) {
     val type = tab.type
     if (type == null || type == EntryType.CARD) {
@@ -109,6 +116,7 @@ internal fun TypeCollection(
     }
     val codes = type == EntryType.AUTHENTICATOR
     val logins = type == EntryType.PASSWORD
+    val notes = type == EntryType.NOTE
     val context = LocalContext.current
     val sort = sorts.of(type)
     val ofType = remember(all, type) { all.filter { it.entry.type == type } }
@@ -141,14 +149,21 @@ internal fun TypeCollection(
     // Passwords: logins saved for websites, for Android apps ("android://…"), or both. Offered only when there are app logins.
     val appLogins = remember(ofType) { hasAppLogins(type, ofType) }
     val bySource = if (appLogins) source else LoginSource.ALL
-    val visible = remember(index, selectedFolder?.id, sort, loadedUsage, bySource, mostUsed, passkeyLogins) {
+    // Notes: every tag with its count. A chosen tag that no note carries any more stops filtering.
+    val tagCounts = remember(ofType, notes) { if (notes) notebookTags(ofType) else emptyList() }
+    val byTag = tag?.takeIf { chosen -> tagCounts.any { it.tag.equals(chosen, ignoreCase = true) } }
+    LaunchedEffect(tag, byTag) { if (tag != null && byTag == null) onTag(null) }
+    val visible = remember(index, selectedFolder?.id, sort, loadedUsage, bySource, mostUsed, passkeyLogins, byTag) {
         typeList(index, selectedFolder?.id, "", sort, uses = { id -> loadedUsage?.score(id) ?: 0.0 },
             mostUsed = { it in mostUsed }, passkey = { it in passkeyLogins })
-            .filter { matchesLoginSource(it.entry, bySource) }
+            .filter { matchesLoginSource(it.entry, bySource) && (byTag == null || NotebookList.hasTag(it.entry.tags, byTag)) }
     }
     val lazyState = listState ?: rememberLazyListState()
+    val notebookLabels = NotebookLabels(stringResource(R.string.notebook_pinned), stringResource(R.string.notebook_other_notes))
+    // "2 days ago" on note rows, read again whenever the list changes.
+    val now = remember(visible) { System.currentTimeMillis() }
     // A new filter or sort starts at the top; coming back to the tab keeps the place.
-    val filterKey = "${selectedFolder?.id}|${sort.key}|$bySource"
+    val filterKey = "${selectedFolder?.id}|${sort.key}|$bySource|$byTag"
     var shownFilter by rememberSaveable(type) { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (filterKey != shownFilter) {
@@ -158,10 +173,11 @@ internal fun TypeCollection(
     }
     Column(modifier) {
         FilterRow {
-            SortMenuChip(ListSort.options(codes, logins), sort, ListSort.default(codes, logins)) { sorts.set(type, it) }
+            SortMenuChip(ListSort.options(codes, logins, notes), sort, ListSort.default(codes, logins, notes)) { sorts.set(type, it) }
             if (folders.isNotEmpty() || !codes) FolderMenuChip(folders, counts, ofType.size, selectedFolder, onFolder,
                 onNewFolder = if (codes) null else {{ onEditFolder(null) }}, onEditFolder, onDeleteFolder)
             if (appLogins) LoginSourceMenuChip(source, onSource)
+            if (tagCounts.isNotEmpty()) TagMenuChip(tagCounts, byTag, onTag)
         }
         val label = tab.label.lowercase(Locale.ROOT)
         when {
@@ -169,11 +185,12 @@ internal fun TypeCollection(
             loadedUsage == null && (sort == ListSort.MOST_USED || sort == ListSort.SUGGESTED) -> Spacer(Modifier.weight(1f))
             visible.isEmpty() -> EmptyState(type.icon, when {
                     bySource != LoginSource.ALL -> stringResource(R.string.lists_empty_no_match, label)
+                    byTag != null -> stringResource(R.string.notebook_empty_tag)
                     selectedFolder != null -> stringResource(R.string.lists_empty_folder)
                     else -> stringResource(R.string.lists_empty_none, label)
                 }, null, // An icon, one line and at most one action, the same on every list.
                 Modifier.weight(1f).fillMaxWidth(),
-                actionLabel = if (onAdd != null && selectedFolder == null && bySource == LoginSource.ALL)
+                actionLabel = if (onAdd != null && selectedFolder == null && bySource == LoginSource.ALL && byTag == null)
                     stringResource(R.string.lists_add_item, type.itemLabel.lowercase(Locale.ROOT)) else null,
                 onAction = onAdd, tintIndex = type.tintIndex)
             // EntryListRow shows the "Most used" badge on the logins in LocalMostUsedLogins.
@@ -183,6 +200,7 @@ internal fun TypeCollection(
                 if (codes) items(visible, key = { it.entry.id }) { item ->
                     Box(Modifier.animateItemPlacement()) { CodeTile(item.entry, copy, open = { select(item.entry.id) }) }
                 }
+                else if (notes) notebookItems(visible, notebookLabels, selectedId, now, copy, authenticate, select)
                 else itemsIndexed(visible, key = { _, item -> item.entry.id }) { position, item ->
                     EntryRowWithActions(item, position, visible.size, item.entry.id == selectedId, false, copy, authenticate,
                         Modifier.animateItemPlacement()) { select(item.entry.id) }
@@ -273,3 +291,7 @@ internal fun quantityText(@PluralsRes id: Int, count: Int, vararg args: Any): St
     LocalConfiguration.current
     return LocalContext.current.resources.getQuantityString(id, count, *args)
 }
+
+/** Every tag on [notes], with how many notes carry it ([NotebookList.tagCounts]). */
+internal fun notebookTags(notes: List<EntryWithDetails>): List<NotebookList.TagCount> =
+    NotebookList.tagCounts(notes.map { it.entry.tags })

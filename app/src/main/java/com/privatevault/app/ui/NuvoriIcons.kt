@@ -98,6 +98,21 @@ internal object NuvoriIcons {
     val Star by lazy { lucide("star") { path(STAR) } }
     /** The same star, filled (Lucide's `fill="currentColor"` usage for an active favorite). */
     val StarFilled by lazy { lucide("star-filled") { path(STAR, filled = true) } }
+    /** A pinned note (Notes say "Pin" where other items say "favorite"). */
+    val Pin by lazy { lucide("pin") {
+        path("M12 17v5")
+        path("M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z")
+    } }
+    val PinOff by lazy { lucide("pin-off") {
+        path("M12 17v5")
+        path("M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89")
+        path("m2 2 20 20")
+        path("M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11")
+    } }
+    val Tag by lazy { lucide("tag") {
+        path("M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z")
+        circle(7.5f, 7.5f, .5f, filled = true)
+    } }
     val Copy by lazy { lucide("copy") {
         rect(8f, 8f, 14f, 14f, 2f)
         path("M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2")

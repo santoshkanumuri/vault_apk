@@ -39,6 +39,11 @@ import javax.crypto.spec.SecretKeySpec
 enum class IncomingResult { APPLIED, REPLAY, CONFLICT, OBSOLETE, DEFERRED }
 internal class MissingPhotoDependencyException : Exception("Cover photo is still waiting for its image")
 internal class MissingRecordDependencyException : Exception("A linked item is still waiting to sync")
+/**
+ * unknown-types-v1: a stored photo or cover of an item that is still set aside here ([ItemTypes]). It waits for its
+ * item: the next pass tries it again once something applied or a restore added items ([LockedSyncStore.retrySetAside]).
+ */
+internal class SetAsideItemPendingException : Exception("Waiting for its item")
 /** A stored change of a kind this app version doesn't know: it waits for an app update ([SUPPORTED_ENTITY_TYPES]). */
 internal class UnsupportedSyncEntityException(val entityType: String) : Exception("Update this app to apply a newer kind of change")
 
@@ -53,6 +58,9 @@ internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo"
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
     MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE,
     SyncScheduleRules.ENTITY_TYPE)
+
+/** The item types this app version reads ([ItemTypes]): items of any other well-formed type are set aside. */
+internal val KNOWN_ITEM_TYPES: Set<String> by lazy { EntryType.entries.mapTo(linkedSetOf()) { it.name } }
 
 /**
  * [following]: the stored changes of an author after a sequence, not yet applied, so a photo delete
@@ -70,6 +78,13 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
      * signs their photos again ([PhotoRepublisher]) so the devices that deleted them get them back.
      */
     val keptEntries: MutableSet<String> = linkedSetOf()
+
+    /**
+     * unknown-types-v1: changes this applier set aside because their item type is unknown here (mutation ID to
+     * author), in the order they arrived. The caller records them and applies them after an app update
+     * ([LockedSyncStore.applySetAside]).
+     */
+    val setAsideItems: MutableList<Pair<String, String>> = mutableListOf()
 
     /**
      * Applies one verified operation. [skipPhotoBlob] records a photo upsert without its image; the
@@ -193,6 +208,26 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                 }
             }
         } finally { contentKey.fill(0); keyring.wipe() }
+        // unknown-types-v1: an item of a type this version doesn't know (a newer device made it), and a photo or cover
+        // of such an item, is set aside: it joins its author's chain unapplied, as M4 does, so that author's later
+        // changes still apply here. It is kept as it came, isn't shown, and applies after an app update. Released
+        // builds refused it, which held back every later change of its author. A delete applies as usual.
+        if (change.kind == ChangeKind.UPSERT) when (setAsideKind(change.entityType, change.entityId, payload)) {
+            SetAside.ITEM -> {
+                if (stored) throw UnsupportedSyncEntityException(change.entityType)
+                return defer(operation, member, withinCutoff).also {
+                    if (it == IncomingResult.DEFERRED) setAsideItems += operation.mutationId to operation.deviceId
+                }
+            }
+            // Retried after an update while its item still waits: it waits for that item ([SetAsideItemPendingException]).
+            SetAside.PART -> {
+                if (stored) throw SetAsideItemPendingException()
+                return defer(operation, member, withinCutoff).also {
+                    if (it == IncomingResult.DEFERRED) setAsideItems += operation.mutationId to operation.deviceId
+                }
+            }
+            SetAside.NO -> Unit
+        }
         val deviceName = if (change.entityType == "device_name") {
             require(change.kind == ChangeKind.UPSERT && change.entityId == change.deviceId) {
                 "A device can only name itself"
@@ -496,6 +531,30 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         }
         return outcome
     }
+
+    private enum class SetAside { NO, ITEM, PART }
+
+    /** unknown-types-v1: whether an upsert is set aside here ([setAsideItems]). Invalid payloads are left to the parsers. */
+    private suspend fun setAsideKind(entityType: String, entityId: String, payload: JSONObject): SetAside = when (entityType) {
+        "entry" -> if (ItemTypes.isSetAside(payload.optJSONObject("entry")?.opt("type") as? String, KNOWN_ITEM_TYPES))
+            SetAside.ITEM else SetAside.NO
+        // A folder of a newer item type. A plain group has a blank folder type.
+        "group" -> if (ItemTypes.isSetAside(payload.optJSONObject("group")?.opt("folderType") as? String, KNOWN_ITEM_TYPES))
+            SetAside.ITEM else SetAside.NO
+        "photo" -> if ((payload.optJSONObject("photo")?.opt("entryId") as? String)?.let { entrySetAside(it) } == true)
+            SetAside.PART else SetAside.NO
+        "photo_cover" -> if (entrySetAside(entityId)) SetAside.PART else SetAside.NO
+        else -> SetAside.NO
+    }
+
+    /**
+     * An entry known here only from stored changes: absent, never deleted here, yet in the history. Its changes
+     * were set aside (unknown-types-v1), or it came in a pairing copy that kept it aside
+     * ([com.privatevault.app.backup.SetAsideBackup]).
+     */
+    private suspend fun entrySetAside(entryId: String): Boolean = entryId.isNotBlank() &&
+        database.dao().entryRow(entryId) == null && database.syncDao().tombstone("entry", entryId) == null &&
+        database.syncDao().operationsForEntity("entry", entryId).isNotEmpty()
 
     /**
      * M4: stores a verified change of an unknown kind in its author's chain without reading its

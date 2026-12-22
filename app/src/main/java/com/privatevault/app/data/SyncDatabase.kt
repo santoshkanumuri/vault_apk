@@ -134,6 +134,9 @@ data class SyncOperationSummary(val deviceId: String, val sequence: Long, val ha
 /** A number of stored changes of one author. */
 data class SyncAuthorCount(val deviceId: String, val count: Long)
 
+/** A stored change and its author ([SyncDao.unappliedItemUpserts]). */
+data class SyncOperationAuthor(val mutationId: String, val deviceId: String)
+
 @Entity(tableName = "sync_device_heads", primaryKeys = ["vaultId", "deviceId"])
 data class SyncDeviceHeadEntity(
     val vaultId: String,
@@ -456,6 +459,15 @@ abstract class SyncDao {
     /** M4: the stored changes of these kinds, in the order they arrived (to apply after an app update). */
     @Query("SELECT * FROM sync_operations WHERE vaultId = :vaultId AND entityType IN (:entityTypes) ORDER BY rowid")
     abstract suspend fun operationsOfTypes(vaultId: String, entityTypes: List<String>): List<SyncOperationEntity>
+
+    /**
+     * unknown-types-v1: stored upserts of an item, folder, photo or cover that isn't here and wasn't deleted here, in
+     * the order they arrived: the changes kept aside because their type is unknown here, or that a pairing copy's host
+     * kept aside ([com.privatevault.app.sync.LockedSyncStore.seedSetAside]). Trying one again is harmless: one this
+     * device already applied (a photo of a deleted item) is outdated against its record.
+     */
+    @Query("SELECT o.mutationId AS mutationId, o.deviceId AS deviceId FROM sync_operations o WHERE o.vaultId = :vaultId AND o.kind = 'upsert' AND o.entityType IN ('entry', 'group', 'photo', 'photo_cover') AND NOT EXISTS (SELECT 1 FROM sync_tombstones t WHERE t.entityType = o.entityType AND t.entityId = o.entityId) AND ((o.entityType IN ('entry', 'photo_cover') AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = o.entityId) AND NOT EXISTS (SELECT 1 FROM sync_tombstones d WHERE d.entityType = 'entry' AND d.entityId = o.entityId)) OR (o.entityType = 'group' AND NOT EXISTS (SELECT 1 FROM vault_groups g WHERE g.id = o.entityId)) OR (o.entityType = 'photo' AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = o.entityId))) ORDER BY o.rowid")
+    abstract suspend fun unappliedItemUpserts(vaultId: String): List<SyncOperationAuthor>
 
     /** M4: per author, the stored changes of a kind this app version doesn't apply (none of [entityTypes]). */
     @Query("SELECT deviceId, count(*) AS count FROM sync_operations WHERE vaultId = :vaultId AND entityType NOT IN (:entityTypes) GROUP BY deviceId")

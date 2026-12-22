@@ -1122,6 +1122,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         val retained = _entries.value.flatMap { it.photos }.flatMap { listOf(it.encryptedFileName, it.encryptedThumbnailFileName) }.toSet()
         photoStore.cleanupAbandonedRestore(retained)
+        // unknown-types-v1: items a restore or a join kept aside, whose type this version reads now, join the vault.
+        val setAsideKey = key.copyOf()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val added = runCatching { VaultBackupManager(getApplication(), db.dao(), photoStore).importSetAside(setAsideKey) }
+                    .getOrDefault(0)
+                if (added > 0) {
+                    // Their photos and covers that waited in the sync history are tried on the next pass.
+                    runCatching { lockedSyncStore.retrySetAside() }
+                    if (database === db && _status.value is VaultStatus.Unlocked) refresh()
+                }
+            } finally { setAsideKey.fill(0) }
+        }
         val photoUpgradeKey = key.copyOf()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.privatevault.app.sync.PhotoOrphanSweeper(db, photoStore).sweep() }
@@ -2974,7 +2987,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _restoreSummary.value = (com.privatevault.app.backup.RestoreReview.contents(data.entries.size,
             data.entries.count { it.type == com.privatevault.app.data.EntryType.AUTHENTICATOR },
             data.groups.size, data.photos.size, data.passkeys.size) + " " +
-            com.privatevault.app.backup.RestoreReview.syncNote(impact)).trim()
+            com.privatevault.app.backup.RestoreReview.setAsideNote(data.setAsideItems) + " " +
+            com.privatevault.app.backup.RestoreReview.syncNote(impact)).replace("  ", " ").trim()
     }
 
     private suspend fun currentRestoreSyncImpact(): com.privatevault.app.backup.RestoreSyncImpact {

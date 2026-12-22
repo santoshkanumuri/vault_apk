@@ -205,6 +205,9 @@ import com.privatevault.app.notes.rememberRichNotePalette
 import com.privatevault.app.notes.richNoteEditorItems
 import com.privatevault.app.notes.richNoteViewItems
 import com.privatevault.app.notes.toggleCheck
+import com.privatevault.app.notes.NoteTicks
+import com.privatevault.app.notes.asTemplate
+import com.privatevault.app.notes.untickAll
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
@@ -1551,6 +1554,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // A note's calm "Expires in 3 months" line, from its Expires row (note templates).
+                if (note != null) NoteExpiryLine(item.entry.notes)
             }
             IconButton(onClick = edit, modifier = Modifier.size(48.dp)) {
                 Icon(NuvoriIcons.Edit, contentDescription = stringResource(R.string.edit), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1581,6 +1586,20 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (item.entry.type != EntryType.AUTHENTICATOR) DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) },
                         onClick = { actionsMenuExpanded = false; viewModel.duplicateEntry(item); close() },
                         leadingIcon = { Icon(NuvoriIcons.Duplicate, null, Modifier.size(18.dp)) })
+                    // A new note like this one, every box unticked and without its photos; nothing saves until Save.
+                    if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
+                        onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
+                        leadingIcon = { Icon(TemplateIcons.Template, null, Modifier.size(18.dp)) })
+                    // Offered when a line counts as ticked in the Notes list's "4 of 12"; a normal note save.
+                    val untickedNotice = stringResource(R.string.nt_all_unticked)
+                    if (note != null && (note.source == RichNoteSource.RICH || note.source == RichNoteSource.PLAIN) &&
+                        NoteTicks.hasTicked(item.entry.notes)) DropdownMenuItem(text = { Text(stringResource(R.string.nt_untick_all)) },
+                        onClick = {
+                            actionsMenuExpanded = false
+                            viewModel.saveEntry(RichNotes.applyTo(item.entry, note.document.untickAll()), item.groups.map { it.id }.toSet(),
+                                untickedNotice)
+                        },
+                        leadingIcon = { Icon(TemplateIcons.Untick, null, Modifier.size(18.dp)) })
                     HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
                     val danger = MaterialTheme.colorScheme.error
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = danger) },

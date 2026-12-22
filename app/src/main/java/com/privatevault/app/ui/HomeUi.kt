@@ -540,7 +540,7 @@ internal fun ScanImportSheet(onDismiss: () -> Unit, scanCode: () -> Unit, import
 }
 
 @Composable
-private fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun NuvoriSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = NuvoriShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -567,3 +567,8 @@ private fun SheetRow(icon: ImageVector, tint: Tint, title: String, hint: String,
         Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
+
+/** A row of a [NuvoriSheet] on another screen (note templates), drawn like the Add sheet's rows. */
+@Composable
+internal fun NuvoriSheetRow(icon: ImageVector, tint: Tint, title: String, hint: String, index: Int, count: Int, onClick: () -> Unit) =
+    SheetRow(icon, tint, title, hint, index, count, onClick = onClick)

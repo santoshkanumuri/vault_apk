@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Note templates, Use as template, Untick all and the Expires line (spec: note-templates.md). -->
+<resources>
+    <string name="nt_start_from">Start from a template</string>
+    <string name="nt_templates">Templates</string>
+    <string name="nt_group_plans">Plans and lists</string>
+    <string name="nt_group_documents">Documents</string>
+    <string name="nt_info">A template is a starting point. It\'s a normal note, so change anything.</string>
+    <string name="nt_use_as_template">Use as template</string>
+    <string name="nt_untick_all">Untick all</string>
+    <string name="nt_all_unticked">All unticked</string>
+    <string name="nt_expired">Expired %1$s</string>
+    <string name="nt_expires_today">Expires today</string>
+    <string name="nt_expires_end_of_month">Expires at the end of this month</string>
+    <string name="nt_expires_tomorrow">Expires tomorrow</string>
+    <plurals name="nt_expires_in_days">
+        <item quantity="one">Expires in %1$d day · %2$s</item>
+        <item quantity="other">Expires in %1$d days · %2$s</item>
+    </plurals>
+    <plurals name="nt_expires_in_months">
+        <item quantity="one">Expires in %1$d month · %2$s</item>
+        <item quantity="other">Expires in %1$d months · %2$s</item>
+    </plurals>
+    <plurals name="nt_expires_in_years">
+        <item quantity="one">Expires in %1$d year · %2$s</item>
+        <item quantity="other">Expires in %1$d years · %2$s</item>
+    </plurals>
+</resources>

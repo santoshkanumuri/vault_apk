@@ -100,6 +100,14 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
     val noteEmpty by remember(noteState) { derivedStateOf { noteState?.isEmpty ?: true } }
     val notePalette = rememberRichNotePalette()
     var noteError by remember { mutableStateOf<String?>(null) }
+    // A new note offers templates while its body is empty, or still exactly the template last picked: then another
+    // can replace it. Anything typed, or a body emptied again (Undo, clearing it), keeps or brings back the plain rule.
+    var pickedTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedPlain by rememberSaveable { mutableStateOf<String?>(null) }
+    val offerTemplates by remember(noteState) { derivedStateOf {
+        existing == null && noteState != null &&
+            (noteState.isEmpty || pickedPlain?.let { RichNotes.plainText(noteState.document()) == it } == true)
+    } }
     var profile by draft.profile { existing?.autofillProfile() ?: AutofillProfile() }
     var tags by draft.text("tags") { existing?.tags.orEmpty() }
     var selectedGroups by draft.ids("groups", groups.mapTo(HashSet()) { it.id }) { initialGroups }
@@ -282,6 +290,14 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     }
                 }
                 if (noteState != null) {
+                    if (offerTemplates) item(key = "note-templates") {
+                        NoteTemplateStart { template ->
+                            if (title.isBlank() || title == pickedTitle) title = template.title
+                            noteState.startFrom(template.document)
+                            pickedTitle = template.title
+                            pickedPlain = RichNotes.plainText(template.document)
+                        }
+                    }
                     if (noteState.source == RichNoteSource.DIVERGED || noteState.source == RichNoteSource.NEWER_VERSION)
                         item(key = "note-notice") { RichNoteFallbackNotice(noteState.source) }
                     // Photos placed in the text: the note's saved ones, or ones added here and saved with it.

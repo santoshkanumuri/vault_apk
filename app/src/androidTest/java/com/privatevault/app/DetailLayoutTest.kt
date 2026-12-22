@@ -294,8 +294,8 @@ class DetailLayoutTest {
         compose.onNodeWithText("Delete this photo?").assertDoesNotExist()
         compose.runOnIdle { assertTrue("Cancel must keep the photo open", !closed.value) }
         compose.onNodeWithText("Delete").performClick()
-        // The dialog's own Delete is the last one.
-        compose.onAllNodesWithText("Delete").onLast().performClick()
+        // The question's own Delete: the viewer behind it is a window of its own, in no fixed order.
+        compose.onNode(hasText("Delete") and hasAnyAncestor(hasAnyDescendant(hasText("Delete this photo?")))).performClick()
         compose.runOnIdle { assertTrue(closed.value) }
     }
 

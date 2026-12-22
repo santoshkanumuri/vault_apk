@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.privatevault.app.forms.codeAlgorithms
 import com.privatevault.app.forms.digitsUnusable
 import com.privatevault.app.forms.periodUnusable
+import com.privatevault.app.forms.replacesTypedCode
 import com.privatevault.app.forms.usualCodeSettings
 import kotlinx.coroutines.yield
 
@@ -266,10 +267,20 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
             linkFilled = true
         }.onFailure { error = context.getString(R.string.setup_link_unusable) }
     }
-    val setupLinkWaiting by SetupLinks.requested.collectAsStateWithLifecycle()
-    LaunchedEffect(setupLinkWaiting) {
-        if (setupLinkWaiting && existing == null) SetupLinks.take(android.os.SystemClock.elapsedRealtime())?.let(::acceptLink)
+    val setupLink by SetupLinks.requested.collectAsStateWithLifecycle()
+    val draftsSettled = viewModel.editorDrafts.settled
+    // The link that asks before it replaces what was typed here. It stays in SetupLinks until the answer.
+    var askingLink by remember { mutableLongStateOf(SetupLinks.NONE) }
+    LaunchedEffect(setupLink, draftsSettled) {
+        if (setupLink == SetupLinks.NONE || existing != null || !draftsSettled) return@LaunchedEffect
+        val link = SetupLinks.pickUp(android.os.SystemClock.elapsedRealtime()) ?: return@LaunchedEffect
+        val setup = runCatching { Totp.parse(link) }.getOrNull()
+        if (setup != null && replacesTypedCode(setup, issuer, account, secret, algorithm, digits, period)) askingLink = setupLink
+        else SetupLinks.take(android.os.SystemClock.elapsedRealtime())?.let(::acceptLink)
     }
+    if (askingLink != SetupLinks.NONE && askingLink == setupLink) UseSetupLinkDialog(
+        use = { SetupLinks.take(android.os.SystemClock.elapsedRealtime())?.let(::acceptLink) },
+        keep = SetupLinks::clear)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanner = true else error = "Camera permission is needed to scan. You can import a QR image or enter the key."
     }

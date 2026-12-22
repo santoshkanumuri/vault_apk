@@ -157,7 +157,7 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
         MoreRow("Autofill details", null, count(EntryType.AUTOFILL), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),
         MoreRow("Passkeys", null, passkeyCount.toString(), NuvoriIcons.Passkey, tint(0), passkeys),
         MoreRow("Sign-ins", null, signInCount.toString(), NuvoriIcons.LogIn, tint(0), signIns),
-        MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Folder, tint(1), groups),
+        MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Layers, tint(1), groups),
     )
     val manage = listOfNotNull(
         MoreRow("Devices & sync", devicesSubtitle ?: stringResource(R.string.p2s_more_not_paired), null, NuvoriIcons.Devices, tint(0), devices),

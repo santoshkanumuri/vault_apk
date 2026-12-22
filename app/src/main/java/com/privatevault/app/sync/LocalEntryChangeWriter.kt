@@ -37,6 +37,14 @@ class LocalEntryChangeWriter(
     suspend fun save(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray) =
         write(entry, groupIds, vaultKey, ChangeKind.UPSERT)
 
+    /**
+     * Puts [entry], exactly as stored, in and out of groups. That isn't an edit of the item, so it keeps its date: lists
+     * sorted by it stay as they are. Everything else about the signed change is as for [save]. Merges take the later
+     * date ([EntryFieldMerge]), and which change is newer goes by its version, never by this date.
+     */
+    suspend fun saveMembership(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray) =
+        write(entry, groupIds, vaultKey, ChangeKind.UPSERT, keepDate = true)
+
     suspend fun delete(entry: VaultEntry, vaultKey: ByteArray) =
         write(entry, emptySet(), vaultKey, ChangeKind.DELETE)
 
@@ -44,10 +52,10 @@ class LocalEntryChangeWriter(
         write(entry, emptySet(), vaultKey, ChangeKind.DELETE, alreadyDeleted = true)
 
     private suspend fun write(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray, kind: ChangeKind,
-        alreadyDeleted: Boolean = false) {
+        alreadyDeleted: Boolean = false, keepDate: Boolean = false) {
         require(vaultKey.size == 32) { "Vault key must be 32 bytes" }
         val identity = identityStore.getOrCreate()
-        val savedEntry = entry.copy(updatedAt = clock.millis())
+        val savedEntry = if (keepDate) entry else entry.copy(updatedAt = clock.millis())
 
         database.withTransaction {
             val settings = database.dao().settings() ?: error("Vault settings are missing")

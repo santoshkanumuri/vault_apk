@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Groups: the list, a group's page, Add items, and an item's groups (ui/groups). Nuvori for Windows uses the same words. -->
+<resources>
+    <!-- The Groups list -->
+    <string name="groups_title">Groups</string>
+    <string name="groups_info_text">Keep a bank\'s or a service\'s cards, passwords, codes and notes together on one page. An item can be in several groups. Deleting a group never deletes its items.</string>
+    <string name="groups_empty">No groups yet</string>
+    <string name="groups_empty_hint">Keep a bank\'s card, password and codes on one page.</string>
+    <string name="groups_new">New group</string>
+    <string name="groups_find">Find a group</string>
+    <string name="groups_no_matches">No matches</string>
+
+    <!-- What a group holds: "1 card · 2 passwords" -->
+    <string name="groups_no_items">No items yet</string>
+    <plurals name="groups_count_other_cards">
+        <item quantity="one">%1$d other card</item>
+        <item quantity="other">%1$d other cards</item>
+    </plurals>
+
+    <!-- New group and Edit group -->
+    <string name="groups_edit">Edit group</string>
+    <string name="groups_name">Name</string>
+    <string name="groups_notes">Notes (optional)</string>
+    <string name="groups_next">Next</string>
+    <string name="groups_delete">Delete group</string>
+    <string name="groups_delete_text">Only the group and its notes are deleted. Its items stay in your vault.</string>
+
+    <!-- A group's page -->
+    <string name="groups_add_items">Add items</string>
+    <string name="groups_more_actions">Group actions</string>
+    <string name="groups_nothing_yet">Nothing in this group yet</string>
+    <string name="groups_show_more">Show more</string>
+    <string name="groups_show_less">Show less</string>
+    <string name="groups_section_other_cards">Other cards</string>
+    <!-- Spoken for a section's heading: "Passwords, 2" -->
+    <string name="groups_section_spoken">%1$s, %2$d</string>
+    <string name="groups_item_options">More options</string>
+    <string name="groups_remove">Remove from group</string>
+    <string name="groups_copy_email">Copy email for %1$s</string>
+    <string name="groups_copy_number">Copy number for %1$s</string>
+    <!-- Snackbars. %1$s is the group's name. -->
+    <string name="groups_removed">Removed from %1$s</string>
+    <string name="groups_saved_group">Group updated</string>
+    <string name="groups_saved_item">Groups updated</string>
+    <string name="groups_gone">That group was deleted.</string>
+
+    <!-- Add items -->
+    <string name="groups_pick_title">Add to %1$s</string>
+    <string name="groups_pick_search">Search your items</string>
+    <string name="groups_pick_all">All</string>
+    <string name="groups_pick_in_group">In this group</string>
+    <string name="groups_pick_suggested">Suggested</string>
+    <string name="groups_pick_rest">Everything else</string>
+    <string name="groups_pick_selected">%1$d selected</string>
+    <string name="groups_close">Close</string>
+    <string name="groups_discard_title">Discard changes?</string>
+    <string name="groups_discard_text">What you ticked here isn\'t saved yet.</string>
+
+    <!-- An item's groups -->
+    <string name="groups_folder">Folder</string>
+    <string name="groups_open">Open group %1$s</string>
+    <string name="groups_open_folder">Open folder %1$s</string>
+    <string name="groups_add_to_group">Add to group</string>
+    <string name="groups_change">Change groups</string>
+    <string name="groups_choose">Choose groups</string>
+    <string name="groups_add_to_a_group">Add to a group</string>
+    <string name="groups_remove_from">Remove from %1$s</string>
+    <string name="groups_new_name">Group name</string>
+    <string name="groups_add">Add</string>
+    <string name="groups_not_saved">Couldn\'t save that group. Try again.</string>
+</resources>

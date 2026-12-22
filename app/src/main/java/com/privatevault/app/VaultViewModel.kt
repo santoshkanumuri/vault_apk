@@ -1652,11 +1652,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("${item.entry.type.noticeName()} deleted", StatusKind.SUCCESS)
     }
 
-    fun addGroup(name: String, notes: String = "") = securedLaunch("Couldn't save that group.") {
-        require(name.isNotBlank()) { "Enter a group name." }
-        saveLocalGroup(VaultGroup(name = name.trim(), notes = notes.trim()))
+    /**
+     * Saves a new group. The caller makes it, so it knows the id: once this job ends, the group is in [groups], or an
+     * error was shown and it isn't. No notice when it worked: the group's page, or its row in the chooser, shows it.
+     */
+    fun addGroup(group: VaultGroup): Job = securedLaunch("Couldn't save that group.") {
+        require(group.name.isNotBlank() && group.folderType == null) { "Enter a group name." }
+        saveLocalGroup(group.copy(name = group.name.trim(), notes = group.notes.trim()))
         refresh()
-        notify("Group created", StatusKind.SUCCESS)
     }
 
     fun addFolder(name: String, type: com.privatevault.app.data.EntryType) = securedLaunch("Couldn't save that folder.") {
@@ -1688,21 +1691,52 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("Group updated", StatusKind.SUCCESS)
     }
 
-    fun setGroupEntries(group: VaultGroup, ids: Set<String>) = securedLaunch("Couldn't save that group.") {
-        val db = requireNotNull(database)
-        val key = requireNotNull(sessionKey)
-        db.withTransaction {
-            val entries = db.dao().allEntries()
-            require(ids.all { id -> entries.any { it.entry.id == id } }) { "An entry is missing" }
-            val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
-            entries.forEach { item ->
-                val current = item.groups.map { it.id }.toSet()
-                val next = if (item.entry.id in ids) current + group.id else current - group.id
-                if (next != current) writer.save(item.entry, next, key)
+    /** Puts the items [add] in the group and takes [remove] out of it. Only these change: see [changeMemberships]. */
+    fun changeGroupItems(groupId: String, add: Set<String>, remove: Set<String>): Job = securedLaunch("Couldn't save that group.") {
+        require(_groups.value.any { it.id == groupId }) { "That group was deleted." }
+        changeMemberships(add + remove) { id -> if (id in add) setOf(groupId) to emptySet<String>() else emptySet<String>() to setOf(groupId) }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_saved_group), StatusKind.SUCCESS)
+    }
+
+    /** Puts one item in the groups [add] and takes it out of [remove], from its page. */
+    fun changeItemGroups(entryId: String, add: Set<String>, remove: Set<String>): Job = securedLaunch("Couldn't save its groups.") {
+        changeMemberships(setOf(entryId)) { add to remove }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_saved_item), StatusKind.SUCCESS)
+    }
+
+    /** "Remove from group" on a group's page, with Undo. The item itself stays as it is. */
+    fun removeFromGroup(entryId: String, group: VaultGroup): Job = securedLaunch("Couldn't save that group.") {
+        changeMemberships(setOf(entryId)) { emptySet<String>() to setOf(group.id) }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_removed, group.name), StatusKind.SUCCESS, "Undo") {
+            if (_status.value is VaultStatus.Unlocked) securedLaunch("Couldn't save that group.") {
+                changeMemberships(setOf(entryId)) { setOf(group.id) to emptySet<String>() }
+                refresh()
             }
         }
-        refresh()
-        notify("Group updated", StatusKind.SUCCESS)
+    }
+
+    /**
+     * Writes each item's groups as its own signed change, in one transaction: [change] gives the groups to add an item to
+     * and to take it out of. Read from the vault now, not from the screen, so memberships and edits that arrived by sync
+     * meanwhile stay, and items or groups deleted meanwhile are skipped. The items keep their dates (saveMembership).
+     */
+    private suspend fun changeMemberships(entryIds: Set<String>, change: (String) -> Pair<Set<String>, Set<String>>) {
+        val db = requireNotNull(database) { "Vault is locked" }
+        val key = requireNotNull(sessionKey)
+        db.withTransaction {
+            val known = db.dao().allGroupsWithEntries().mapTo(HashSet()) { it.group.id }
+            val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
+            entryIds.forEach { id ->
+                val item = db.dao().entry(id) ?: return@forEach
+                val current = item.groups.map { it.id }.toSet()
+                val (add, remove) = change(id)
+                val next = com.privatevault.app.groups.GroupTicks.apply(current, add, remove, known)
+                if (next != current) writer.saveMembership(item.entry, next, key)
+            }
+        }
     }
 
     fun addPhoto(entryId: String, uri: Uri) = securedLaunch("Couldn't add that photo.") {

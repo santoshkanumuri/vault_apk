@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Brave is new on this phone" (FILL-1, NewBrowserUi.kt): one prompt per browser, after unlock. -->
+    <string name="new_browser_title">%1$s is new on this phone</string>
+    <string name="new_browser_body">%1$s fills with its own autofill for now. Turn on Nuvori in %1$s and your logins fill there too. You can find this later in Settings &gt; Autofill.</string>
+    <string name="new_browser_turn_on">Turn on Nuvori in %1$s</string>
+    <string name="new_browser_not_now">Not now</string>
+</resources>

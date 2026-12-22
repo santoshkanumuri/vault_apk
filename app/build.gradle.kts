@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("com.github.triplet.play")
 }
 
 val privateSigningProperties = Properties()
@@ -74,6 +75,25 @@ android {
         }
     }
     packaging { resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*") }
+
+    // Only the "play" build goes to Google Play (`:app:publishPlayBundle`, run through
+    // scripts/release-build.ps1 so the bundle is signed). The website APK and debug builds never upload.
+    playConfigs {
+        register("play") { enabled.set(true) }
+    }
+}
+
+// Google Play upload settings. The service account key stays outside the repository, next to the
+// signing key; see docs/PUBLISHING.md. Override the file with NUVORI_PLAY_CREDENTIALS.
+play {
+    enabled.set(false)
+    serviceAccountCredentials.set(file(
+        System.getenv("NUVORI_PLAY_CREDENTIALS")
+            ?: "${System.getProperty("user.home")}/.private-vault-signing/play-service-account.json"
+    ))
+    defaultToAppBundles.set(true)
+    // Production by default; `--track internal` sends a test release instead.
+    track.set("production")
 }
 
 dependencies {

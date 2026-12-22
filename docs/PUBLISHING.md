@@ -75,3 +75,28 @@ Get-ChildItem downloads -File | Where-Object { $_.Extension -eq '.apk' } | Sort-
 Update the README download links and release notes with the checks that actually ran. Only `downloads/` APKs are allowed by `.gitignore`; AABs, mapping files, build intermediates and signing files stay ignored.
 
 Install the APK directly on Android 10 or newer. Upload the AAB through Google Play Console for store distribution. The AAB also embeds its R8 mapping. Building these files does not publish a Play release.
+
+## Upload to Google Play from the command line
+
+The build uses [Gradle Play Publisher](https://github.com/Triple-T/gradle-play-publisher) 4.x. It is turned on only for the `play` build, so the website APK and debug builds can never upload.
+
+### One-time setup
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one) and enable the **Google Play Android Developer API**.
+2. In **IAM & Admin > Service accounts**, create a service account with no roles. Open it, choose **Keys > Add key > Create new key > JSON**, and download the key.
+3. Save the key as `~/.private-vault-signing/play-service-account.json`, next to the signing key. Never put it in the repository. `NUVORI_PLAY_CREDENTIALS` can name another path.
+4. In [Play Console](https://play.google.com/console), open **Users and permissions > Invite new users**. Enter the service account's email. Under **App permissions**, add Nuvori with **Release to production, exclude devices, and use Play App Signing** and **Release apps to testing tracks**. Send the invitation; a service account needs no acceptance.
+5. Check: `node scripts/play-status.mjs` prints each track's releases. Permissions can take up to a day to start working.
+
+### Upload
+
+Build and verify the bundle first (see above), then upload that exact file:
+
+```powershell
+.\gradlew.bat :app:publishPlayBundle --artifact-dir app\build\outputs\bundle\play
+```
+
+- Production is the default track. `--track internal` sends a test release; `--release-status draft` uploads without rolling out.
+- Release notes come from `app/src/play/play/release-notes/en-US/default.txt` (500 characters at most). Without the file, Play reuses the previous notes.
+- Play refuses a version code it has seen before, so bump `versionCode` for every upload.
+- The upload does not change the store listing.

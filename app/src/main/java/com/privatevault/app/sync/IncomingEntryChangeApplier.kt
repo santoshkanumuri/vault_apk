@@ -611,7 +611,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             json.getString("username"), json.getString("displayName"), json.getString("privateKey"),
             json.getString("publicKey"), json.getLong("createdAt")).also {
             require(it.id == expectedId) { "Invalid passkey ID" }
-            PasskeyCrypto.validateStored(it)
+            PasskeyCrypto.validateReceived(it)
         }
     } catch (_: Exception) { throw IllegalArgumentException("Invalid sync passkey") }
 

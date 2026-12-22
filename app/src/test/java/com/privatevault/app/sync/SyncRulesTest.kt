@@ -48,6 +48,22 @@ class SyncRulesTest {
         assertEquals(30, entry.totpPeriod)
     }
 
+    @Test fun aCodeWithAnUnusualSetupKeyFromThePcIsTakenAsItCame() {
+        // The PC up to 2.5.6 saved these. Refusing one held back every later change of that PC.
+        for (key in listOf("JBSWY3DP", "JBSWY3DPEHPK3PX", "JBSWY3DPEHPK3PXPA", "JBSWY3DPEHPK3PXPPB", "jbsw y3dp")) {
+            val entry = SyncEntryCodec.parseEntry("""{"id":"e1","type":"AUTHENTICATOR","title":"Code","secondaryValue":"$key"}""", "e1")
+            assertEquals(key, entry.secondaryValue)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SyncEntryCodec.parseEntry("""{"id":"e1","type":"AUTHENTICATOR","title":"Code","secondaryValue":"no key!"}""", "e1")
+        }
+    }
+
+    @Test fun aNameFromThePcHasNoLimitHere() {
+        val long = "a".repeat(4_000)
+        assertEquals(long, SyncEntryCodec.parseEntry(windowsEntry(title = long), "e1").title)
+    }
+
     @Test fun malformedEntriesAreRejected() {
         assertThrows(IllegalArgumentException::class.java) { SyncEntryCodec.parseEntry(windowsEntry(), "other") }
         assertThrows(IllegalArgumentException::class.java) { SyncEntryCodec.parseEntry(windowsEntry(type = "SECRET"), "e1") }

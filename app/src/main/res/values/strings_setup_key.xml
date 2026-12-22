@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A new code's setup key that has a length no whole key has (AuthenticatorUi). The same words as on Windows. -->
+<resources>
+    <string name="setup_key_incomplete">This setup key looks incomplete. Check it and try again.</string>
+</resources>

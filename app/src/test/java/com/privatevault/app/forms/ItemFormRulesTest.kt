@@ -20,6 +20,24 @@ class ItemFormRulesTest {
         assertEquals(120, nameToSave("", "q".repeat(200)).length)
     }
 
+    @Test fun aLongNameIsCutToWhatTheEditorsAllow() {
+        assertEquals("Mail", shortName("Mail"))
+        val exact = "a".repeat(300)
+        assertEquals(exact, shortName(exact))
+        assertEquals(exact, shortName(exact + "b"))
+        // An emoji takes two characters: one across the limit goes whole.
+        val emoji = "\uD83D\uDE00"
+        assertEquals("a".repeat(299), shortName("a".repeat(299) + emoji))
+        assertEquals("a".repeat(298) + emoji, shortName("a".repeat(298) + emoji + emoji))
+        assertEquals("a".repeat(290), shortName("a".repeat(290) + " ".repeat(20) + "b"))
+    }
+
+    @Test fun aCopysNameStaysWithinTheLimit() {
+        assertEquals("Mail copy", copyName("Mail"))
+        assertEquals("a".repeat(295) + " copy", copyName("a".repeat(300)))
+        assertEquals("a".repeat(294) + " copy", copyName("a".repeat(294) + "\uD83D\uDE00" + "a".repeat(4)))
+    }
+
     @Test fun codeSettingsOutsideTheirRangeCantBeUsed() {
         assertFalse(digitsUnusable("6")); assertFalse(digitsUnusable("8"))
         assertTrue(digitsUnusable("9")); assertTrue(digitsUnusable("")); assertTrue(digitsUnusable("six"))

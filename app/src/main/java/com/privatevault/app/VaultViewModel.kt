@@ -1173,7 +1173,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (database !== db || _status.value !is VaultStatus.Unlocked) break
                 completeRemovalIfNeeded(db)
                 val membershipWaiting = lockedSyncStore.hasPendingMembership(db)
-                if (lockedSyncStore.queuedCount() == 0 && !membershipWaiting) continue
+                if (lockedSyncStore.queuedCount() == 0 && !membershipWaiting && !lockedSyncStore.retryDue()) continue
                 val syncKey = sessionKey?.copyOf() ?: break
                 try {
                     val photoWaiting = lockedSyncStore.missingPhotos().isNotEmpty()
@@ -1624,7 +1624,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         require(source.type != com.privatevault.app.data.EntryType.AUTHENTICATOR) { "Add each authenticator using its own setup key." }
         val duplicate = source.copy(
             id = UUID.randomUUID().toString(),
-            title = "${source.title} copy",
+            title = com.privatevault.app.forms.copyName(source.title),
             primaryValue = if (source.type == com.privatevault.app.data.EntryType.CARD) "" else source.primaryValue,
             secondaryValue = "",
             // A note's fourth value is its formatting (notes/RichNote.kt); a card's is its CVV.

@@ -2,6 +2,7 @@ package com.privatevault.app.watch
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.privatevault.app.security.SetupKey
 import com.privatevault.app.security.Totp
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -62,6 +63,12 @@ object WatchSync {
         mac.init(SecretKeySpec(vaultKey, "HmacSHA256"))
         return mac.doFinal(label)
     }
+
+    /**
+     * [account] as every watch reads it, or null to leave it out. Released watches (2.1.3) refuse all codes when one
+     * has a setup key in another spelling than [SetupKey.toSave], such as a short key an older PC version saved.
+     */
+    fun readable(account: WatchAccount): WatchAccount? = SetupKey.toSave(account.secret)?.let { account.copy(secret = it) }
 
     fun encode(snapshot: WatchSnapshot): ByteArray {
         validate(snapshot)

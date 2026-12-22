@@ -1,7 +1,6 @@
 package com.privatevault.app.security
 
 import com.eatthepath.otp.TimeBasedOneTimePasswordGenerator
-import org.bouncycastle.util.encoders.Base32
 import java.net.URI
 import java.net.URLDecoder
 import java.time.Duration
@@ -14,19 +13,13 @@ class TotpSetup(val issuer: String, val account: String, val secret: String, val
 }
 
 object Totp {
-    fun normalizeSecret(value: String): String {
-        val text = value.filterNot(Char::isWhitespace).uppercase(Locale.ROOT).trimEnd('=')
-        require(text.length in 16..1024 && text.matches(Regex("[A-Z2-7]+"))) { "Enter a valid Base32 setup key." }
-        val decoded = runCatching { Base32.decode(text.padEnd(((text.length + 7) / 8) * 8, '=')) }
-            .getOrElse { throw IllegalArgumentException("Enter a valid Base32 setup key.") }
-        try {
-            require(Base32.toBase32String(decoded).trimEnd('=').equals(text, true)) { "Invalid setup key encoding." }
-        } finally { decoded.fill(0) }
-        return text
-    }
+    /** The spelling a new or changed setup key is saved in ([SetupKey.toSave]). Throws when it can't be one. */
+    fun normalizeSecret(value: String): String =
+        requireNotNull(SetupKey.toSave(value)) { "Enter a valid Base32 setup key." }
 
+    /** Whether a saved or received code can be made. It takes every key that decodes; [normalizeSecret] checks a new one. */
     fun validate(secret: String, algorithm: String, digits: Int, period: Int) {
-        normalizeSecret(secret)
+        requireNotNull(SetupKey.decode(secret)) { "Enter a valid Base32 setup key." }.fill(0)
         require(algorithm in listOf("SHA1", "SHA256", "SHA512")) { "Unsupported authenticator algorithm." }
         require(digits in 6..8) { "Use 6, 7, or 8 digits." }
         require(period in 1..300) { "Use an interval from 1 to 300 seconds." }
@@ -34,8 +27,7 @@ object Totp {
 
     fun code(secret: String, algorithm: String, digits: Int, period: Int, epochSeconds: Long = Instant.now().epochSecond): String {
         validate(secret, algorithm, digits, period)
-        val normalized = normalizeSecret(secret)
-        val bytes = Base32.decode(normalized.padEnd(((normalized.length + 7) / 8) * 8, '='))
+        val bytes = requireNotNull(SetupKey.decode(secret)) { "Enter a valid Base32 setup key." }
         return try {
             val hmac = "Hmac$algorithm"
             TimeBasedOneTimePasswordGenerator(Duration.ofSeconds(period.toLong()), digits, hmac)

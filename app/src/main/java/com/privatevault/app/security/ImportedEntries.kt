@@ -2,6 +2,7 @@ package com.privatevault.app.security
 
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.forms.shortName
 import java.util.Locale
 
 /*
@@ -11,7 +12,7 @@ import java.util.Locale
 
 /** The login entry. Its linked code is set when the import saves it ([com.privatevault.app.data.importLoginsWithExtras]). */
 internal fun ImportedLogin.toVaultEntry(): VaultEntry = VaultEntry(
-    type = EntryType.PASSWORD, title = title, primaryValue = username, secondaryValue = password,
+    type = EntryType.PASSWORD, title = shortName(title), primaryValue = username, secondaryValue = password,
     tertiaryValue = website, autofillOrigins = linkedOrigins.joinToString("\n"), notes = notes, tags = tags,
     favorite = favorite,
 )
@@ -24,7 +25,7 @@ internal fun TotpSetup.toCodeEntry(id: String): VaultEntry = VaultEntry(
 
 /** The card entry: number, name on card, MM/YY expiry, security code and network, as the card editor saves them. */
 internal fun ImportedCard.toVaultEntry(): VaultEntry = VaultEntry(
-    type = EntryType.CARD, title = title, primaryValue = number, secondaryValue = holder, tertiaryValue = expiry,
+    type = EntryType.CARD, title = shortName(title), primaryValue = number, secondaryValue = holder, tertiaryValue = expiry,
     fourthValue = securityCode, network = network, notes = notes, tags = tags, favorite = favorite,
 )
 

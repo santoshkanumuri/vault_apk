@@ -65,6 +65,11 @@ class PasskeyCryptoTest {
         assertEquals("AQIDBA", key.userHandle)
         assertEquals("Dummy User", key.username)
         PasskeyCrypto.validateStored(key)
+        // A PC may have made one for localhost: it is taken from there, and never made or imported here.
+        PasskeyCrypto.validateReceived(key.copy(rpId = "localhost"))
+        assertTrue(runCatching { PasskeyCrypto.validateStored(key.copy(rpId = "localhost")) }.isFailure)
+        assertTrue(runCatching { PasskeyCrypto.validateReceived(key.copy(rpId = "localhost", privateKey = "bad")) }.isFailure)
+        assertTrue(runCatching { PasskeyCrypto.validateReceived(key.copy(rpId = "local_host.example")) }.isFailure)
         val clientData = JSONObject(String(PasskeyCrypto.decode(JSONObject(created).getJSONObject("response").getString("clientDataJSON"))))
         assertEquals("AAECAwQFBgcICQoLDA0ODw", clientData.getString("challenge"))
         // With no name at all, the site stands in.

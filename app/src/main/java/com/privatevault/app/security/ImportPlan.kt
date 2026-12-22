@@ -49,7 +49,7 @@ internal fun matchImportedCodes(
     class Known(val id: String, val title: String, val account: String, val key: String)
     fun normalized(value: String) = value.trim().lowercase(Locale.ROOT)
     fun key(secret: String, algorithm: String, digits: Int, period: Int) =
-        secret.filterNot(Char::isWhitespace).uppercase(Locale.ROOT).trimEnd('=') + "|" + algorithm.uppercase(Locale.ROOT) + "|$digits|$period"
+        SetupKey.comparable(secret) + "|" + algorithm.uppercase(Locale.ROOT) + "|$digits|$period"
     val known = saved.mapTo(mutableListOf()) {
         Known(it.id, normalized(it.title), normalized(it.account), key(it.secret, it.algorithm, it.digits, it.period))
     }

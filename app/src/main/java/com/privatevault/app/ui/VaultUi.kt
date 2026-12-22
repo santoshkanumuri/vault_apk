@@ -1501,6 +1501,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var selectedPhoto by remember { mutableStateOf<VaultPhoto?>(null) }
+    var showingPhotos by remember(item.entry.id) { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (viewModel.pickerReturned(PickerAction.PHOTO, uri) && uri != null) viewModel.addPhoto(item.entry.id, uri) else viewModel.touch()
     }
@@ -1677,8 +1678,17 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             // Photos placed in a note's text show there; the strip keeps the rest.
             val placed = if (note?.source == RichNoteSource.RICH) RichNotes.placedPhotoIds(note.document).toSet() else emptySet()
             val stripPhotos = item.photos.filter { it.id !in placed }
+            // Show: the photos full screen and bright, for a desk or a gate (ShowPhotosUi.kt).
+            if (item.photos.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.photos)) }
+                    val showDescription = stringResource(R.string.show_button_description)
+                    TextButton(onClick = { showingPhotos = true }, modifier = Modifier.semantics { contentDescription = showDescription }) {
+                        Text(stringResource(R.string.show_button))
+                    }
+                }
+            }
             if (stripPhotos.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.photos)) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(stripPhotos.sortedByDescending { it.isCover }, key = { it.id }) { photo ->
@@ -1715,6 +1725,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
     selectedPhoto?.let { photo -> PhotoViewer(photo, viewModel, { selectedPhoto = null }) }
+    if (showingPhotos) ShowPhotos(item.photos, viewModel) { showingPhotos = false }
 }
 
 @Composable

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > Security > Ways back in (CARE-1, ui/WaysBackInUi.kt): what would bring the vault back if this phone
+     were lost or the master password forgotten. The same words as Windows src/text/ways-back-in.ts. -->
+<resources>
+    <string name="wbi_title">Ways back in</string>
+    <string name="wbi_search">What brings your vault back if you lose this phone or forget your password</string>
+    <string name="wbi_search_words">ways back in lost phone forgot master password backup recovery kit restore</string>
+    <string name="wbi_note">Everything here is checked on this phone. Nothing is sent.</string>
+    <string name="wbi_lose_group">If you lose this phone</string>
+    <string name="wbi_lose_info">Each of these brings your vault back on a new phone. A paired device keeps a full copy and syncs it to a new phone you pair. A Google Drive backup or a backup file opens with the master password it was made with.</string>
+    <string name="wbi_forget_group">If you forget your master password</string>
+    <string name="wbi_forget_info">Nobody can look up a forgotten master password, including the developer. These are the ways to set a new one, or to open your vault without it.\n\nFingerprint or face works the way Forgot it? on the lock screen does: until Nuvori next asks for your master password.</string>
+    <string name="wbi_unnamed">A paired device</string>
+    <string name="wbi_device_on">On %1$s</string>
+    <string name="wbi_device_synced">Synced %1$s</string>
+    <string name="wbi_device_not_checked">Not checked yet</string>
+    <string name="wbi_no_devices">No other device has this vault</string>
+    <string name="wbi_add_device">Add a device</string>
+    <string name="wbi_drive">Google Drive backup</string>
+    <string name="wbi_drive_checked">Last backup %1$s · checked %2$s</string>
+    <string name="wbi_drive_unchecked">Last backup %1$s · not checked yet</string>
+    <string name="wbi_drive_none_yet">On, no backup yet</string>
+    <string name="wbi_drive_attention">Needs attention</string>
+    <string name="wbi_no_drive">No Google Drive backup</string>
+    <string name="wbi_turn_on">Turn on</string>
+    <string name="wbi_file">Backup file</string>
+    <string name="wbi_file_exported">Exported %1$s</string>
+    <string name="wbi_no_file">No backup file</string>
+    <string name="wbi_export">Export</string>
+    <string name="wbi_biometric">Fingerprint or face</string>
+    <string name="wbi_biometric_here">Can set a new one on this phone</string>
+    <string name="wbi_biometric_all">Can set a new one for all your devices</string>
+    <string name="wbi_biometric_not_now">Off or ended on this phone</string>
+    <string name="wbi_managing">Managing device</string>
+    <string name="wbi_managing_can">%1$s can set a new one for all your devices</string>
+    <string name="wbi_managing_can_unnamed">It can set a new one for all your devices</string>
+    <string name="wbi_kit">Recovery Kit %1$s</string>
+    <string name="wbi_kit_checked">Made %1$s · checked %2$s</string>
+    <string name="wbi_kit_unchecked">Made %1$s · last checked: not yet</string>
+    <string name="wbi_kit_newer">Made by a newer version of Nuvori</string>
+    <string name="wbi_no_kit">No Recovery Kit</string>
+    <string name="wbi_make_kit">Make one</string>
+    <plurals name="wbi_kit_due_checked">
+        <item quantity="one">Last checked %1$d month ago</item>
+        <item quantity="other">Last checked %1$d months ago</item>
+    </plurals>
+    <plurals name="wbi_kit_due_never">
+        <item quantity="one">Made %1$d month ago and not checked yet</item>
+        <item quantity="other">Made %1$d months ago and not checked yet</item>
+    </plurals>
+</resources>

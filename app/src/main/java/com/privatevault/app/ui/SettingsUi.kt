@@ -122,6 +122,8 @@ internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
     val off = stringResource(R.string.settings_value_off)
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         SettingsGroup(stringResource(R.string.security)) {
+            SettingsRow(stringResource(R.string.wbi_title), { open(SettingsPages.WAYS_BACK_IN) }, icon = NuvoriIcons.LogIn)
+            SettingsRowDivider()
             SettingsRow(stringResource(R.string.settings_page_lock), { open(SettingsPages.SECURITY) }, icon = NuvoriIcons.Lock,
                 end = RowEnd.Value(autoLockStatus(summary.backgroundTimeoutMs)))
             SettingsRowDivider()

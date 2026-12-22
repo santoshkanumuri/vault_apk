@@ -101,6 +101,15 @@ internal class RecoveryKitStore(context: Context) {
         return ByteArray(RecoveryKit.KIT_ID_BYTES) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     }
 
+    /**
+     * When Check my kit last opened the vault with kit [kitId] (its printed ID) on this device, or 0 when it never did
+     * or the kit has changed since. Local only, never synced: Ways back in and the Recovery Kit page show it.
+     */
+    fun checkedAt(kitId: String): Long =
+        if (flags.getString(CHECKED_KIT, null) == kitId) flags.getLong(CHECKED_AT, 0L) else 0L
+
+    fun markChecked(kitId: String, at: Long) { flags.edit().putString(CHECKED_KIT, kitId).putLong(CHECKED_AT, at).apply() }
+
     companion object {
         /** The vault key's preferences ([VaultKeyManager]); `VaultKeyFile.create` removes the record there too. */
         const val BOOTSTRAP_PREFERENCES = "vault_bootstrap"
@@ -111,5 +120,7 @@ internal class RecoveryKitStore(context: Context) {
         private const val DRIVE_CARD_SHOWN = "drive_card_shown"
         private const val NEW_KIT_OFFER = "new_kit_offer"
         private const val ADD_KIT_OFFER = "add_kit_offer"
+        private const val CHECKED_KIT = "checked_kit"
+        private const val CHECKED_AT = "checked_at"
     }
 }

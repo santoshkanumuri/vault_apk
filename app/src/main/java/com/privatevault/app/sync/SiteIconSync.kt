@@ -58,6 +58,12 @@ internal object SyncedSiteIconCache {
         }
         return null
     }
+
+    /** The PNG of [site]'s icon, the host first, then each parent domain, for drawing outside Compose (autofill rows). */
+    @Synchronized fun png(site: String?): ByteArray? {
+        for (key in SiteIconLogic.lookupKeys(site)) icons[key]?.let { return it }
+        return null
+    }
 }
 
 internal object SiteIconSync {

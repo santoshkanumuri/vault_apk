@@ -353,6 +353,8 @@ class VaultCodesActivity : FragmentActivity() {
                         if (profileFill == null && cardFill == null) com.privatevault.app.passkeys.PasskeySiteIndexStore
                             .refresh(applicationContext) { database.dao().passkeySummaries().map { it.rpId } }
                         loadedIcons = runCatching { database.syncedSiteIcons().all() }.getOrDefault(emptyList())
+                        // FILL-2: keyboard chips draw built-in brand icons outside Compose, so the set is read now.
+                        if (loginFill != null && SiteIconSettings.enabled(applicationContext)) SiteIcons.load(applicationContext)
                         val settings = database.dao().settings()
                         // Recovery Kit (SPEC 3.5): a record that doesn't match the vault the database just opened goes.
                         runCatching { com.privatevault.app.security.RecoveryKitStore(applicationContext).checkAtUnlock(requireNotNull(key)) }

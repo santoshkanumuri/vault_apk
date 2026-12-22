@@ -754,7 +754,7 @@
     <string name="turn_off_for_a_black_background">Turn off for a black background.</string>
     <string name="icons">Icons</string>
     <string name="website_icons">Website icons</string>
-    <string name="logos_for_popular_sites_are_built_in_ico">Logos for popular sites are built in. Icons that Nuvori for Windows saves from your browser arrive through sync. This phone downloads nothing.</string>
+    <string name="logos_for_popular_sites_are_built_in_ico">Logos for popular sites are built in. Icons that Nuvori for Windows saves from your browser arrive through sync. Keyboard suggestions and the autofill list show them too, once Nuvori is unlocked. Off shows letters everywhere. This phone downloads nothing.</string>
     <string name="set_up_passkeys">Set up passkeys</string>
     <string name="create_passkeys_from_a_supported_website">Create passkeys from a supported website in Chrome or Brave. They are encrypted with your vault and included in backups. Deleting one here does not remove its registration on the website.</string>
     <string name="enable_nuvori_for_passwords_and_passkeys">Enable Nuvori for passwords and passkeys</string>

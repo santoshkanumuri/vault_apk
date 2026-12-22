@@ -40,6 +40,8 @@ class MainActivity : FragmentActivity() {
         const val ACTION_OPEN_SYNC_SETTINGS = "com.privatevault.app.OPEN_SYNC_SETTINGS"
         /** The stale-backup notification: opens Backup and import ([BackupSettingsRequest]). */
         const val ACTION_OPEN_BACKUP_SETTINGS = "com.privatevault.app.OPEN_BACKUP_SETTINGS"
+        /** A site's setup link was kept in memory (SetupLinkActivity); the unlocked vault opens Add code with it. */
+        const val ACTION_OPEN_SETUP_LINK = "com.privatevault.app.OPEN_SETUP_LINK"
     }
 
     private lateinit var viewModel: VaultViewModel

@@ -701,6 +701,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             is SearchTarget.Folder -> navigate {
                 tabIndex = tabFor(target.type).ordinal
                 selectedId = null; selectedFolderId = target.id; selectedTag = null
+                // Search opened from a tag can lie over a login opened from Password health.
+                showPasswordHealth = false
             }
             is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
                 SearchReveal.target = target
@@ -718,10 +720,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     }
     val searchGoTo: (SearchGoTo) -> Unit = { place ->
         searchOpen = false
+        val goToTab: (VaultTab) -> Unit = { showPasswordHealth = false; selectTab(it.ordinal) }
         when (place) {
-            SearchGoTo.CARDS -> selectTab(VaultTab.CARDS.ordinal)
-            SearchGoTo.CODES -> selectTab(VaultTab.AUTHENTICATOR.ordinal)
-            SearchGoTo.NOTES -> selectTab(VaultTab.NOTES.ordinal)
+            SearchGoTo.CARDS -> goToTab(VaultTab.CARDS)
+            SearchGoTo.CODES -> goToTab(VaultTab.AUTHENTICATOR)
+            SearchGoTo.NOTES -> goToTab(VaultTab.NOTES)
             SearchGoTo.SIGN_INS -> openSettings("Sign-ins")
             SearchGoTo.PASSKEYS -> openSettings("Passkeys")
             SearchGoTo.SETTINGS -> openSettings(null)
@@ -822,7 +825,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     }
     CompositionLocalProvider(LocalCoverPhotos provides coverSource) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
+        val layers = VaultLayers(wide, item = selected != null, editor = editorOpen, search = searchOpen, health = showPasswordHealth)
+        val covered = layers.listCovered
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
         val searchButton = !wide && !covered && !showSettings && !showGroups
         SideEffect {
@@ -886,14 +890,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         }
-        SearchEverythingOverlay(searchOpen && !wide) { searchPanel(false, Modifier.fillMaxSize().safeDrawingPadding()) }
         // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
-        PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
+        PasswordHealthOverlay(showPasswordHealth, covered = layers.healthCovered, viewModel,
             openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
-        androidx.compose.animation.AnimatedVisibility(!wide && selected != null && !editorOpen,
+        androidx.compose.animation.AnimatedVisibility(layers.itemShown,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-            androidx.activity.compose.PredictiveBackHandler(enabled = !wide && selected != null && !editorOpen) { progress ->
+            androidx.activity.compose.PredictiveBackHandler(enabled = layers.itemTakesBack) { progress ->
                 try {
                     progress.collect { backProgress = it.progress }
                     selectedId = null
@@ -903,7 +906,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
             LaunchedEffect(Unit) { backProgress = 0f }
-            Surface(Modifier.fillMaxSize().graphicsLayer {
+            Surface(Modifier.fillMaxSize().then(if (layers.itemCovered) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer {
                 val p = backProgress
                 translationX = p * 48.dp.toPx()
                 scaleX = 1f - p * .06f; scaleY = 1f - p * .06f
@@ -912,12 +915,17 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry,
-                            openTag = searchForTag)
+                        // Another item opened from this one (a search result, a mention) starts at its top, as in the wide pane.
+                        key(current.entry.id) {
+                            EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry,
+                                openTag = searchForTag)
+                        }
                     }
                 }
             }
         }
+        // Over the item page: a tag there opens search, and Back returns to the item (VaultLayers).
+        SearchEverythingOverlay(layers.searchShown) { searchPanel(false, Modifier.fillMaxSize().safeDrawingPadding()) }
         androidx.compose.animation.AnimatedVisibility(!wide && editorOpen,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
             movableEditor(editorContent)

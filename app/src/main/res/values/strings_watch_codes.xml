@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Watch codes, "How watch sync works" (i). -->
+    <string name="watch_codes_logos_and_order">Logos and your order go to the watch with your codes: favorites first, then the codes you use most on all your devices. An open code keeps the watch screen on while you type it.</string>
+</resources>

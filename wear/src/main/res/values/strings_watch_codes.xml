@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The group at the top of the watch list: favorites, then the most used, as ordered on the phone. -->
+    <string name="watch_your_codes">Your codes</string>
+    <!-- A short list: the codes below "Your codes", A to Z. -->
+    <string name="watch_other_codes">Other codes</string>
+    <string name="watch_favorite">Favorite</string>
+    <string name="watch_most_used">Most used</string>
+</resources>

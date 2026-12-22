@@ -27,6 +27,18 @@ class WatchDisplayTest {
         assertTrue(WatchDisplay.showNextCode(10))
     }
 
+    @Test fun theCodeScreenStaysOnUntilTheCodeBeingReadChangesPlusTenSeconds() {
+        assertEquals(35, WatchDisplay.keepAwakeSeconds(30, 25))
+        assertEquals(21, WatchDisplay.keepAwakeSeconds(30, 11))
+        // The next code shows in the last 10 s, so its change counts.
+        assertEquals(50, WatchDisplay.keepAwakeSeconds(30, 10))
+        assertEquals(43, WatchDisplay.keepAwakeSeconds(30, 3))
+        // Long periods are capped.
+        assertEquals(WatchDisplay.KEEP_AWAKE_MAX_SECONDS, WatchDisplay.keepAwakeSeconds(300, 250))
+        assertEquals(75, WatchDisplay.keepAwakeSeconds(60, 5))
+        assertEquals(WatchDisplay.KEEP_AWAKE_MAX_SECONDS, WatchDisplay.keepAwakeSeconds(120, 5))
+    }
+
     @Test fun recentAccountsMoveToTheFrontWithoutDuplicates() {
         assertEquals(listOf("b", "a"), WatchDisplay.recordRecent(listOf("a", "b"), "b").take(2))
         assertEquals(listOf("e", "a", "b", "c"), WatchDisplay.recordRecent(listOf("a", "b", "c", "d"), "e"))

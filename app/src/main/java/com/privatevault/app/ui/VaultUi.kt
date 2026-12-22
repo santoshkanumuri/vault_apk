@@ -2636,6 +2636,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                         stringResource(R.string.install_nuvori_on_the_watch_and_connect),
                         stringResource(R.string.nuvori_sends_updated_accounts_after_you),
                         stringResource(R.string.on_the_watch_tap_a_code_to_show_it_full),
+                        stringResource(R.string.watch_codes_logos_and_order),
                         stringResource(R.string.sync_may_use_google_s_encrypted_wear_os))),
                         supporting = stringResource(R.string.pages_watch_requirements))
                 }

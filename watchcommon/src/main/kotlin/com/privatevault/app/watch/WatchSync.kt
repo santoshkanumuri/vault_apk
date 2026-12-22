@@ -17,6 +17,14 @@ data class WatchAccount(
     val algorithm: String,
     val digits: Int,
     val period: Int,
+    // Newer phones also send the three below; null from an older phone. They sit inside each account because the
+    // watch refuses any other root key (decode), and an older watch's Gson skips members it doesn't know.
+    /** True for a favorite on the phone; null otherwise. */
+    val favorite: Boolean? = null,
+    /** The place among the most used codes on every synced device, 1 for the most used ([WatchYourCodes.ranks]). */
+    val rank: Int? = null,
+    /** The code's logo ([WatchMark]), when it fits ([WatchMarks.fit]). */
+    val mark: WatchMark? = null,
 )
 
 data class WatchSnapshot(val vaultId: String, val accounts: List<WatchAccount>)
@@ -31,6 +39,8 @@ object WatchSync {
     const val PAIR_OTHER_PHONE: Byte = 2
     /** Plain JSON {"accent":"<id>"}. A color id is not secret and never holds vault data. */
     const val APPEARANCE_PATH = "/nuvori/watch-appearance/v1"
+    /** The largest snapshot (JSON before encryption) a watch accepts, released watches included. */
+    const val MAX_SNAPSHOT_BYTES = 90_000
     private val label = "nuvori-watch-totp-v1".toByteArray(Charsets.UTF_8)
     private val gson = Gson()
 
@@ -56,19 +66,26 @@ object WatchSync {
     fun encode(snapshot: WatchSnapshot): ByteArray {
         validate(snapshot)
         return gson.toJson(snapshot).toByteArray(Charsets.UTF_8).also {
-            require(it.size <= 90_000) { "Too many authenticator accounts for watch sync." }
+            require(it.size <= MAX_SNAPSHOT_BYTES) { "Too many authenticator accounts for watch sync." }
         }
     }
 
     fun decode(bytes: ByteArray): WatchSnapshot {
-        require(bytes.size <= 90_000)
+        require(bytes.size <= MAX_SNAPSHOT_BYTES)
         val root = JsonParser.parseString(bytes.toString(Charsets.UTF_8)).asJsonObject
         require(root.keySet() == setOf("vaultId", "accounts"))
         val accounts = root.getAsJsonArray("accounts")
         require(accounts.size() <= 500)
         val parsed = gson.fromJson(root, WatchSnapshot::class.java)
-        validate(parsed)
-        return parsed
+        // The extras only order and decorate the list: one this watch can't use is dropped, never the codes.
+        val ids = parsed.accounts.map { it.id }.toSet()
+        val cleaned = parsed.copy(accounts = parsed.accounts.map { account ->
+            account.copy(favorite = account.favorite?.takeIf { it },
+                rank = account.rank?.takeIf { it in 1..MAX_RANK },
+                mark = account.mark?.takeIf { validMark(it, ids) })
+        })
+        validate(cleaned)
+        return cleaned
     }
 
     fun encrypt(key: ByteArray, plaintext: ByteArray): ByteArray {
@@ -96,8 +113,16 @@ object WatchSync {
             require(it.id.length in 1..100 && it.name.length <= 200 && it.account.length <= 200)
             require((it.id + it.name + it.account).none(Char::isISOControl))
             Totp.validate(it.secret, it.algorithm, it.digits, it.period)
+            require(it.rank == null || it.rank in 1..MAX_RANK)
         }
+        val ids = snapshot.accounts.map { it.id }.toSet()
+        require(snapshot.accounts.all { account -> account.mark?.let { validMark(it, ids) } ?: true })
     }
+
+    private const val MAX_RANK = 500
+
+    private fun validMark(mark: WatchMark, ids: Set<String>): Boolean =
+        if (mark.same != null) mark.d == null && mark.rgb == null && mark.same in ids else WatchMarks.isGlyph(mark)
 }
 
 private val appearanceId = Regex("[a-z][a-z0-9-]{0,31}")

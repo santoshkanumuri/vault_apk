@@ -100,6 +100,31 @@ class WatchCodesTest {
         compose.onNodeWithText("Amazon").assertDoesNotExist()
     }
 
+    @Test fun yourCodesComeFirstInAShortListWithStarAndFlame() {
+        val ordered = WatchSnapshot("sample", listOf(
+            account("a", "Amazon"), account("g", "Google").copy(favorite = true), account("h", "GitHub").copy(rank = 1),
+        ))
+        compose.setContent { WatchTheme { WatchCodes(ordered, true) {} } }
+        compose.onNodeWithText("Your codes").assertExists()
+        compose.onNodeWithText("Other codes").assertExists()
+        compose.onNodeWithContentDescription("Favorite", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Most used", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun yourCodesStayAboveTheLetterIndex() {
+        val ordered = snapshot.copy(accounts = snapshot.accounts.map { if (it.id == "h") it.copy(favorite = true) else it })
+        compose.setContent { WatchTheme { WatchCodes(ordered, true) {} } }
+        compose.onNodeWithTag("letterIndex").assertExists()
+        compose.onNodeWithText("Your codes").assertExists()
+        compose.onNodeWithText("GitHub").assertExists().performClick()
+        compose.onNodeWithTag("codeDetail").assertExists()
+    }
+
+    @Test fun anOlderPhoneSnapshotShowsNoYourCodes() {
+        compose.setContent { WatchTheme { WatchCodes(small, true) {} } }
+        compose.onNodeWithText("Your codes").assertDoesNotExist()
+    }
+
     private fun account(id: String, name: String) = WatchAccount(id, name, "person@example.com",
         "JBSWY3DPEHPK3PXP", "SHA1", 6, 30)
 }

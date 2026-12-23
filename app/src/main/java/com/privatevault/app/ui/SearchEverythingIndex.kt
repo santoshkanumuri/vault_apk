@@ -23,9 +23,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 /*
  * What Search everything (search design A) finds, built from what the app already holds in memory: items of every type,
- * folders, passkeys, PINs by name, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
+ * folders, passkeys, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
  * search/EverythingSearch.kt. Rows show only what list rows show: never a password, answer, code, setup key, security
- * code, full card number, PIN, or more of a note than its first line.
+ * code, full card number, or more of a note than its first line.
  */
 
 /** Where a search result leads. */
@@ -52,13 +52,13 @@ internal class SearchHit(
     val doc: SearchDoc,
     val target: SearchTarget,
     val entry: VaultEntry? = null,
+    /** A PIN by name, and the card or login it is linked to; never the PIN itself. */
+    val pin: PinItem? = null,
+    val pinLink: VaultEntry? = null,
     val icon: ImageVector? = null,
     val tintIndex: Int = 0,
     val site: String? = null,
     val provider: String? = null,
-    val pin: PinItem? = null,
-    /** The card or login [pin] is linked to. */
-    val pinLink: VaultEntry? = null,
 )
 
 internal class SearchIndex(val hits: List<SearchHit>) {
@@ -155,7 +155,6 @@ internal fun buildSearchIndex(
                 passkey = entry.type == EntryType.PASSWORD && entry.id in passkeyLogins),
             SearchTarget.Item(entry.id, entry.type), entry = entry)
     }
-    hits += pinHits(pins, entries)
     // Folders the lists filter by. Card folders have no list to open, so they stay out.
     folders.forEach { folder ->
         val type = folder.folderType ?: return@forEach
@@ -166,6 +165,7 @@ internal fun buildSearchIndex(
                 listOfNotNull(WordSearch.field(folder.name, SearchWeights.TITLE), WordSearch.field(folder.notes, SearchWeights.NOTES))),
             SearchTarget.Folder(folder.id, type), icon = NuvoriIcons.Folder, tintIndex = type.tintIndex)
     }
+    hits += pinHits(pins, entries)
     passkeys.forEach { passkey ->
         val subtitle = if (passkey.username.isBlank()) resources.getString(R.string.search_passkey)
             else resources.getString(R.string.search_passkey_for, passkey.username)

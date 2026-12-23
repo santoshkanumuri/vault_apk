@@ -507,8 +507,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val pins by viewModel.pins.collectAsStateWithLifecycle()
-    val pinDesk = rememberPinDesk(viewModel)
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     // Passwords: websites, Android apps or both. Here, so the count beside the title follows it.
     var loginSource by rememberSaveable { mutableStateOf(LoginSource.ALL) }
@@ -540,6 +538,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var folderToEdit by remember { mutableStateOf<VaultGroup?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultGroup?>(null) }
     val listSorts = rememberListSorts()
+    val pins by viewModel.pins.collectAsStateWithLifecycle()
+    val pinDesk = rememberPinDesk(viewModel)
     val tab = VaultTab.entries[tabIndex]
     val categoryFolders = if (tab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == tab.type }
     val selectedFolder = categoryFolders.firstOrNull { it.id == selectedFolderId }
@@ -836,9 +836,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
         val searchButton = !wide && !covered && !showSettings && !showGroups
         SideEffect {
-            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups &&
-                pinDesk.editing == null
+            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups
             SearchShortcut.buttonShown = searchButton
+            if (pinDesk.editing != null) SearchShortcut.available = false
         }
         val openSearchNow by rememberUpdatedState(openSearch)
         // Ctrl+K and "/" (MainActivity): on a wide layout the field opens at the top, next to the keyboard's hands.
@@ -1662,7 +1662,6 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (item.entry.type != EntryType.AUTHENTICATOR) DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) },
                         onClick = { actionsMenuExpanded = false; viewModel.duplicateEntry(item); close() },
                         leadingIcon = { Icon(NuvoriIcons.Duplicate, null, Modifier.size(18.dp)) })
-                    AddPinMenuItem(item.entry) { actionsMenuExpanded = false }
                     // A new note like this one, every box unticked and without its photos; nothing saves until Save.
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
                         onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
@@ -1677,6 +1676,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                                 untickedNotice)
                         },
                         leadingIcon = { Icon(TemplateIcons.Untick, null, Modifier.size(18.dp)) })
+                    AddPinMenuItem(item.entry) { actionsMenuExpanded = false }
                     HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
                     val danger = MaterialTheme.colorScheme.error
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = danger) },

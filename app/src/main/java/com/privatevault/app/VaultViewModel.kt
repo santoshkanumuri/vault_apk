@@ -1712,8 +1712,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             require(ids.all { id -> entries.any { it.entry.id == id } }) { "An entry is missing" }
             val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
             entries.forEach { item ->
-                // PINs aren't in groups, so the list this came from didn't offer them: one stays as it is.
-                if (item.entry.type == EntryType.PIN) return@forEach
                 val current = item.groups.map { it.id }.toSet()
                 val next = if (item.entry.id in ids) current + group.id else current - group.id
                 if (next != current) writer.save(item.entry, next, key)

@@ -101,15 +101,27 @@ internal object PinRules {
     /** The name of a replaced PIN in Recently deleted. */
     fun oldName(name: String): String = clipName(name.trim(), NAME_MAX - 6).trim() + " (old)"
 
-    /** How a PIN is named on its linked item's page: without the item's own name ("HDFC Regalia Mobile PIN": "Mobile PIN"). */
+    /**
+     * How a PIN is named on its linked item's page: without the item's own name ("HDFC Regalia Mobile PIN": "Mobile
+     * PIN"). What is left without the word PIN gets it ("Netflix: profile": "Profile PIN").
+     */
     fun label(title: String, linkedTitle: String): String {
         val name = title.trim()
         val linked = linkedTitle.trim()
-        if (linked.isEmpty()) return name
-        if (name.equals(linked, ignoreCase = true)) return "PIN"
-        if (!name.startsWith("$linked ", ignoreCase = true)) return name
-        return name.substring(linked.length).trim().ifEmpty { "PIN" }
+        if (linked.isEmpty() || !name.startsWith(linked, ignoreCase = true)) return name.ifEmpty { TYPE }
+        val rest = name.substring(linked.length)
+        // Another word that only starts the same ("HDFC Regaliaplus").
+        if (WORD_START.matchesAt(rest, 0)) return name
+        val label = rest.trimStart { it.isWhitespace() || it in NAME_SEPARATORS }.trim()
+        if (label.isEmpty()) return TYPE
+        if ("pin" in label.lowercase(Locale.ROOT).split(WORD_BREAK)) return label
+        val first = characters(label).first()
+        return first.uppercase(Locale.ROOT) + label.substring(first.length) + " " + TYPE
     }
+
+    /** What may stand between an item's name and the rest of its PIN's name. */
+    private const val NAME_SEPARATORS = ":-\u2013\u00B7"
+    private val WORD_START = Regex("[\\p{L}\\p{N}]")
 
     /** Whether [other], replaced by [kept] or not chosen over it, is a PIN of its own that must not be lost. */
     fun keepsOther(kept: String, other: String): Boolean = other.isNotEmpty() && other != kept

@@ -40,13 +40,16 @@ import com.privatevault.app.search.OrderKeys
  * ask first. The rows never hold a PIN.
  */
 
-/** The PINs linked to [itemId], by name. */
+/** The PINs of one item as its page lists them: the one that is simply its "PIN" first, the others by name. */
+internal fun linkedPins(pins: List<PinItem>, itemId: String, itemTitle: String): List<PinItem> =
+    ListOrder.sorted(pins.filter { it.linkedId == itemId }, ListSort.NAME) { OrderKeys(it.title, it.updatedAt, false) }
+        .sortedByDescending { PinRules.label(it.title, itemTitle) == PinRules.TYPE }
+
+/** The PINs linked to [item] ([linkedPins]). */
 @Composable
-internal fun rememberLinkedPins(viewModel: VaultViewModel, itemId: String): List<PinItem> {
+internal fun rememberLinkedPins(viewModel: VaultViewModel, item: VaultEntry): List<PinItem> {
     val pins by viewModel.pins.collectAsStateWithLifecycle()
-    return remember(pins, itemId) {
-        ListOrder.sorted(pins.filter { it.linkedId == itemId }, ListSort.NAME) { OrderKeys(it.title, it.updatedAt, false) }
-    }
+    return remember(pins, item.id, item.title) { linkedPins(pins, item.id, item.title) }
 }
 
 /** How many rows [CardPinRows] draws: one per PIN, or the quiet "Add PIN". */
@@ -72,7 +75,7 @@ internal fun CardPinRows(card: VaultEntry, pins: List<PinItem>, desk: PinDesk, f
 @Composable
 internal fun PinRow(pin: PinItem, linkedTitle: String, desk: PinDesk, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val label = PinRules.label(pin.title, linkedTitle).ifBlank { stringResource(R.string.pins_pin) }
+    val label = PinRules.label(pin.title, linkedTitle)
     val hidden = stringResource(R.string.pins_hidden_spoken)
     Row(Modifier.fillMaxWidth().then(modifier).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -102,8 +105,8 @@ internal fun AddPinMenuItem(entry: VaultEntry, closeMenu: () -> Unit) {
 
 /** What deleting an item says, with what happens to its PINs. */
 @Composable
-internal fun deleteItemText(viewModel: VaultViewModel, itemId: String): String {
-    val pins = rememberLinkedPins(viewModel, itemId).size
+internal fun deleteItemText(viewModel: VaultViewModel, item: VaultEntry): String {
+    val pins = rememberLinkedPins(viewModel, item).size
     val text = stringResource(R.string.sc_delete_item_text)
     return if (pins == 0) text else text + " " + quantityText(R.plurals.pins_item_deleted, pins, pins)
 }

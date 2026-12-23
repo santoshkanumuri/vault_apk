@@ -6,6 +6,7 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.TrashedEntry
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.entrySubtitle
+import com.privatevault.app.linkedPins
 import com.privatevault.app.notes.NoteMentions
 import com.privatevault.app.pinHits
 import com.privatevault.app.pinTiles
@@ -49,6 +50,14 @@ class PinListsTest {
         assertEquals(listOf("2"), pinTiles(pins, entries, "visa").map { it.pin.id })
         assertEquals(listOf("4"), pinTiles(pins, entries, "STREAM").map { it.pin.id })
         assertTrue(pinTiles(pins, entries, "nothing").isEmpty())
+    }
+
+    @Test fun anItemsPageListsItsPlainPinFirst() {
+        val pins = listOf(PinItem("1", "Northbank Visa Mobile PIN", "card", 1), PinItem("2", "Northbank Visa ATM", "card", 2),
+            PinItem("3", "Northbank Visa PIN", "card", 3), PinItem("4", "Streamly PIN", "login", 4))
+        assertEquals(listOf("3", "2", "1"), linkedPins(pins, "card", "Northbank Visa").map { it.id })
+        assertEquals(listOf("4"), linkedPins(pins, "login", "Streamly").map { it.id })
+        assertTrue(linkedPins(pins, "", "").isEmpty())
     }
 
     @Test fun searchFindsNamesAndOffersNothingToCopy() {

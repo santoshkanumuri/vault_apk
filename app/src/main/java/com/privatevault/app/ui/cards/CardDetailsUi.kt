@@ -150,7 +150,7 @@ internal fun CardWalletDetails(
     val amex = securityCodeLength(displayNetwork(entry)) == 4
     val kept = entry.id in prefs.kept
     val pinDesk = LocalPinDesk.current
-    val pins = rememberLinkedPins(viewModel, entry.id)
+    val pins = rememberLinkedPins(viewModel, entry)
     val rows = 5 + if (pinDesk == null) 0 else cardPinRowCount(pins)
 
     var numberShown by remember(entry.id) { mutableStateOf(false) }
@@ -331,7 +331,7 @@ internal fun CardWalletDetails(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.cw_delete_title, entry.title)) },
-        text = { Text(deleteItemText(viewModel, entry.id)) },
+        text = { Text(deleteItemText(viewModel, entry)) },
         confirmButton = {
             DangerConfirmButton(stringResource(R.string.delete), onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() })
         },

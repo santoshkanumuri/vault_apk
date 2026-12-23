@@ -1717,7 +1717,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         FieldDivider()
                         SecretRow(stringResource(R.string.password), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy, inGroup = true)
                         LocalPinDesk.current?.let { desk ->
-                            rememberLinkedPins(viewModel, item.entry.id).forEach { pin ->
+                            rememberLinkedPins(viewModel, item.entry).forEach { pin ->
                                 FieldDivider()
                                 PinRow(pin, item.entry.title, desk, Modifier.heightIn(min = 60.dp))
                             }
@@ -1830,7 +1830,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         properties = wideDialogProperties,
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.delete_2, item.entry.title.toString())) },
-        text = { Text(deleteItemText(viewModel, item.entry.id)) },
+        text = { Text(deleteItemText(viewModel, item.entry)) },
         confirmButton = { DeleteButton(onClick = { viewModel.deleteEntry(item); confirmDelete = false; close() }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )

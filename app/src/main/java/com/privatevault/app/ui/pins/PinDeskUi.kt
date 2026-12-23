@@ -159,6 +159,8 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
             val value = viewModel.readPin(id, proof)
             if (mine != turn) return@launch
             when {
+                // The app left the screen while the check ran: nothing is shown or copied behind the person's back.
+                activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false -> step = PinStep.HIDDEN
                 value == null -> {
                     step = PinStep.HIDDEN
                     note = R.string.pins_not_read

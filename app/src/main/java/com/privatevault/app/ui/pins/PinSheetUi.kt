@@ -1,6 +1,8 @@
 package com.privatevault.app
 
+import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -64,6 +67,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -276,6 +280,12 @@ private fun PinSheetWindow(onClose: () -> Unit, viewModel: VaultViewModel, reduc
     val insets: PaddingValues = WindowInsets.safeDrawing.asPaddingValues()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = SecureFlagPolicy.SecureOn)) {
+        // Android 14+: only services that are declared accessibility tools (TalkBack) can read this window.
+        val view = LocalView.current
+        DisposableEffect(view) {
+            if (Build.VERSION.SDK_INT >= 34) view.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+            onDispose { }
+        }
         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
         var dragged by remember { mutableFloatStateOf(0f) }
         val closeAfter = with(LocalDensity.current) { 96.dp.toPx() }

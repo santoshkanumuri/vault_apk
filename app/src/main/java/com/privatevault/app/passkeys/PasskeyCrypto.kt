@@ -127,10 +127,13 @@ internal object PasskeyCrypto {
         validateKey(key)
     }
     /**
-     * A passkey from another device or a backup. A PC made some for localhost (site development): this phone never
-     * offers one, but refusing it would hold back every later change of that PC.
+     * A passkey from another device or a backup. A PC made some for sites [request] doesn't take, like localhost or a
+     * name with an underscore: this phone never offers one, but refusing it would hold back every later change of that PC.
      */
-    fun validateReceived(key: VaultPasskey) = if (key.rpId == "localhost") validateKey(key) else validateStored(key)
+    fun validateReceived(key: VaultPasskey) {
+        require(key.rpId.matches(Regex("[a-z0-9._-]+")))
+        validateKey(key)
+    }
     private fun validateKey(key: VaultPasskey) {
         require(decode(key.id).size in 1..1023 && decode(key.userHandle).size in 1..64)
         require(key.username.length in 1..1024 && key.displayName.length <= 1024)

@@ -66,9 +66,15 @@ object WatchSync {
 
     /**
      * [account] as every watch reads it, or null to leave it out. Released watches (2.1.3) refuse all codes when one
-     * has a setup key in another spelling than [SetupKey.toSave], such as a short key an older PC version saved.
+     * has a setup key in another spelling than [SetupKey.toSave], such as a short key an older PC version saved, or a
+     * name over 200 characters.
      */
-    fun readable(account: WatchAccount): WatchAccount? = SetupKey.toSave(account.secret)?.let { account.copy(secret = it) }
+    fun readable(account: WatchAccount): WatchAccount? = SetupKey.toSave(account.secret)?.let {
+        account.copy(name = readableText(account.name), account = readableText(account.account), secret = it)
+    }
+
+    private fun readableText(value: String): String =
+        String(CharArray(minOf(value.length, 200)) { if (value[it].isISOControl()) ' ' else value[it] })
 
     fun encode(snapshot: WatchSnapshot): ByteArray {
         validate(snapshot)

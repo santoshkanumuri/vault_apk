@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The photo viewer: asking before a photo is deleted. -->
+<resources>
+    <string name="photo_delete_title">Delete this photo?</string>
+    <string name="photo_delete_text">It\'s removed from all your devices and can\'t be restored.</string>
+    <string name="photo_delete_note_text">It\'s removed from all your devices and can\'t be restored. It leaves the note\'s text too.</string>
+</resources>

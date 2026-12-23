@@ -1162,7 +1162,7 @@ internal class LockedSyncStore(private val context: Context,
         val mirror = requireNotNull(snapshot())
         // The vault moved to another group and this store hasn't followed yet ([holdsAnotherGroup]): nothing of the old
         // group may enter the vault any more.
-        if (holdsAnotherGroup(database)) return 0
+        if (database.dao().settings()?.vaultId?.let { it != mirror.vaultId } == true) return 0
         database.withTransaction {
             val dao = database.syncDao()
             val current = dao.membershipEvents(mirror.vaultId)

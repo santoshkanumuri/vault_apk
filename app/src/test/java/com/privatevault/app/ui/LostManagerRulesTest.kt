@@ -75,4 +75,24 @@ class LostManagerRulesTest {
         assertTrue(string("lost_leave_refused").replace("%1\$s", shortDeviceName("a".repeat(64))).length < 160)
         assertTrue(string("lost_leave_refused_unnamed").length < 160)
     }
+
+    /**
+     * Only a vault that a Recovery Kit just opened reaches the way out: one function opens such a session, after the
+     * kit's key opened the vault, the way out needs that session, and only that session's screen calls it.
+     */
+    @Test fun onlyTheRecoveryKitSessionReachesTheWayOut() {
+        val sources = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" }.associate { it.name to it.readText() }
+        fun users(name: String) = sources.filterValues { name in it }.keys
+        assertEquals(setOf("VaultViewModel.kt", "RecoveryKitLockUi.kt"), users("useOnlyThisDeviceAfterKit"))
+        assertEquals(setOf("VaultViewModel.kt", "SyncGroupReset.kt", "KitTakeoverRules.kt"), users("startOwnGroupAfterRecoveryKit"))
+        val model = sources.getValue("VaultViewModel.kt")
+        assertEquals("the class and its one use", 2, Regex("""\bKitResetSession\(""").findAll(model).count())
+        assertEquals(1, Regex("""startKitReset\(KitResetSession\(""").findAll(model).count())
+        val unlock = model.substringAfter("suspend fun unlockWithRecoveryKit(").substringBefore("private suspend fun kitResetWords(")
+        assertTrue("RecoveryKitRules.unlock(" in unlock.substringBefore("startKitReset("))
+        val wayOut = model.substringAfter("fun useOnlyThisDeviceAfterKit()").substringBefore("internal fun saveRecoveryKitPassword(")
+        assertTrue("needs the session first", wayOut.trimStart(' ', '{', '\n').startsWith("val session = kitResetSession ?: return"))
+        // It neither opens the vault nor touches the key file: the new password does, when it is saved.
+        assertFalse("openWithRecoveryKit" in wayOut || "keyManager" in wayOut || "VaultStatus.Unlocked" in wayOut)
+    }
 }

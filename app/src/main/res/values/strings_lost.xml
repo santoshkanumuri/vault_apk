@@ -19,7 +19,7 @@
 
     <!-- Scan QR on a device with items, when the managing device uses another master password -->
     <string name="lost_join_password_take_over">If this device uses another master password, make it the managing device first and change its password to the one on the other device. Then scan again.</string>
-    <string name="lost_join_password_change">If this device uses another master password, change it in Settings &gt; Security to the one on the other device. Then scan again.</string>
+    <string name="lost_join_password_change">If this device uses another master password, change it in Settings &gt; Lock &amp; unlock to the one on the other device. Then scan again.</string>
 
     <!-- Leave the group is refused while changes or photos wait -->
     <string name="lost_leave_refused">Some changes or photos haven\'t arrived. If %1$s is gone, mark it as lost and make this the managing device instead.</string>

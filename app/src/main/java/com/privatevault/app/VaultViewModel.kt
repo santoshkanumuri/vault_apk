@@ -3,6 +3,7 @@ package com.privatevault.app
 import com.privatevault.app.sync.markManagerLost
 import com.privatevault.app.sync.clearManagerLost
 import com.privatevault.app.sync.startGroupAfterLostManager
+import com.privatevault.app.sync.startOwnGroupAfterRecoveryKit
 import com.privatevault.app.sync.removeOnlyPairedDevice
 import com.privatevault.app.sync.leaveSyncGroup
 import com.privatevault.app.sync.leaveRemovedSyncGroup

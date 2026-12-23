@@ -42,7 +42,7 @@ internal fun addDeviceNote(paired: Boolean, canHost: Boolean, hint: LostManagerH
 internal enum class JoinPasswordHelp {
     /** An empty vault that isn't paired: right in the join dialog. */
     CHANGE_HERE,
-    /** It has items and is alone: Settings > Security. */
+    /** It has items and is alone: Settings > Lock & unlock. */
     CHANGE_IN_SETTINGS,
     /** It is still in the lost device's group, where only the managing device changes the password. */
     TAKE_OVER_FIRST,

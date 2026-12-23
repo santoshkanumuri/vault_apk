@@ -4039,7 +4039,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         is com.privatevault.app.sync.DriveConnectResult.Rejected -> notify(
                             if (plan.picked) app.getString(R.string.drive_account_move_rejected, result.signedIn, plan.expected?.email.orEmpty())
-                            else app.getString(R.string.drive_account_rejected, result.signedIn, plan.expected?.email.orEmpty()),
+                            else listOfNotNull(app.getString(R.string.drive_account_rejected, result.signedIn, plan.expected?.email.orEmpty()),
+                                lostManagerWords()).joinToString(" "),
                             StatusKind.WARNING)
                         com.privatevault.app.sync.DriveConnectResult.NoEmail ->
                             notify(app.getString(R.string.drive_account_no_email), StatusKind.WARNING)
@@ -4279,6 +4280,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun managingDeviceName(): String? =
         _pairedDevices.value.firstOrNull { it.deviceId == _syncManagerDeviceId.value }?.displayName?.ifBlank { null }
 
+    /** The way out for a notice that holds because of the managing device's choice, as [lostManagerLine] on the screens. */
+    private fun lostManagerWords(): String? {
+        val hint = lostManagerHint(_pairedDevices.value.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
+            deviceIdentityStore.getOrCreate().deviceId, _syncManagerDeviceId.value, _lostManager.value?.deviceId)
+        val name = managingDeviceName()?.trim().orEmpty()
+        return when (hint) {
+            LostManagerHint.NONE -> null
+            LostManagerHint.MARK_AS_LOST -> if (name.isEmpty()) kitText(R.string.lost_hint_mark_unnamed) else kitText(R.string.lost_hint_mark, name)
+            LostManagerHint.TAKE_OVER -> if (name.isEmpty()) kitText(R.string.lost_hint_take_over_unnamed) else kitText(R.string.lost_hint_take_over, name)
+        }
+    }
+
     private fun resetSyncGroup(deviceId: String?, emptyItems: Boolean = false) = securedLaunch {
         if (deviceId != null) require(_canRemoveOnlyPeer.value &&
             _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId &&
@@ -4292,8 +4305,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         require(lockedSyncStore.queuedCount() == 0 && lockedSyncStore.rejectedCount() == 0 &&
             lockedSyncStore.missingPhotos().isEmpty()) {
             // Only the managing device may have had them. If it is gone they never come: that has another way out.
-            if (deviceId != null || _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId)
-                "Apply or retry waiting changes and photos before removing this device"
+            if (deviceId != null) "Apply or retry waiting changes and photos before removing this device"
+            // A found phone whose other devices moved on waits for them the same way: removing them needs no answer.
+            else if (_syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId) kitText(R.string.lost_separate_refused)
             else managingDeviceName()?.let { kitText(R.string.lost_leave_refused, shortDeviceName(it)) }
                 ?: kitText(R.string.lost_leave_refused_unnamed)
         }

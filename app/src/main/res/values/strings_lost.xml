@@ -30,6 +30,9 @@
     <string name="lost_leave_refused">Some changes or photos haven\'t arrived. If %1$s is gone, mark it as lost and make this the managing device instead.</string>
     <string name="lost_leave_refused_unnamed">Some changes or photos haven\'t arrived. If your managing device is gone, mark it as lost and make this the managing device instead.</string>
 
+    <!-- The same for Start a separate group on this device instead, on the managing device -->
+    <string name="lost_separate_refused">Some changes or photos haven\'t arrived. If the devices that have them are gone, remove them here. Then you can scan another device\'s QR.</string>
+
     <!-- New master password after a Recovery Kit unlock -->
     <string name="lost_kit_no_longer">I no longer have %1$s</string>
     <string name="lost_kit_no_longer_unnamed">I no longer have my managing device</string>

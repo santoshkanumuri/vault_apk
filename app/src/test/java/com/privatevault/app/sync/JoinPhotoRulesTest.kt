@@ -36,7 +36,7 @@ class JoinPhotoRulesTest {
 
     @Test fun aJoinFromALostGroupKeepsWhatWaitsBeforeTheSnapshotReplacesIt() {
         val join = source("sync/AndroidPairing.kt")
-        val keep = join.indexOf("if (frozen) MergeJoin.keepUnappliedBeforeJoin(")
+        val keep = join.indexOf("MergeJoin.keepUnappliedBeforeJoin(")
         assertTrue(keep > 0 && keep < join.indexOf("snapshot.commit(prepared, merge)"))
     }
 

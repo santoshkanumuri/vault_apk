@@ -257,7 +257,7 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                                 // A merge writes into a populated vault: a local backup comes first.
                                 if (merge) {
                                     mutableState.value = PairingUiState("transferring", message = "Saving a backup of this device's items…")
-                                    if (frozen) MergeJoin.keepUnappliedBeforeJoin(context, database, key)
+                                    MergeJoin.keepUnappliedBeforeJoin(context, database, key)
                                     MergeJoin.backupBeforeJoin(context, database, password, key)
                                 }
                                 channel.send("ready".toByteArray())

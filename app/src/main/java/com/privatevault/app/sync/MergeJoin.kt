@@ -240,8 +240,8 @@ internal object MergeJoin {
         .put("privateKey", passkey.privateKey).put("publicKey", passkey.publicKey).put("createdAt", passkey.createdAt))
 
     /**
-     * Before the join of a device that is still in a group whose managing device it marked as lost: the join drops that
-     * group's changes and open conflicts. What already arrived is applied, and what can't be, and the version of an item
+     * Before the join of a device that is still in a group (whose managing device it marked as lost, or that it managed
+     * and removed everyone from): the join drops that group's changes and open conflicts. What already arrived is applied, and what can't be, and the version of an item
      * in conflict that isn't shown here, goes to Recently deleted, as when this device starts a group of its own.
      */
     suspend fun keepUnappliedBeforeJoin(context: Context, database: VaultDatabase, localKey: ByteArray) {

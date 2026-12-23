@@ -74,6 +74,7 @@ class LostManagerRulesTest {
         fun string(name: String) = Regex("<string name=\"$name\">(.*?)</string>").find(text)!!.groupValues[1].replace("\\'", "'")
         assertTrue(string("lost_leave_refused").replace("%1\$s", shortDeviceName("a".repeat(64))).length < 160)
         assertTrue(string("lost_leave_refused_unnamed").length < 160)
+        assertTrue(string("lost_separate_refused").length < 160)
     }
 
     /**

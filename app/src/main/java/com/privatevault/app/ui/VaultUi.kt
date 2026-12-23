@@ -1060,7 +1060,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     EditorDraftPrompts(viewModel, lockDesk, navigate)
     androidx.compose.animation.AnimatedVisibility(showSettings, Modifier.underLockItems(lockDesk),
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-        key(settingsOpenToken) {
+        CompositionLocalProvider(LocalLockDesk provides lockDesk) { key(settingsOpenToken) {
             SettingsDialog(viewModel, initialImportChoice, lockDesk = lockDesk,
                 copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage,
                 openPasswordHealth = {
@@ -1069,7 +1069,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }) {
                 showSettings = false; initialImportChoice = null; settingsPage = null
             }
-        }
+        } }
     }
     if (showScanImport) ScanImportSheet(onDismiss = { showScanImport = false },
         scanCode = { showScanImport = false; navigate { addType = EntryType.AUTHENTICATOR } },

@@ -389,7 +389,7 @@ class VaultBackupManager(
         tertiaryValue = getString("tertiaryValue"),
         fourthValue = getString("fourthValue"),
         cardKind = optString("cardKind", CardKind.CREDIT.name).let(CardKind::valueOf),
-        network = optString("network", ""),
+        network = com.privatevault.app.lock.LockRules.markToRead(getString("type"), optString("network", "")),
         totpAlgorithm = optString("totpAlgorithm", "SHA1"),
         totpDigits = optInt("totpDigits", 6),
         totpPeriod = optInt("totpPeriod", 30),

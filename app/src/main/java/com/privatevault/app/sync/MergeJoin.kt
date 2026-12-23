@@ -344,11 +344,12 @@ internal object MergeJoin {
             /** The group's copy of an item that this device had locked: locked too, as this device's next change of it. */
             suspend fun lockHostCopy(id: String) {
                 val copy = hostEntries[id]?.takeIf { LockRules.canLock(it.type.name) && !it.hasLockMark } ?: return
-                val record = records["entry" to id] ?: return
-                val hostVersion = RecordVersion.parse(record.recordVersionJson)
                 val locked = copy.copy(network = LockRules.MARK)
                 val links = hostLinks[id].orEmpty().toSet()
+                // Locked here in any case. Without a signed version of the group's copy there is nothing to follow it with.
                 dao.saveEntryExact(locked, links)
+                val record = records["entry" to id] ?: return
+                val hostVersion = RecordVersion.parse(record.recordVersionJson)
                 val version = RecordVersion(hostVersion.counters + (me to Math.addExact(hostVersion.counters[me] ?: 0L, 1L)))
                 SyncPayloadCrypto.signAndStore(database, identityStore, vaultId, contentKey, "entry", id, ChangeKind.UPSERT,
                     entryPayload(locked, links), version, record.revision)
@@ -397,8 +398,11 @@ internal object MergeJoin {
                             // No reviewable conflict: the group's copy stays, this copy goes to Recently deleted.
                             if (previous != null) dao.saveEntryExact(previous, hostLinks[previous.id].orEmpty().toSet())
                             else dao.deleteEntryRow(entry.id)
+                            if (previous != null && original.hasLockMark) lockHostCopy(previous.id)
+                            // Locked if either copy was: [entry] has the group's lock too.
+                            val dropped = original.copy(network = entry.network)
                             dao.insertTrash(TrashedEntry(entryId = original.id, type = original.type, title = original.title,
-                                entryJson = with(SyncEntryCodec) { original.toTrashJson() }, groupIds = groups.joinToString("\n"),
+                                entryJson = with(SyncEntryCodec) { dropped.toTrashJson() }, groupIds = groups.joinToString("\n"),
                                 deletedAt = now, deletedElsewhere = true))
                             summary = summary.copy(conflicts = summary.conflicts - 1, dropped = summary.dropped + 1)
                             continue

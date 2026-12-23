@@ -185,11 +185,15 @@ internal object LockCodeRules {
     /**
      * The record this device goes by: the group's [current] one, else the one it [kept]. On the managing device
      * ([manages]) a kept record that is newer than its own change wins: it was set here while no other device was in the
-     * group, or by the device that managed in between, and waits to be signed ([inherits]).
+     * group, or by the device that managed in between, and waits to be signed ([inherits]). On the others only
+     * an "off" gives way to a newer kept code.
      */
     fun effective(current: LockCodeRecord?, kept: LockCodeRecord?, manages: Boolean): LockCodeRecord? = when {
         current == null -> kept
         waits(current, kept) && manages -> kept
+        // The role came back to a device that had turned the code off long ago, and a later managing device set one: that
+        // device signs the later one again as it hears of it. Until then its old "off" doesn't open anything here.
+        !current.on && waits(current, kept) && kept?.on == true -> kept
         else -> current
     }
 

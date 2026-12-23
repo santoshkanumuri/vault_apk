@@ -120,4 +120,41 @@ class LockRulesTest {
         assertEquals("Update Nuvori on your other 3 devices to use the lock code.", LockCodeRules.waitingLine(listOf("a", "b", "c")))
         assertEquals(listOf("b"), LockCodeRules.devicesWithoutFeature(listOf("a", "b"), mapOf("a" to listOf(LockCodeRules.FEATURE), "b" to listOf("pins-v1"))))
     }
+
+    @Test fun aLongQuestionThatNamedItsItemIsCoveredToo() {
+        val question = "In which town did the aunt who taught you to bake bread live before she moved to the lake house with the green door, and why there?"
+        // What the editor saves for an empty name, and what Duplicate makes of it.
+        val name = com.privatevault.app.forms.nameToSave("", question)
+        assertTrue(question.length > 120 && !name.contains(question))
+        val copy = com.privatevault.app.forms.copyName(name)
+        listOf(name, copy, com.privatevault.app.forms.copyName(copy), name.uppercase(), " $name ").forEach {
+            assertTrue(it, LockRules.namedByItself(it, question))
+            assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", it, question))
+        }
+        // A name of its own stays, also when the question happens to start with it.
+        assertEquals("In which town", LockRules.coveredName("QUESTION", "In which town", question))
+        assertEquals("Bank", LockRules.coveredName("QUESTION", "Bank", "Bank clerk's name?"))
+        assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", "First pet? copy", "First pet?"))
+    }
+
+    @Test fun nobodySendsACoveredCopy() {
+        LockRules.TYPES.forEach {
+            assertEquals("", LockRules.markToRead(it, LockRules.COVERED))
+            assertEquals(LockRules.MARK, LockRules.markToRead(it, LockRules.MARK))
+            assertEquals("", LockRules.markToRead(it, ""))
+        }
+        assertEquals("COVERED", LockRules.markToRead("CARD", "COVERED"))
+    }
+
+    @Test fun anOldOffDoesntOpenItemsThatALaterCodeLocked() {
+        // The phone turned it off (1000), the tablet managed and set a code (2000), and the role goes back to the phone.
+        val off = LockCodeRecord.off(1000)
+        val tablets = on(2000, 2)
+        assertEquals(tablets, LockCodeRules.effective(off, tablets, manages = false))
+        assertEquals(tablets, LockCodeRules.effective(off, tablets, manages = true))
+        assertTrue(LockCodeRules.inherits(true, false, 1, true, off, tablets))
+        // A later off counts at once, on every device.
+        assertEquals(LockState.OFF, LockCodeRules.state(LockCodeRules.effective(LockCodeRecord.off(3000), tablets, manages = false)))
+        assertEquals(LockState.OFF, LockCodeRules.state(LockCodeRules.effective(LockCodeRecord.off(3000), tablets, manages = true)))
+    }
 }

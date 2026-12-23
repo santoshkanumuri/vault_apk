@@ -21,6 +21,7 @@ import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.passkeys.PasskeyCrypto
+import com.privatevault.app.lock.LockRules
 import com.privatevault.app.security.EncryptedPhotoStore
 import org.json.JSONObject
 import java.time.Instant
@@ -503,6 +504,10 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                             RecordVersion.parse(it.recordVersionJson).relationTo(localVersion) == VersionRelation.EQUAL
                         }?.hash ?: GENESIS_HASH,
                         change.hash, localVersion.toJson(), change.recordVersion.toJson(), Instant.now().toString()))
+                    // lock-code-v1: locked if either version is, already while the conflict waits for its review. Only
+                    // this device's row says so: what is chosen carries the mark to the others (SyncConflictResolver).
+                    if (entry != null && LockRules.isMarked(entry.type.name, entry.network))
+                        database.dao().lockInConflict(entry.id, entry.type)
                     IncomingResult.CONFLICT
                 }
                 else -> IncomingResult.OBSOLETE

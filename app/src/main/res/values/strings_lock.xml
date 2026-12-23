@@ -59,6 +59,7 @@
     <string name="lock_this_pin">Lock this PIN</string>
     <string name="lock_remove">Remove lock</string>
     <string name="lock_remove_question">Remove this lock?</string>
+    <string name="lock_decide">Decide about a locked item</string>
     <string name="lock_count">Lock %1$d</string>
     <string name="lock_select">Select</string>
     <string name="lock_select_stop">Stop selecting</string>

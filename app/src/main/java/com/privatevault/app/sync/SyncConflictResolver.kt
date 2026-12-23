@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.privatevault.app.data.SyncOperationEntity
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.hasLockMark
 import com.privatevault.app.notes.RichNoteMerge
 import com.privatevault.app.pins.PinRules
 import com.privatevault.app.pins.keepOldPin
@@ -24,10 +25,11 @@ data class SyncConflictSide(val description: String, val device: String, val rep
 /**
  * [canCombineNotes]: both sides are notes with different text, so "Keep both edits" is offered.
  * [photoNote]: an entry deleted on one side whose photos this device still has ([PhotoHoldRules.reviewNote]).
+ * [lockedItem]: the item's ID when either version of it is locked. Choosing changes what it holds, so it takes the lock code.
  */
 data class SyncConflictReview(val id: String, val type: String, val current: SyncConflictSide,
     val incoming: SyncConflictSide, val currentVersion: String, val canCombineNotes: Boolean = false,
-    val photoNote: String? = null)
+    val photoNote: String? = null, val lockedItem: String? = null)
 
 /**
  * Version arithmetic shared by conflict detection and resolution. Ordering never uses wall-clock
@@ -89,9 +91,29 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                     PhotoHoldRules.reviewNote(database.dao().entry(conflict.entityId)?.photos?.size ?: 0) else null
                 SyncConflictReview(conflict.conflictId, conflict.entityType, side(current, incoming),
                     side(incoming, current),
-                    currentVersion.recordVersionJson, canCombineNotes(conflict.entityType, current, incoming, key), photoNote)
+                    currentVersion.recordVersionJson, canCombineNotes(conflict.entityType, current, incoming, key), photoNote,
+                    lockedItem(listOf(current, incoming), key))
             }
         } finally { key.wipe() }
+    }
+
+    /** The item that the open conflict [id] is about, when either version of it is locked ([SyncConflictReview.lockedItem]). */
+    suspend fun lockedItem(id: String, localKey: ByteArray): String? {
+        val dao = database.syncDao()
+        val conflict = dao.conflicts().firstOrNull { it.conflictId == id && it.resolvedAtUtc.isEmpty() } ?: return null
+        val now = dao.recordState(conflict.entityType, conflict.entityId)?.let { RecordVersion.parse(it.recordVersionJson) }
+        val versions = dao.operationsForEntity(conflict.entityType, conflict.entityId)
+            .filter { it.hash == conflict.remoteChangeHash || RecordVersion.parse(it.recordVersionJson) == now }
+        val key = database.syncKeyring(localKey)
+        return try { lockedItem(versions, key) } finally { key.wipe() }
+    }
+
+    private suspend fun lockedItem(versions: List<SyncOperationEntity>, key: SyncKeyring): String? {
+        val item = versions.firstOrNull()?.takeIf { it.entityType == "entry" }?.entityId ?: return null
+        fun marked(operation: SyncOperationEntity) = operation.kind != "delete" &&
+            IncomingEntryChangeApplier(database).decrypt(operation.toSyncChange(), key).optJSONObject("entry")
+                ?.let { LockRules.isMarked(it.optString("type"), it.optString("network")) } == true
+        return item.takeIf { database.dao().entryRow(item)?.hasLockMark == true || versions.any(::marked) }
     }
 
     /**
@@ -170,7 +192,9 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
         if (kept.optString("type") != PinRules.TYPE) return
         val lost = IncomingEntryChangeApplier(database).decrypt(other.toSyncChange(), key).optJSONObject("entry") ?: return
         if (!PinRules.keepsOther(kept.optString("secondaryValue"), lost.optString("secondaryValue"))) return
-        database.dao().keepOldPin(SyncEntryCodec.parseEntry(lost.toString(), other.entityId))
+        // It keeps a lock that either version had, as the chosen one does ([keepLock]).
+        val old = SyncEntryCodec.parseEntry(lost.toString(), other.entityId)
+        database.dao().keepOldPin(old.copy(network = LockRules.merge(old.network, kept.optString("network"))))
     }
 
     /**

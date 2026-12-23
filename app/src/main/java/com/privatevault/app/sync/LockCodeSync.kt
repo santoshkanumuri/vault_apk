@@ -111,12 +111,22 @@ internal object LockCodeSync {
             "Sync once with your other devices, then try again."
         })?.let { throw IllegalArgumentException(it) }
         val record = change(before.record, LockCodeRules.nextSetAt(clock.millis(), before.current, before.kept))
-        if (before.others > 0) {
-            write(context, database, vaultKey, record)
-            runCatching { store(context).write(record, vaultKey) }
-        } else store(context).write(record, vaultKey)
-        read(context, database, vaultKey)
+        repeat(TRIES) { attempt ->
+            if (before.others > 0 || attempt > 0) {
+                write(context, database, vaultKey, record)
+                runCatching { store(context).write(record, vaultKey) }
+            } else store(context).write(record, vaultKey)
+            // Never say "changed" while an earlier record still counts. That happens when a former managing device left one
+            // with the latest possible time: both times are the same then and the change's hash decides, so another try has
+            // another hash.
+            val now = read(context, database, vaultKey)
+            if (now.record == record) return@withLock now
+        }
+        throw IllegalStateException("The lock code couldn't be changed. Try again.")
     }
+
+    /** How often [set] writes a record that doesn't count yet. One alone wins half the time against another one. */
+    private const val TRIES = 12
 
     /** One signed upsert of ([LockCodeRules.ENTITY_TYPE], the vault ID) in this phone's chain, in one transaction. */
     private suspend fun write(context: Context, database: VaultDatabase, vaultKey: ByteArray, record: LockCodeRecord) {

@@ -64,6 +64,9 @@ internal object LockRules {
     fun markToSave(type: String, stored: String?, given: String): String =
         if (!canLock(type)) given else (stored ?: given).let { if (it == COVERED) "" else it }
 
+    /** The `network` of an item that comes from elsewhere. [COVERED] is this app's own, in memory only: nobody may send it. */
+    fun markToRead(type: String, network: String): String = if (network == COVERED && canLock(type)) "" else network
+
     /** The name a covered copy shows: the item's own, unless that is the question itself, or there is none. */
     fun coveredName(type: String, title: String, question: String): String = when {
         type == "QUESTION" && namedByItself(title, question) -> QUESTION_NAME
@@ -71,9 +74,24 @@ internal object LockRules {
         else -> title
     }
 
-    /** A question saved without a name of its own is called by its question (EntryEditorUi), and so is its copy. */
-    fun namedByItself(title: String, question: String): Boolean =
-        title.isBlank() || question.isNotBlank() && title.contains(question.trim(), ignoreCase = true)
+    /**
+     * A question saved without a name of its own is called by its question, and so is its copy ("… copy"). A long question
+     * is cut for the name ([com.privatevault.app.forms.nameToSave]): a name of [CUT_NAME] or more characters that the
+     * question starts with is such a one.
+     */
+    fun namedByItself(title: String, question: String): Boolean {
+        val name = title.trim()
+        val asked = question.trim()
+        if (name.isEmpty()) return true
+        if (asked.isEmpty()) return false
+        if (name.contains(asked, ignoreCase = true)) return true
+        var start = name
+        while (start.endsWith(" copy", ignoreCase = true)) start = start.dropLast(" copy".length).trimEnd()
+        return start.length >= CUT_NAME && asked.startsWith(start, ignoreCase = true)
+    }
+
+    /** Names are cut at 120 characters, and spaces at the end go. Shorter ones are a name of their own. */
+    private const val CUT_NAME = 60
 
     /** A code that is easy to guess: one digit, a run, a short part repeated, or the middle column of a keypad. */
     fun isEasy(code: CharSequence): Boolean {

@@ -122,12 +122,13 @@ internal class VaultLocks(private val app: Application, private val host: Host, 
     suspend fun readOpened(database: VaultDatabase): EntryWithDetails? =
         openedState.value?.let { database.dao().entry(it.entry.id) }
 
-    /** Shows [loaded] together with the [entries] that were covered by its state. */
-    fun publish(loaded: Loaded, entries: List<EntryWithDetails>, openedNow: EntryWithDetails?) {
+    /** Shows [loaded] together with the [entries] that were covered by its state. True when one that was open to all is shut now. */
+    fun publish(loaded: Loaded, entries: List<EntryWithDetails>, openedNow: EntryWithDetails?): Boolean {
         val read = loaded.read
         record = read?.record
         grants.recordIs(record)
         val (covered, plain) = entries.filter { LockRules.canLock(it.entry.type.name) }.partition { it.entry.isCovered }
+        val newlyShut = covered.any { it.entry.id in free }
         shut = covered.mapTo(HashSet()) { it.entry.id }
         free = plain.mapTo(HashSet()) { it.entry.id }
         _view.value = LockView(loaded.state, record?.takeIf { it.on }?.digits ?: 4, record?.takeIf { it.on }?.scramble ?: true,
@@ -140,6 +141,7 @@ internal class VaultLocks(private val app: Application, private val host: Host, 
             else if (openedNow != null && openedNow.entry.id == id) openedState.value = openedNow
         }
         changes.intValue++
+        return newlyShut
     }
 
     // Opening
@@ -297,6 +299,14 @@ internal class VaultLocks(private val app: Application, private val host: Host, 
         "This item is locked. Open it with your lock code first."
     }
 
+    /** Uses up [pass], which must be for exactly [ids]. Not needed while the lock code is turned off. */
+    fun requirePass(ids: Set<String>, pass: LockPass?) {
+        if (LockCodeRules.state(record) == LockState.OFF) return
+        val session = requireNotNull(host.session) { "Vault is locked" }
+        passes -= requireNotNull(pass) { "Enter your lock code first." }
+        require(pass.take(ids, session, record)) { "Enter your lock code first." }
+    }
+
     /** Whether the stored PIN row needs a pass before it is read. */
     fun shutsPin(stored: VaultEntry): Boolean = isShut(stored)
 
@@ -317,10 +327,7 @@ internal class VaultLocks(private val app: Application, private val host: Host, 
     suspend fun unlock(ids: Set<String>, pass: LockPass?): Set<String> {
         val database = requireNotNull(host.database) { "Vault is locked" }
         val session = requireNotNull(host.session) { "Vault is locked" }
-        if (LockCodeRules.state(record) != LockState.OFF) {
-            passes -= requireNotNull(pass) { "Enter your lock code first." }
-            require(pass.take(ids, session, record)) { "Enter your lock code first." }
-        }
+        requirePass(ids, pass)
         val key = session.copyOf()
         try { return ItemLocks(database, identity, key).set(ids, locked = false) } finally { key.fill(0) }
     }

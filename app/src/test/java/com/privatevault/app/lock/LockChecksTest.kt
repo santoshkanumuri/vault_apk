@@ -1,5 +1,7 @@
 package com.privatevault.app.lock
 
+import com.privatevault.app.drafts.KeptDraft
+import com.privatevault.app.drafts.SealedDraftFile
 import com.privatevault.app.security.MasterPasswordProof
 import com.privatevault.app.sync.LockCodeRecord
 import com.privatevault.app.sync.LockCodeRules
@@ -224,4 +226,66 @@ class LockChecksTest {
 
     private fun ByteArray.holds(part: ByteArray): Boolean =
         (0..size - part.size).any { at -> part.indices.all { this[at + it] == part[it] } }
+
+    @Test fun aCheckThatRunsOutOfMemoryNeverPassesAndCostsNoTry() {
+        val failing = tries { _, _, _ -> throw OutOfMemoryError() }
+        repeat(20) { assertEquals(LockAnswer.NotChecked, ask(failing, "4907")) }
+        assertEquals(0, disk.read())
+    }
+
+    @Test fun aDamagedCountMeansTheMasterPassword() {
+        listOf(-1, 5, 6, Int.MAX_VALUE, Int.MIN_VALUE).forEach { count ->
+            assertTrue(disk.write(count))
+            assertEquals(LockAnswer.MasterPasswordOnly, ask(tries(), "4907"))
+            assertEquals(count, disk.read())
+        }
+        // The right master password starts over, whatever stood there.
+        assertTrue(tries().reset())
+        assertEquals(0, disk.read())
+    }
+
+    @Test fun aChangedOrCutKeptRecordIsRefused() {
+        val key = ByteArray(32) { 9 }
+        val store = LockCodeStore(folder.root)
+        val file = File(folder.root, LockCodeStore.NAME)
+        store.write(record, key)
+        val first = file.readBytes()
+        store.write(record, key)
+        val sealed = file.readBytes()
+        assertFalse("never the same bytes twice", first.contentEquals(sealed))
+        sealed.indices.forEach { at ->
+            file.writeBytes(sealed.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() })
+            assertNull(store.read(key))
+            file.writeBytes(sealed.copyOf(at))
+            assertNull(store.read(key))
+        }
+        file.writeBytes(sealed)
+        assertEquals(record, store.read(key))
+        assertNull(store.read(ByteArray(32)))
+    }
+
+    @Test fun nothingThatIsPrintedOrThrownTellsTheCode() {
+        val json = record.toJson()
+        val secrets = listOf("4907", json["salt"].asString, json["check"].asString)
+        val said = mutableListOf("$record", "${ask(tries(), "0000")}", "${pass()}", "${LockCodeRules.Candidate("m", "h", record)}")
+        listOf("$json", "{\"lockCode\":$json}".replace("\"digits\":4", "\"digits\":5"), "{\"lockCode\":$json".dropLast(2)).forEach {
+            var failure = runCatching { LockCodeRules.parsePayload(it.toByteArray()) }.exceptionOrNull()
+            assertNotNull(failure)
+            while (failure != null) { said += failure.stackTraceToString(); failure = failure.cause }
+        }
+        said += requireNotNull(runCatching { LockCodeRules.create("490".toCharArray(), true, 1, ByteArray(16), quickKdf) }.exceptionOrNull()).stackTraceToString()
+        said.forEach { text -> secrets.forEach { assertFalse(it in text) } }
+    }
+
+    @Test fun aLockedItemsDraftStaysOutOfFiles() {
+        val kept = KeptDraft(SealedDraftFile(folder.root))
+        assertTrue(kept.keep(byteArrayOf(1, 2), asCopy = true))
+        assertEquals(1, folder.root.listFiles()?.size)
+        // The item was locked meanwhile: the copy on disk goes too.
+        assertTrue(kept.keep(byteArrayOf(3, 4), asCopy = true, memoryOnly = true))
+        assertEquals(0, folder.root.listFiles()?.size)
+        kept.locked()
+        assertTrue(byteArrayOf(3, 4).contentEquals(kept.find()))
+        assertNull("gone after a restart", KeptDraft(SealedDraftFile(folder.root)).find())
+    }
 }

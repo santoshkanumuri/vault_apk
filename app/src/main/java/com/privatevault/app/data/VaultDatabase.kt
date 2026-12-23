@@ -230,6 +230,10 @@ interface VaultDao {
     suspend fun screenEntries(state: com.privatevault.app.lock.LockState = com.privatevault.app.lock.LockState.UNKNOWN): List<EntryWithDetails> =
         com.privatevault.app.lock.coverLocked(fullScreenEntries(), state)
 
+    /** The item is locked on another device, in a version that conflicts with this one: shut here too until the review. */
+    @Query("UPDATE entries SET network = 'LOCKED' WHERE id = :id AND type = :type AND type IN ('NOTE', 'QUESTION', 'PIN')")
+    suspend fun lockInConflict(id: String, type: EntryType)
+
     @Query("SELECT EXISTS(SELECT 1 FROM entries WHERE network = 'LOCKED' AND type IN ('NOTE', 'QUESTION', 'PIN'))")
     suspend fun hasLockedItems(): Boolean
 

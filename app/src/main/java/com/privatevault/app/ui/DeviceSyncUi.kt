@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.privatevault.app.lock.LockState
 import com.privatevault.app.sync.LanSyncService
 import com.privatevault.app.sync.SyncOnOpen
 import com.privatevault.app.sync.SyncOverviewRules
@@ -1152,16 +1153,22 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         }
     }
 
+    val lockDesk = LocalLockDesk.current
+    val decideTitle = stringResource(R.string.lock_decide)
     conflicts.firstOrNull { it.id == reviewConflictId }?.let { conflict ->
+        val decide: (Boolean, Boolean) -> Unit = { useIncoming, combine ->
+            val item = conflict.lockedItem
+            reviewConflictId = null
+            if (item == null || lockDesk == null || viewModel.locks.view.value.state == LockState.OFF)
+                viewModel.resolveSyncConflict(conflict.id, useIncoming, conflict.currentVersion, combine)
+            // A choice drops one version of what a locked item holds: the code first, as for an edit.
+            else lockDesk.ask(setOf(item), decideTitle) { pass ->
+                viewModel.resolveSyncConflict(conflict.id, useIncoming, conflict.currentVersion, combine, pass)
+            }
+        }
         ConflictReviewSheet(conflict, onDismiss = { reviewConflictId = null },
-            onChoose = { useIncoming ->
-                viewModel.resolveSyncConflict(conflict.id, useIncoming, conflict.currentVersion)
-                reviewConflictId = null
-            },
-            onCombine = {
-                viewModel.resolveSyncConflict(conflict.id, useIncoming = false, conflict.currentVersion, combineNotes = true)
-                reviewConflictId = null
-            })
+            onChoose = { useIncoming -> decide(useIncoming, false) },
+            onCombine = { decide(false, true) })
     }
     if (scanner) QrScanner(onResult = { value ->
         scanner = false

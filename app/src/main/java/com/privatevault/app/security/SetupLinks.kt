@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * A site's "Open in authenticator app" link (otpauth://totp/…), turning on two-step sign-in (CODE-3). Nuvori never
  * saves it as it arrives: the link only opens Add code with its fields filled once the vault is unlocked, and the
  * owner saves it there or not. The link holds the setup key, so it is kept in memory only, for [MAX_AGE_MS], and
- * handed over once. Plain Kotlin, so plain JVM tests run it.
+ * handed over once. Nothing here is ever logged. Plain Kotlin, so plain JVM tests run it.
  */
 internal object SetupLinks {
     /** A link not taken within this long (the vault stayed locked) is dropped. */
@@ -23,19 +23,26 @@ internal object SetupLinks {
         return value.length <= MAX_LENGTH && value.startsWith("otpauth://totp/", ignoreCase = true)
     }
 
-    private class Pending(val link: String, val at: Long)
+    /** [requested] while no link waits. */
+    const val NONE = 0L
+
+    private class Pending(val link: String, val at: Long) {
+        /** The open vault took it up ([pickUp]): it opened Add code or asked about it. */
+        var pickedUp = false
+    }
 
     private val pending = MutableStateFlow<Pending?>(null)
-    private val waiting = MutableStateFlow(false)
+    private val waiting = MutableStateFlow(NONE)
+    private var lastId = NONE
 
-    /** True while a link waits for the unlocked vault to open Add code. */
-    val requested: StateFlow<Boolean> = waiting.asStateFlow()
+    /** The waiting link's number, or [NONE]. Each link gets its own, so tapping a link again is news too. */
+    val requested: StateFlow<Long> = waiting.asStateFlow()
 
     /** Keeps [link] for the vault to take, replacing an earlier one. Anything that isn't a setup link is ignored. */
     fun offer(link: String, nowMs: Long) {
         if (!isSetupLink(link)) return
         pending.value = Pending(link.trim(), nowMs)
-        waiting.value = true
+        waiting.value = ++lastId
     }
 
     /** True when a link waits and is still fresh; a stale one is dropped here. */
@@ -46,17 +53,31 @@ internal object SetupLinks {
         return false
     }
 
+    /**
+     * The waiting link, still kept, for the open vault to act on or ask about; null when there is none or it is stale.
+     * From now on [vaultLocked] drops it.
+     */
+    fun pickUp(nowMs: Long): String? {
+        if (!waiting(nowMs)) return null
+        return pending.value?.also { it.pickedUp = true }?.link
+    }
+
+    /** The vault locks: drops a link it had taken up. One that only just arrived stays for the next unlock. */
+    fun vaultLocked() {
+        if (pending.value?.pickedUp == true) clear()
+    }
+
     /** The waiting link, once, if it is still fresh; null otherwise. Either way nothing is kept after. */
     fun take(nowMs: Long): String? {
         val current = pending.value
         pending.value = null
-        waiting.value = false
+        waiting.value = NONE
         return current?.takeIf { nowMs - it.at in 0..MAX_AGE_MS }?.link
     }
 
     /** Drops a waiting link without using it. */
     fun clear() {
         pending.value = null
-        waiting.value = false
+        waiting.value = NONE
     }
 }

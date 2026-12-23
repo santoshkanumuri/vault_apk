@@ -63,16 +63,20 @@ internal fun KeepDraftEffects(draft: EditorDraft, photos: PhotoDraftEditorState,
 /**
  * The editor draft's prompts in the open vault: "Restore unsaved changes?" once after an unlock that follows a lock
  * with unsaved changes, and a warning shortly before an inactivity lock while the editor holds unsaved work.
+ * [leaveEditor] asks before an open editor is closed, for one that was opened and typed in before the offer came.
  */
 @Composable
-internal fun EditorDraftPrompts(viewModel: VaultViewModel) {
+internal fun EditorDraftPrompts(viewModel: VaultViewModel, leaveEditor: (() -> Unit) -> Unit) {
     val drafts = viewModel.editorDrafts
     val offer by drafts.offer
     val warning by drafts.lockWarning
     val reopenedAsNew = stringResource(R.string.keep_drafts_reopened_as_new)
     offer?.let { kept ->
         RestoreDraftDialog(kept,
-            restore = { if (drafts.restore(viewModel.entries.value)) viewModel.notify(reopenedAsNew, StatusKind.INFO) },
+            restore = {
+                val open: () -> Unit = { if (drafts.restore(viewModel.entries.value)) viewModel.notify(reopenedAsNew, StatusKind.INFO) }
+                if (drafts.openHasUnsavedWork) leaveEditor(open) else open()
+            },
             discard = drafts::forgetSaved)
     }
     LockingSoonBanner(warning, keepEditing = viewModel::touchFromUser)

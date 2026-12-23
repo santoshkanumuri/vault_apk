@@ -219,6 +219,7 @@ import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
 import com.privatevault.app.security.PasswordCrypto
 import com.privatevault.app.security.LoginSource
+import com.privatevault.app.security.SetupLinks
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
@@ -581,11 +582,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
     BackupHealthEffects { openSettings("Backup and import") }
-    // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it.
-    val setupLinkWaiting by com.privatevault.app.security.SetupLinks.requested.collectAsStateWithLifecycle()
-    LaunchedEffect(setupLinkWaiting) {
-        if (setupLinkWaiting && com.privatevault.app.security.SetupLinks.waiting(android.os.SystemClock.elapsedRealtime()) &&
-            !(addType == EntryType.AUTHENTICATOR && editing == null))
+    // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it. It waits
+    // until a draft kept at the last lock was offered and answered for.
+    val setupLink by SetupLinks.requested.collectAsStateWithLifecycle()
+    val draftsSettled = viewModel.editorDrafts.settled
+    LaunchedEffect(setupLink, draftsSettled) {
+        if (setupLink != SetupLinks.NONE && draftsSettled && !(addType == EntryType.AUTHENTICATOR && editing == null) &&
+            SetupLinks.pickUp(android.os.SystemClock.elapsedRealtime()) != null)
             navigate {
                 showSettings = false; searchOpen = false; groupNav.clear(); showQuickAdd = false; showScanImport = false
                 selectedId = null; addType = EntryType.AUTHENTICATOR
@@ -680,7 +683,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         else selectTab(VaultTab.HOME.ordinal)
     }
     val editorContent: @Composable () -> Unit = {
-        if (editorOpen) key(addType, editing?.id) {
+        if (editorOpen) key(addType, editing?.id, viewModel.editorDrafts.restores) {
             val editorType = addType ?: editing!!.type
             val editorGroups = entries.firstOrNull { it.entry.id == editing?.id }?.groups?.map { it.id }?.toSet()
                 ?: setOfNotNull(selectedFolder?.id)
@@ -990,15 +993,17 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         }
     } }
     pendingNavigation?.let { action ->
-        AlertDialog(onDismissRequest = { pendingNavigation = null },
+        // Drops a setup link that asked, too: it must not fill a later Add code. Tapping it on the site again asks again.
+        val keepEditing = { pendingNavigation = null; SetupLinks.clear() }
+        AlertDialog(onDismissRequest = keepEditing,
             title = { Text(stringResource(R.string.discard_this_draft)) },
             text = { Text(stringResource(R.string.your_unsaved_changes_will_be_lost)) },
             confirmButton = { DeleteButton(onClick = {
                 editing = null; addType = null; pendingNavigation = null; action()
             }, label = stringResource(R.string.discard)) },
-            dismissButton = { TextButton(onClick = { pendingNavigation = null }) { Text(stringResource(R.string.keep_editing)) } })
+            dismissButton = { TextButton(onClick = keepEditing) { Text(stringResource(R.string.keep_editing)) } })
     }
-    EditorDraftPrompts(viewModel)
+    EditorDraftPrompts(viewModel, navigate)
     androidx.compose.animation.AnimatedVisibility(showSettings,
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {

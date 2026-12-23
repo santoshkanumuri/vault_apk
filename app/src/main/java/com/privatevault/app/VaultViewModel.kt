@@ -2614,7 +2614,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } catch (failure: Exception) {
             KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
         }
-        return view.copy(words = session.words)
+        val openConflicts = runCatching { session.db.syncDao().conflicts().any { it.resolvedAtUtc.isEmpty() } }.getOrDefault(false)
+        return view.copy(words = session.words, openConflicts = openConflicts)
     }
 
     /**
@@ -2652,7 +2653,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (!kitWayOutStillAsked(asked, found)) { shown = found; return@launch }
                 // Not stopped halfway by a screen that goes away: only the end of the app can.
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
-                    // What could not apply goes to Recently deleted while the old group's key still exists.
+                    // What could not apply, and the other side of open conflicts, goes to Recently deleted while the old
+                    // group's key still exists.
                     lockedSyncStore.archiveUnapplied(session.db, key)
                     val before = session.vaultId
                     session.vaultId = session.db.startOwnGroupAfterRecoveryKit(deviceIdentityStore)
@@ -4415,13 +4417,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val db = requireNotNull(database)
         val key = requireNotNull(sessionKey).copyOf()
         val lostName = managingDeviceName()
+        var kept = 0
         val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(getApplication())
         com.privatevault.app.sync.LanSyncService.pause(getApplication())
         try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { lockedSyncStore.applyQueued(db, key) }
-                // What could not apply goes to Recently deleted while the old group's key still exists.
-                lockedSyncStore.archiveUnapplied(db, key)
+                // What could not apply, and the other side of open conflicts, goes to Recently deleted while the old
+                // group's key still exists.
+                kept = lockedSyncStore.archiveUnapplied(db, key).keptEntries
                 val before = requireNotNull(db.dao().settings()).vaultId
                 val started = db.startGroupAfterLostManager(deviceIdentityStore)
                 lockedSyncStore.clear()
@@ -4434,8 +4438,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         _securitySettings.value = requireNotNull(dao().settings())
         refresh()
-        notify(lostName?.let { kitText(R.string.lost_take_over_done, it) } ?: kitText(R.string.lost_take_over_done_unnamed),
-            StatusKind.SUCCESS)
+        notify(listOfNotNull(lostName?.let { kitText(R.string.lost_take_over_done, it) } ?: kitText(R.string.lost_take_over_done_unnamed),
+            com.privatevault.app.sync.RemovalArchive.Summary(kept, 0).message()).joinToString(" "), StatusKind.SUCCESS)
     }
 
     fun dismissRemovedNotice() {

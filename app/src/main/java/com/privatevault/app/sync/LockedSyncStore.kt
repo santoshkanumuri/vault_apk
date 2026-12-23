@@ -1265,10 +1265,11 @@ internal class LockedSyncStore(private val context: Context,
         val operations = synchronized(this) { readOperations(incoming) + readOperations(rejected) }
             .filter { it.vaultId == mirror.vaultId && runCatching { verifyIncomingOperation(mirror, it) }.isSuccess }
             .distinctBy { it.hash }
-        if (operations.isEmpty()) return RemovalArchive.Summary(0, 0)
+        val unchosen = unchosenVersions(database)
+        if (operations.isEmpty() && unchosen.isEmpty()) return RemovalArchive.Summary(0, 0)
         val contentKey = database.syncKeyring(localKey)
-        val candidates = try {
-            operations.filter { it.entityType == "entry" && it.kind == "upsert" }.mapNotNull { operation ->
+        fun read(from: List<SyncOperationEntity>): List<RemovalArchive.Candidate> =
+            from.filter { it.entityType == "entry" && it.kind == "upsert" }.mapNotNull { operation ->
                 runCatching {
                     val payload = IncomingEntryChangeApplier.decryptBytes(operation.toSyncChange(), contentKey)
                     val json = try { org.json.JSONObject(payload.toString(Charsets.UTF_8)) } finally { payload.fill(0) }
@@ -1278,9 +1279,11 @@ internal class LockedSyncStore(private val context: Context,
                         if (groups == null) emptyList() else (0 until groups.length()).map(groups::getString))
                 }.getOrNull()
             }
-        } finally { contentKey.wipe() }
-        val local = candidates.mapNotNull { database.dao().entryRow(it.operation.entityId) }.associateBy { it.id }
-        val kept = RemovalArchive.pick(candidates, local)
+        val (candidates, others) = try { read(operations) to read(unchosen) } finally { contentKey.wipe() }
+        val local = (candidates + others).mapNotNull { database.dao().entryRow(it.operation.entityId) }.associateBy { it.id }
+        // The newest waiting version of each item, and every version that lost its conflict: they don't replace each other.
+        val kept = (RemovalArchive.pick(candidates, local) + others.flatMap { RemovalArchive.pick(listOf(it), local) })
+            .distinctBy { it.operation.hash }
         database.withTransaction {
             kept.forEach { candidate ->
                 val row = RemovalArchive.trashRow(candidate, now)
@@ -1288,6 +1291,17 @@ internal class LockedSyncStore(private val context: Context,
             }
         }
         return RemovalArchive.Summary(kept.size, RemovalArchive.otherChanges(operations))
+    }
+
+    /** For each item in an open conflict, the version this device doesn't show ([ConflictCopyRules]). */
+    private suspend fun unchosenVersions(database: VaultDatabase): List<SyncOperationEntity> {
+        val sync = database.syncDao()
+        return sync.conflicts().filter { it.resolvedAtUtc.isEmpty() && it.entityType == "entry" }.flatMap { conflict ->
+            val sides = sync.operationsByHashes(listOf(conflict.localChangeHash, conflict.remoteChangeHash))
+            val keep = ConflictCopyRules.unchosen(sides.associate { it.hash to RecordVersion.parse(it.recordVersionJson) },
+                sync.recordState(conflict.entityType, conflict.entityId)?.let { RecordVersion.parse(it.recordVersionJson) })
+            sides.filter { it.hash in keep }
+        }
     }
 
     /** Returns null when the change must wait or was set aside; the loop then moves on. */

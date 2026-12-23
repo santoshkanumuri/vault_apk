@@ -194,11 +194,11 @@ private fun KitWayOutChoice(viewModel: VaultViewModel, view: KitResetView) {
     }
     if (asking && !view.busy) AlertDialog(onDismissRequest = { asking = false },
         title = { Text(stringResource(R.string.lost_kit_title)) },
-        text = { Text(when {
+        text = { Text(listOfNotNull(when {
             wayOut == KitWayOut.ONLY_THIS_PHONE -> stringResource(R.string.lost_kit_body_only_this)
             name.isEmpty() -> stringResource(R.string.lost_kit_body_unnamed)
             else -> stringResource(R.string.lost_kit_body, name)
-        }, Modifier.verticalScroll(rememberScrollState())) },
+        }, if (view.openConflicts) stringResource(R.string.lost_conflicts_open) else null).joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { Button(onClick = { asking = false; viewModel.useOnlyThisDeviceAfterKit() }) {
             Text(stringResource(R.string.lost_kit_continue))
         } },

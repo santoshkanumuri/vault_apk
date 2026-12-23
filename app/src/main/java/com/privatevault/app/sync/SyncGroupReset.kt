@@ -41,7 +41,8 @@ internal suspend fun VaultDatabase.startGroupAfterLostManager(identityStore: And
  * own group and keeps its items ([KitTakeoverRules]). Marking the managing device as lost and starting the group are one
  * transaction, so a stop in between leaves the old group as it was. Safe to run again after any stop: an identity change
  * that didn't finish is finished first, and a device that is alone already only gets its vault ID back. Unresolved
- * conflicts keep this device's version, as after a removal: they can't be reviewed while the vault is closed.
+ * conflicts keep this device's version, as after a removal: they can't be reviewed while the vault is closed. The caller
+ * keeps the other version first ([LockedSyncStore.archiveUnapplied]).
  */
 internal suspend fun VaultDatabase.startOwnGroupAfterRecoveryKit(identityStore: AndroidDeviceIdentityStore): String {
     reconcileDeviceIdentity(identityStore)

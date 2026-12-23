@@ -526,6 +526,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     val conflicts by viewModel.syncConflicts.collectAsStateWithLifecycle()
     val rejected by viewModel.rejectedSyncChanges.collectAsStateWithLifecycle()
     val lostManager by viewModel.lostManager.collectAsStateWithLifecycle()
+    val watchOn = viewModel.securitySettings.collectAsStateWithLifecycle().value.watchSyncEnabled
     val context = LocalContext.current
     val devices = memberships.filter { it.status == MemberStatus.ACTIVE.name }
     val roleCandidates = viewModel.managingRoleCandidates(devices)
@@ -985,6 +986,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     title = stringResource(R.string.is_marked_as_lost, managerName),
                     message = stringResource(R.string.p2m_lost_next_short),
                     info = SettingsInfo(stringResource(R.string.p2m_whats_next), stringResource(R.string.devices_layout_lost_next)))
+                if (lostManager != null && conflicts.isNotEmpty()) SettingsNote(stringResource(R.string.lost_conflicts_first))
                 SettingsGroup(null) {
                     if (isManager) {
                         SettingsRow(stringResource(R.string.start_a_separate_group_on_this_device_in), { leaveGroup = true },
@@ -1314,7 +1316,10 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         dismissButton = { TextButton(onClick = { markLost = false }) { Text(stringResource(R.string.cancel)) } })
     if (startNewGroup) AlertDialog(onDismissRequest = { startNewGroup = false },
         title = { Text(stringResource(R.string.start_a_new_group_here)) },
-        text = { Text(stringResource(R.string.lost_take_over_body, managerName)) },
+        text = { Text(listOfNotNull(stringResource(R.string.lost_take_over_body, managerName),
+            if (conflicts.isEmpty()) null else stringResource(R.string.lost_conflicts_open),
+            if (watchOn) stringResource(R.string.lost_watch_again) else null).joinToString("\n\n"),
+            Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { startNewGroup = false; viewModel.startGroupAfterLostManager() }) {
             Text(stringResource(R.string.start_new_group)) } },
         dismissButton = { TextButton(onClick = { startNewGroup = false }) { Text(stringResource(R.string.cancel)) } })

@@ -52,7 +52,7 @@ internal enum class KitResetStage { CHECKING, NEW_PASSWORD, SWITCH, NOT_MANAGING
 /**
  * That screen's state. [name] is the managing device (SWITCH, NOT_MANAGING; empty when unknown), [reason] says why it
  * waits (WAITING), [inGroup] that the new password goes to the other devices too, [ownGroup] that this device just
- * started a group of its own ([KitWayOut]), and [words] are the user's own words for the strength check, read from the
+ * started a group of its own ([KitWayOut]), [openConflicts] that sync conflicts wait for a choice, and [words] are the user's own words for the strength check, read from the
  * vault in memory only.
  */
 internal data class KitResetView(
@@ -61,6 +61,7 @@ internal data class KitResetView(
     val reason: String = "",
     val inGroup: Boolean = false,
     val ownGroup: Boolean = false,
+    val openConflicts: Boolean = false,
     val error: String? = null,
     val busy: Boolean = false,
     val words: List<String> = emptyList(),

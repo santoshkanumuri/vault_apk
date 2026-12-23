@@ -17,6 +17,11 @@
     <string name="lost_take_over_done">This device now manages a new group and keeps its items. On each other device, mark %1$s as lost, then pair it with this one. Do that before you change the master password.</string>
     <string name="lost_take_over_done_unnamed">This device now manages a new group and keeps its items. On each other device, mark the lost one as lost, then pair it with this one. Do that before you change the master password.</string>
 
+    <!-- While sync conflicts are open: under the lost banner, and in both questions that start a new group -->
+    <string name="lost_conflicts_first">Review your sync conflicts first. For an item you leave open, this device\'s version stays and the other one goes to Recently deleted.</string>
+    <string name="lost_conflicts_open">For items in an open sync conflict, this device\'s version stays. The other one goes to Recently deleted for 30 days.</string>
+    <string name="lost_watch_again">Pair your watch again for codes.</string>
+
     <!-- Scan QR on a device with items, when the managing device uses another master password -->
     <string name="lost_join_password_take_over">If this device uses another master password, make it the managing device first and change its password to the one on the other device. Then scan again.</string>
     <string name="lost_join_password_change">If this device uses another master password, change it in Settings &gt; Lock &amp; unlock to the one on the other device. Then scan again.</string>

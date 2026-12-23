@@ -3,12 +3,23 @@ package com.privatevault.app.pins
 import androidx.room.withTransaction
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.TrashedEntry
+import com.privatevault.app.data.VaultDao
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.sync.AndroidDeviceIdentityStore
 import com.privatevault.app.sync.LocalEntryChangeWriter
 import com.privatevault.app.sync.SyncEntryCodec
 import java.util.UUID
+
+/**
+ * Keeps the PIN of [replaced] on this phone in Recently deleted, as an item of its own named "… (old)": it was replaced
+ * by an edit, or not chosen when two devices changed it apart.
+ */
+internal suspend fun VaultDao.keepOldPin(replaced: VaultEntry, now: Long = System.currentTimeMillis()) {
+    val old = replaced.copy(id = UUID.randomUUID().toString(), title = PinRules.oldName(replaced.title))
+    insertTrash(TrashedEntry(entryId = old.id, type = old.type, title = old.title,
+        entryJson = with(SyncEntryCodec) { old.toTrashJson() }, groupIds = "", deletedAt = now, deletedElsewhere = false))
+}
 
 /** Changes to PINs that are already saved, each an ordinary signed change that syncs. [key] is the open vault's key. */
 internal class PinStore(private val database: VaultDatabase, identity: AndroidDeviceIdentityStore, private val key: ByteArray) {
@@ -23,11 +34,9 @@ internal class PinStore(private val database: VaultDatabase, identity: AndroidDe
             val saved = pin(id)
             val value = pin ?: saved.secondaryValue
             if (title == saved.title && linkedId == saved.tertiaryValue && value == saved.secondaryValue) return@withTransaction
-            if (value != saved.secondaryValue && saved.secondaryValue.isNotEmpty()) {
-                val old = saved.copy(id = UUID.randomUUID().toString(), title = PinRules.oldName(saved.title))
-                database.dao().insertTrash(TrashedEntry(entryId = old.id, type = old.type, title = old.title,
-                    entryJson = with(SyncEntryCodec) { old.toTrashJson() }, groupIds = "", deletedAt = now, deletedElsewhere = false))
-            }
+            // A name that came from elsewhere may be longer than what can be typed here: it stays as long as it isn't changed.
+            require(PinRules.nameFits(title) || title == saved.title.trim()) { "Enter a name of up to ${PinRules.NAME_MAX} characters." }
+            if (PinRules.keepsOther(value, saved.secondaryValue)) database.dao().keepOldPin(saved, now)
             save(saved.copy(title = title, secondaryValue = value, tertiaryValue = linkedId))
         }
 

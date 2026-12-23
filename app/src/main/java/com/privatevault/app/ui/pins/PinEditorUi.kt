@@ -163,7 +163,9 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
 
     val changed = name != editing.name || typed.isNotEmpty() || linkedId != editing.linkedId
     val pinFits = if (typed.isEmpty()) !adding else PinRules.problem(typed) == null
-    val canSave = PinRules.nameFits(name) && pinFits && !saving
+    // A longer name from another device may stay as it is.
+    val nameFits = PinRules.nameFits(name) || (!adding && name == editing.name)
+    val canSave = nameFits && pinFits && !saving
 
     val type: (String) -> Unit = { next ->
         val clean = PinRules.cleaned(next).take(TYPED_MAX)

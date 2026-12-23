@@ -68,6 +68,16 @@ class PinStoreTest {
         assertFalse(old.entryId == "pin")
     }
 
+    @Test fun aLongNameFromAnotherDeviceStaysAndANewOneIsRefused() = runBlocking {
+        val long = "a".repeat(126)
+        LocalEntryChangeWriter(database, identity).save(requireNotNull(dao.entryRow("pin")).copy(title = long), emptySet(), key)
+        store.update("pin", long, "", "9075")
+        assertEquals("9075" to "", requireNotNull(dao.entryRow("pin")).let { it.secondaryValue to it.tertiaryValue })
+        assertEquals("a".repeat(114) + " (old)", dao.trash().single().title)
+        assertTrue(runCatching { store.update("pin", long + "b", "", null) }.isFailure)
+        assertEquals(long, dao.entryRow("pin")?.title)
+    }
+
     @Test fun linksMoveWithTheirCardInTheListAndInRecentlyDeleted() = runBlocking {
         store.update("pin", "Visa PIN", "card", "9075")
         store.moveLinks("card", "card-again")

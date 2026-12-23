@@ -3490,7 +3490,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** Adds a PIN ([id] null) or saves an edit; [pin] null keeps the saved one. [done] runs once it is saved. */
     internal fun savePin(id: String?, name: String, linkedId: String, pin: String?, done: () -> Unit) = securedLaunch("Couldn't save that PIN.") {
         val rules = com.privatevault.app.pins.PinRules
-        require(rules.nameFits(name)) { "Enter a name of up to ${rules.NAME_MAX} characters." }
+        // An edit may leave a longer name from another device as it is (PinStore.update).
+        require(id != null || rules.nameFits(name)) { "Enter a name of up to ${rules.NAME_MAX} characters." }
         val value = pin?.let { requireNotNull(rules.normalize(it)) { "A PIN is ${rules.PIN_MIN} to ${rules.PIN_MAX} digits or letters." } }
         if (id == null) saveLocalEntry(VaultEntry(type = EntryType.PIN, title = name.trim(),
             secondaryValue = requireNotNull(value) { "Enter the PIN." }, tertiaryValue = linkedId), emptySet())

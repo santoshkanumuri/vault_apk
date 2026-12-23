@@ -3,6 +3,7 @@ package com.privatevault.app.pins
 import com.privatevault.app.SearchTarget
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
+import com.privatevault.app.data.TrashedEntry
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.entrySubtitle
 import com.privatevault.app.notes.NoteMentions
@@ -72,6 +73,16 @@ class PinListsTest {
         assertTrue(quickCopyValues(pin.entry, all.map { it.entry }).isEmpty())
         assertFalse(NoteMentions.canMention(pin.entry))
         assertTrue(exactPasswordDuplicateGroups(listOf(pin, item(pin.entry.copy(id = "other")))).isEmpty())
+    }
+
+    @Test fun anItemNeverPrintsWhatItHolds() {
+        val trashed = TrashedEntry(id = "row", entryId = "pin", type = EntryType.PIN, title = "Bank app",
+            entryJson = with(SyncEntryCodec) { pin.entry.toTrashJson() }, groupIds = "", deletedAt = 0L, deletedElsewhere = false)
+        assertTrue(value in trashed.entryJson)
+        listOf(pin.entry, pin, trashed).forEach {
+            assertFalse(value in it.toString())
+            assertFalse("Bank app" in it.toString())
+        }
     }
 
     @Test fun aPinFromAnotherDeviceIsKeptAsItIs() {

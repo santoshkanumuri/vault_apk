@@ -111,6 +111,9 @@ internal object PinRules {
         return name.substring(linked.length).trim().ifEmpty { "PIN" }
     }
 
+    /** Whether [other], replaced by [kept] or not chosen over it, is a PIN of its own that must not be lost. */
+    fun keepsOther(kept: String, other: String): Boolean = other.isNotEmpty() && other != kept
+
     private val WORD_BREAK = Regex("[^\\p{L}\\p{N}]+")
 
     /** The icon for a PIN named [title], by its words; null for the brand's logo or the keypad. */

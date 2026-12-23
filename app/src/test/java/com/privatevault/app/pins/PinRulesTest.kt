@@ -85,6 +85,13 @@ class PinRulesTest {
         assertEquals("a".repeat(119), PinRules.clipName("a".repeat(119) + "\uD83D\uDD11"))
     }
 
+    @Test fun anotherPinIsKeptAndTheSameOneIsNot() {
+        assertTrue(PinRules.keepsOther("9075", "4821"))
+        assertTrue(PinRules.keepsOther("", "4821"))
+        assertFalse(PinRules.keepsOther("4821", "4821"))
+        assertFalse(PinRules.keepsOther("4821", ""))
+    }
+
     @Test fun slotsFitEveryLengthAndAHiddenPinDoesNotGiveItsLengthAway() {
         assertEquals(4, PinRules.columns(4))
         assertEquals(8, PinRules.columns(8))

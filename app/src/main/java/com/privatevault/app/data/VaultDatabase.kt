@@ -68,7 +68,10 @@ data class VaultEntry(
     val sortOrder: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
-)
+) {
+    /** Never what the item holds, should it end up in a message or a log. */
+    override fun toString() = "VaultEntry(id=$id, type=$type)"
+}
 
 /**
  * A login's earlier password. Newest first, up to [PasswordHistoryEntry.LIMIT] per login. The lists sync with the
@@ -116,6 +119,10 @@ data class TrashedEntry(
     val deletedElsewhere: Boolean,
 ) {
     val expiresAt: Long get() = deletedAt + DAYS * 86_400_000L
+
+    /** Never what the item holds, as [VaultEntry]. */
+    override fun toString() = "TrashedEntry(id=$id, type=$type)"
+
     companion object { const val DAYS = 30 }
 }
 

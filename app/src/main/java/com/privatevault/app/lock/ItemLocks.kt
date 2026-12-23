@@ -22,7 +22,7 @@ internal val VaultEntry.isCovered: Boolean get() = network == LockRules.COVERED 
  * by itself.
  */
 internal fun coveredCopy(entry: VaultEntry): VaultEntry = VaultEntry(id = entry.id, type = entry.type,
-    title = LockRules.coveredName(entry.type.name, entry.title, entry.primaryValue), network = LockRules.COVERED,
+    title = LockRules.coveredName(entry.type.name, entry.title, entry.primaryValue, entry.notes), network = LockRules.COVERED,
     color = entry.color, tags = entry.tags, favorite = entry.favorite, lastOpenedAt = entry.lastOpenedAt,
     sortOrder = entry.sortOrder, createdAt = entry.createdAt, updatedAt = entry.updatedAt)
 

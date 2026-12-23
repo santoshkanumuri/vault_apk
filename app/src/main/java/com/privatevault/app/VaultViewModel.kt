@@ -3618,7 +3618,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun screenTrash(dao: com.privatevault.app.data.VaultDao) = dao.trash().map { item ->
         val name = if (!com.privatevault.app.lock.LockRules.canLock(item.type.name)) item.title
             else runCatching { com.privatevault.app.sync.SyncEntryCodec.parseTrash(item.entryJson) }.getOrNull().let { kept ->
-                if (kept == null || kept.hasLockMark) com.privatevault.app.lock.LockRules.coveredName(item.type.name, item.title, kept?.primaryValue.orEmpty())
+                if (kept == null || kept.hasLockMark) com.privatevault.app.lock.LockRules.coveredName(item.type.name, item.title,
+                    kept?.primaryValue.orEmpty(), kept?.notes.orEmpty())
                 else item.title
             }
         item.copy(title = name, entryJson = "")

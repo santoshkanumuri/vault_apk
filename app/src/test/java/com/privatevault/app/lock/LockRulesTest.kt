@@ -41,14 +41,14 @@ class LockRulesTest {
     }
 
     @Test fun aCoveredNameNeverTellsTheQuestion() {
-        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street?", " first street? "))
-        assertEquals("Security question", LockRules.coveredName("QUESTION", "", "First street?"))
-        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street? copy", "First street?"))
-        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", ""))
-        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", "First street?"))
-        assertEquals("Note", LockRules.coveredName("NOTE", " ", ""))
-        assertEquals("House", LockRules.coveredName("NOTE", "House", ""))
-        assertEquals("Door", LockRules.coveredName("PIN", "Door", ""))
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street?", " first street? ", ""))
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "", "First street?", ""))
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street? copy", "First street?", ""))
+        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", "", ""))
+        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", "First street?", ""))
+        assertEquals("Note", LockRules.coveredName("NOTE", " ", "", ""))
+        assertEquals("House", LockRules.coveredName("NOTE", "House", "", "Key under the pot"))
+        assertEquals("Door", LockRules.coveredName("PIN", "Door", "", ""))
     }
 
     @Test fun theKeypadHasEveryDigitOnceInAnyOrder() {
@@ -129,12 +129,56 @@ class LockRulesTest {
         val copy = com.privatevault.app.forms.copyName(name)
         listOf(name, copy, com.privatevault.app.forms.copyName(copy), name.uppercase(), " $name ").forEach {
             assertTrue(it, LockRules.namedByItself(it, question))
-            assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", it, question))
+            assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", it, question, ""))
         }
         // A name of its own stays, also when the question happens to start with it.
-        assertEquals("In which town", LockRules.coveredName("QUESTION", "In which town", question))
-        assertEquals("Bank", LockRules.coveredName("QUESTION", "Bank", "Bank clerk's name?"))
-        assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", "First pet? copy", "First pet?"))
+        assertEquals("In which town", LockRules.coveredName("QUESTION", "In which town", question, ""))
+        assertEquals("Bank", LockRules.coveredName("QUESTION", "Bank", "Bank clerk's name?", ""))
+        assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", "First pet? copy", "First pet?", ""))
+    }
+
+    /** The same cases as Windows (`lock_code.rs`, a_name_that_only_repeats_the_content_is_no_name). */
+    @Test fun aNameThatOnlyRepeatsTheContentIsNoName() {
+        listOf("First pet? copy", "first pet copy copy", "\"First pet?\"", "First p\u2026", "First pe...", " first  pet ", "First pet?", "").forEach {
+            assertTrue(it, LockRules.namedByItself(it, "First pet?"))
+        }
+        listOf("Copy", " copy", "Bank copy", "First", "\u00e9 copy", "?").forEach { assertFalse(it, LockRules.namedByItself(it, "First pet?")) }
+        assertFalse(LockRules.namedByItself("Bank", "") || LockRules.namedByItself("***", "***"))
+        assertTrue(LockRules.tellsQuestion("Bank: first pet?", " First pet? "))
+        assertFalse(LockRules.tellsQuestion("Bank: first pet", "First pet?") || LockRules.tellsQuestion("Bank", " "))
+    }
+
+    @Test fun aNoteCalledByItsFirstLineIsCoveredAsANote() {
+        val text = "\n  \n- Wifi is swordfish\nsecond line"
+        listOf("Wifi is swordfish", "wifi  is swordfish", "- Wifi is swordfish", "Wifi is swordfish copy", "Wifi is\u2026", " ").forEach {
+            assertEquals(it, LockRules.NOTE_NAME, LockRules.coveredName("NOTE", it, "", text))
+        }
+        // Its own name stays, also when the text goes on with it, and so does one from another line.
+        listOf("Wifi", "House", "second line").forEach { assertEquals(it, LockRules.coveredName("NOTE", it, "", text)) }
+        val long = "The spare key is with Ms. Okafor in the blue house at the end of the road, behind the third flower pot from the left side of the door"
+        assertEquals(LockRules.NOTE_NAME, LockRules.coveredName("NOTE", long.take(120), "", long))
+        // Only a note's text names a note, and only a question names a question.
+        assertEquals("House", LockRules.coveredName("NOTE", "House", "House", ""))
+        assertEquals("House", LockRules.coveredName("QUESTION", "House", "First pet?", "House"))
+    }
+
+    @Test fun aNameThatWasTheOldQuestionFollowsTheNewOne() {
+        val long = "In which town did the aunt who taught you to bake bread live before she moved to the lake house with the green door, and why there?"
+        val cut = com.privatevault.app.forms.nameToSave("", long)
+        fun saved(typed: String, title: String, question: String, now: String) =
+            com.privatevault.app.forms.nameToSave(LockRules.questionName(typed, title, question, now), now)
+        assertEquals("First pet?", saved("First street?", "First street?", "First street?", "First pet? "))
+        assertEquals("First pet?", saved("First street? copy", "First street? copy", "First street?", "First pet?"))
+        assertEquals("First pet?", saved(cut, cut, long, "First pet?"))
+        assertEquals(cut, saved("First pet?", "First pet?", "First pet?", long))
+        // A name that was typed stays, now or before, and an unchanged question changes nothing.
+        assertEquals("Bank", saved("Bank", "First street?", "First street?", "First pet?"))
+        assertEquals("Bank", saved("Bank", "Bank", "First street?", "First pet?"))
+        assertEquals("Bank: First street?", saved("Bank: First street?", "Bank: First street?", "First street?", "First pet?"))
+        assertEquals("First street", saved("First street", "First street", "First street?", "First pet?"))
+        assertEquals("First street? copy", saved("First street? copy", "First street? copy", "First street?", " First street?"))
+        // Locked afterwards, the list shows neither question.
+        assertEquals(LockRules.QUESTION_NAME, LockRules.coveredName("QUESTION", saved(cut, cut, long, "First pet?"), "First pet?", ""))
     }
 
     @Test fun nobodySendsACoveredCopy() {

@@ -67,31 +67,70 @@ internal object LockRules {
     /** The `network` of an item that comes from elsewhere. [COVERED] is this app's own, in memory only: nobody may send it. */
     fun markToRead(type: String, network: String): String = if (network == COVERED && canLock(type)) "" else network
 
-    /** The name a covered copy shows: the item's own, unless that is the question itself, or there is none. */
-    fun coveredName(type: String, title: String, question: String): String = when {
-        type == "QUESTION" && namedByItself(title, question) -> QUESTION_NAME
-        type == "NOTE" && title.isBlank() -> NOTE_NAME
+    /**
+     * The name a covered copy shows: the item's own, unless that is only what the item holds ([namedByItself]), or there is
+     * none. [question] and [notes] are the item's own fields; the notes of a note are its text. The same rule as Windows
+     * (`covered_title`).
+     */
+    fun coveredName(type: String, title: String, question: String, notes: String): String = when {
+        type == "QUESTION" && tellsQuestion(title, question) -> QUESTION_NAME
+        type == "NOTE" && namedByItself(title, firstLine(notes)) -> NOTE_NAME
         else -> title
     }
 
+    /** Whether [title] tells the [question]: it is called by it ([namedByItself]), or holds all of it. Windows: `holds_question`. */
+    fun tellsQuestion(title: String, question: String): Boolean = namedByItself(title, question) ||
+        question.isNotBlank() && title.contains(question.trim(), ignoreCase = true)
+
+    /** The first line of a note's text that says something. */
+    private fun firstLine(notes: String): String = notes.lineSequence().map(String::trim).firstOrNull { it.isNotEmpty() }.orEmpty()
+
     /**
-     * A question saved without a name of its own is called by its question, and so is its copy ("… copy"). A long question
-     * is cut for the name ([com.privatevault.app.forms.nameToSave]): a name of [CUT_NAME] or more characters that the
-     * question starts with is such a one.
+     * Whether [title] is no name of its own, but only the first words of what the item holds ([content]): a question saved
+     * without a name is called by its question, up to 120 characters of it ([com.privatevault.app.forms.nameToSave]), and
+     * its copy adds " copy". Case, spaces, list and quote marks and the dots of a cut text make no name of it either. The
+     * same rule as Windows (`lock_code::own_name`).
      */
-    fun namedByItself(title: String, question: String): Boolean {
-        val name = title.trim()
-        val asked = question.trim()
+    fun namedByItself(title: String, content: String): Boolean {
+        val name = withoutCopy(title)
         if (name.isEmpty()) return true
-        if (asked.isEmpty()) return false
-        if (name.contains(asked, ignoreCase = true)) return true
-        var start = name
-        while (start.endsWith(" copy", ignoreCase = true)) start = start.dropLast(" copy".length).trimEnd()
-        return start.length >= CUT_NAME && asked.startsWith(start, ignoreCase = true)
+        val cut = name.length >= CUT_NAME || name.endsWith('\u2026') || name.endsWith("...")
+        val said = folded(name)
+        val held = folded(content)
+        return said.isNotEmpty() && (said == held || cut && held.startsWith(said))
     }
 
-    /** Names are cut at 120 characters, and spaces at the end go. Shorter ones are a name of their own. */
+    /** [title] without the " copy" that Duplicate adds, however often. */
+    private fun withoutCopy(title: String): String {
+        var name = title.trim()
+        while (name.endsWith(" copy", ignoreCase = true)) name = name.dropLast(" copy".length).trimEnd()
+        return name
+    }
+
+    private fun folded(text: String): String = buildString {
+        text.trim().forEach { char ->
+            if (!char.isWhitespace()) append(char.lowercaseChar()) else if (last() != ' ') append(' ')
+        }
+    }.trimStart { it in NO_NAME }.trimStart().trimEnd { it in NO_NAME || it in ".\u2026? " }
+
+    /** List and quote marks: straight, curly, low and angle quotes, and the bullet. */
+    private const val NO_NAME = "\"'\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb#*-\u2022>"
+
+    /** From this many characters on, or when it ends with dots, a name that the content starts with was cut from it. */
     private const val CUT_NAME = 60
+
+    /**
+     * The name an edited question is saved with. [typed] is what the name field holds, [title] and [question] are the
+     * item as it was, [now] is the question as it is now. A name that was only the old question ([title] is it, or its
+     * first 120 characters, or a copy's) follows the new one, so an old question never stays behind as the name of a
+     * locked item. A name the person typed always stays.
+     */
+    fun questionName(typed: String, title: String, question: String, now: String): String {
+        val old = question.trim()
+        val unnamed = old.isNotEmpty() && typed.trim() == title.trim() &&
+            withoutCopy(title).let { it == old || it == old.take(120).trim() }
+        return if (unnamed && now.trim() != old) "" else typed
+    }
 
     /** A code that is easy to guess: one digit, a run, a short part repeated, or the middle column of a keypad. */
     fun isEasy(code: CharSequence): Boolean {

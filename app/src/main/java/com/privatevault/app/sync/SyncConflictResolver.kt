@@ -317,7 +317,8 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                     // A locked question that is called by its question isn't told here either.
                     val locked = LockRules.isMarked(type, it.optString("network")) ||
                         otherEntry != null && LockRules.isMarked(type, otherEntry.optString("network"))
-                    add(if (locked) LockRules.coveredName(type, it.getString("title"), it.optString("primaryValue")) else it.getString("title"))
+                    add(if (locked) LockRules.coveredName(type, it.getString("title"), it.optString("primaryValue"),
+                        it.optString("notes")) else it.getString("title"))
                     if (type == "PASSWORD" && it.getString("primaryValue").isNotBlank())
                         add("Username: ${it.getString("primaryValue")}")
                     if (differences.isNotEmpty()) add("Different: ${differences.joinToString()}")

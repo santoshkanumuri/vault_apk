@@ -54,6 +54,7 @@ import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.forms.nameToSave
 import com.privatevault.app.forms.siteName
+import com.privatevault.app.lock.LockRules
 import com.privatevault.app.notes.NoteMentions
 import com.privatevault.app.notes.RichNoteFallbackNotice
 import com.privatevault.app.notes.RichNoteSource
@@ -131,7 +132,10 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
 
     val site = siteName(tertiary)
     val nameFallback = when (type) { EntryType.PASSWORD -> site; EntryType.QUESTION -> primary; EntryType.PASS -> network.trim(); else -> "" }
-    val name = nameToSave(title, nameFallback)
+    // A question that was called by its question goes by the new one (LockRules.questionName).
+    val typedName = if (type == EntryType.QUESTION && existing != null)
+        LockRules.questionName(title, existing.title, existing.primaryValue, primary) else title
+    val name = nameToSave(typedName, nameFallback)
     val titleError = tried && name.isEmpty()
     val passwordError = tried && type == EntryType.PASSWORD && secondary.isBlank()
     val questionError = tried && type == EntryType.QUESTION && primary.isBlank()

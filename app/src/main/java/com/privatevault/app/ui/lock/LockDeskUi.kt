@@ -100,7 +100,7 @@ internal class LockDesk(val viewModel: VaultViewModel, private val scope: Corout
     fun lock(ids: Set<String>, done: () -> Unit = {}) {
         if (ids.isEmpty()) return
         val unnamed = viewModel.entries.value.map { it.entry }.filter { it.id in ids && it.type == EntryType.QUESTION && !it.isCovered &&
-            LockRules.namedByItself(it.title, it.primaryValue) }
+            LockRules.tellsQuestion(it.title, it.primaryValue) }
         if (unnamed.isEmpty()) viewModel.lockItems(ids) { done() }
         else naming = LockNaming(ids, unnamed.singleOrNull()?.takeIf { ids.size == 1 }, unnamed.size, done)
     }

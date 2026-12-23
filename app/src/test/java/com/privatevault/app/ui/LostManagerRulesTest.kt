@@ -92,7 +92,7 @@ class LostManagerRulesTest {
         val unlock = model.substringAfter("suspend fun unlockWithRecoveryKit(").substringBefore("private suspend fun kitResetWords(")
         assertTrue("RecoveryKitRules.unlock(" in unlock.substringBefore("startKitReset("))
         val wayOut = model.substringAfter("fun useOnlyThisDeviceAfterKit()").substringBefore("internal fun saveRecoveryKitPassword(")
-        assertTrue("needs the session first", wayOut.trimStart(' ', '{', '\n').startsWith("val session = kitResetSession ?: return"))
+        assertTrue("needs the session first", wayOut.trimStart(' ', '{', '\r', '\n').startsWith("val session = kitResetSession ?: return"))
         // It neither opens the vault nor touches the key file: the new password does, when it is saved.
         assertFalse("openWithRecoveryKit" in wayOut || "keyManager" in wayOut || "VaultStatus.Unlocked" in wayOut)
     }

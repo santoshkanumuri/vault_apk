@@ -123,8 +123,19 @@ internal object PasskeyCrypto {
             .put("authenticatorData", encode(auth)).put("signature", encode(signature)).put("userHandle", key.userHandle)).toString()
     }
     fun validateStored(key: VaultPasskey) {
-        require(decode(key.id).size in 1..1023 && decode(key.userHandle).size in 1..64)
         require(httpsOrigin("https://${key.rpId}") == "https://${key.rpId}" && URI("https://${key.rpId}").host == key.rpId)
+        validateKey(key)
+    }
+    /**
+     * A passkey from another device or a backup. A PC made some for sites [request] doesn't take, like localhost or a
+     * name with an underscore: this phone never offers one, but refusing it would hold back every later change of that PC.
+     */
+    fun validateReceived(key: VaultPasskey) {
+        require(key.rpId.matches(Regex("[a-z0-9._-]+")))
+        validateKey(key)
+    }
+    private fun validateKey(key: VaultPasskey) {
+        require(decode(key.id).size in 1..1023 && decode(key.userHandle).size in 1..64)
         require(key.username.length in 1..1024 && key.displayName.length <= 1024)
         val public = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decode(key.publicKey))) as ECPublicKey
         val expected = AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)

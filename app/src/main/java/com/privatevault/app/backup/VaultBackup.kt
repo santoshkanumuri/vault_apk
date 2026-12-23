@@ -346,7 +346,7 @@ class VaultBackupManager(
             vaultId = if (root.getInt("version") >= 7) root.getString("vaultId") else "",
         )
         require(result.passkeys.map { it.id }.distinct().size == result.passkeys.size) { "Duplicate passkeys" }
-        result.passkeys.forEach(com.privatevault.app.passkeys.PasskeyCrypto::validateStored)
+        result.passkeys.forEach(com.privatevault.app.passkeys.PasskeyCrypto::validateReceived)
         require(result.entries.map { it.id }.distinct().size == result.entries.size) { "Duplicate entries" }
         require(result.groups.map { it.id }.distinct().size == result.groups.size) { "Duplicate groups" }
         require(result.photos.map { it.id }.distinct().size == result.photos.size) { "Duplicate photos" }

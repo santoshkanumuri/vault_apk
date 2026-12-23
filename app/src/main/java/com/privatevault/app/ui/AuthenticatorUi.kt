@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.privatevault.app.data.*
+import com.privatevault.app.security.SetupKey
 import com.privatevault.app.security.SetupLinks
 import com.privatevault.app.security.Totp
 import kotlinx.coroutines.delay
@@ -282,7 +283,10 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
         }
     }
 
-    val keyUsable = runCatching { Totp.normalizeSecret(secret) }.isSuccess
+    // The key the code already has isn't checked again, so an older code with an unusual one can still be edited.
+    val keyKept = secret.isNotBlank() && secret == existing?.secondaryValue
+    val keyProblem = if (keyKept) null else SetupKey.problem(secret)
+    val keyUsable = keyProblem == null
     val issuerError = tried && issuer.isBlank()
     val keyError = tried && !keyUsable
     val digitsError = tried && digitsUnusable(digits)
@@ -304,7 +308,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
         }
         if (first == null && runCatching { Totp.validate(secret, algorithm, digits.trim().toInt(), period.trim().toInt()) }.isSuccess) {
             onSave((existing ?: VaultEntry(type = EntryType.AUTHENTICATOR, title = issuer)).copy(title = issuer.trim(), primaryValue = account.trim(),
-                secondaryValue = Totp.normalizeSecret(secret), totpAlgorithm = algorithm, totpDigits = digits.trim().toInt(),
+                secondaryValue = if (keyKept) secret else Totp.normalizeSecret(secret), totpAlgorithm = algorithm, totpDigits = digits.trim().toInt(),
                 totpPeriod = period.trim().toInt(), notes = notes, linkedApps = linkedApps), selectedGroups, photoDraft.takeForSave())
             secret = ""
             return@save
@@ -366,7 +370,8 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrect = false, imeAction = ImeAction.Next),
                             modifier = Modifier.fillMaxWidth())
                         SecretField(stringResource(R.string.setup_key), secret,
-                            error = if (keyError) stringResource(R.string.ef_error_setup_key) else null,
+                            error = if (keyError) stringResource(if (keyProblem == SetupKey.Problem.INCOMPLETE) R.string.setup_key_incomplete
+                                else R.string.ef_error_setup_key) else null,
                             supporting = stringResource(R.string.sc_auth_key_hint),
                             modifier = Modifier.focusRequester(keyFocus)) { value -> if (SetupLinks.isSetupLink(value)) acceptLink(value) else secret = value }
                         Column {

@@ -196,6 +196,7 @@ internal class LockedSyncStore(private val context: Context,
     private val waitingUpdateFile = File(directory, "waiting-update")
     /** unknown-types-v1: the changes set aside because their item type is unknown here ([SetAsideLedger]). */
     private val setAsideFile = File(directory, "set-aside-items")
+    private val updateRetry = SetAsideRetry(File(directory, "set-aside-retried"), com.privatevault.app.BuildConfig.VERSION_CODE)
     override val photoBlobs = PhotoSyncBlobs(File(directory, "blobs"))
     private val gson = Gson()
     private var outgoingIndex: List<OperationPointer>? = null
@@ -1146,6 +1147,7 @@ internal class LockedSyncStore(private val context: Context,
         APPLY_LOCK.withLock { applyQueuedLocked(database, localKey) }
 
     private suspend fun applyQueuedLocked(database: VaultDatabase, localKey: ByteArray): Int {
+        retryAfterUpdate()
         missingEpochs = emptySet()
         val mirror = requireNotNull(snapshot())
         database.withTransaction {
@@ -1311,14 +1313,28 @@ internal class LockedSyncStore(private val context: Context,
     }
 
     @Synchronized fun retryRejected() {
-        rejected.listFiles().orEmpty().filter { it.name.matches(HASH) }
-            .forEach { file ->
-                val target = File(incoming, file.name)
-                if (target.exists()) check(file.delete())
-                else check(file.renameTo(target)) { "Could not retry rejected sync change" }
-            }
-        incomingIndex = null
-        rejectedIndex = null
+        incoming.mkdirs()
+        try {
+            rejected.listFiles().orEmpty().filter { it.name.matches(HASH) }
+                .forEach { file ->
+                    val target = File(incoming, file.name)
+                    if (target.exists()) check(file.delete())
+                    else check(file.renameTo(target)) { "Could not retry rejected sync change" }
+                }
+        } finally {
+            incomingIndex = null
+            rejectedIndex = null
+        }
+    }
+
+    /** True until the first [applyQueued] after an app update, when changes were set aside: it then tries them again ([SetAsideRetry]). */
+    @Synchronized fun retryDue(): Boolean = updateRetry.due() && rejectedCount() > 0
+
+    /** Only moves the files back to the queue, so a run that stops here loses nothing: the next one applies them. */
+    @Synchronized private fun retryAfterUpdate() {
+        if (!updateRetry.due()) return
+        runCatching { retryRejected() }
+        updateRetry.markDone()
     }
 
     @Synchronized private fun quarantine(hash: String) {

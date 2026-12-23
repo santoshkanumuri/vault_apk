@@ -30,6 +30,10 @@ class ImportedEntriesTest {
         assertTrue(entry.favorite)
         assertEquals("", entry.linkedAuthenticatorId)
 
+        // A login named after a very long web address gets a name of the length the editors allow.
+        assertEquals(300, ImportedLogin("https://example.com/" + "a".repeat(5_000), "me", "pw", "").toVaultEntry().title.length)
+        assertEquals(300, ImportedCard("c".repeat(400), "", "4111111111111111", "", "", "Visa").toVaultEntry().title.length)
+
         val code = TotpSetup("Example", "me", "jbswy3dpehpk3pxp", "SHA1", 6, 30).toCodeEntry("code-1")
         assertEquals("code-1", code.id)
         assertEquals(EntryType.AUTHENTICATOR, code.type)

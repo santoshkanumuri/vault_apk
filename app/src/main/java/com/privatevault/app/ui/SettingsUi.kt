@@ -109,6 +109,8 @@ internal data class SettingsHubSummary(
     val recoveryKitOn: Boolean? = null,
     /** Paired devices that are still active, or null while unknown. */
     val pairedDevices: Int? = null,
+    /** Whether the lock code is on; null while no code is known here. */
+    val lockCodeOn: Boolean? = null,
 )
 
 /**
@@ -126,6 +128,13 @@ internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
             SettingsRowDivider()
             SettingsRow(stringResource(R.string.settings_page_lock), { open(SettingsPages.SECURITY) }, icon = NuvoriIcons.Lock,
                 end = RowEnd.Value(autoLockStatus(summary.backgroundTimeoutMs)))
+            SettingsRowDivider()
+            SettingsRow(stringResource(R.string.lock_settings_title), { open(SettingsPages.LOCK_CODE) }, icon = PinGlyphs.Padlock,
+                end = when (summary.lockCodeOn) {
+                    true -> RowEnd.Value(on)
+                    false -> RowEnd.Value(off)
+                    null -> RowEnd.Chevron
+                })
             SettingsRowDivider()
             SettingsRow(stringResource(R.string.recovery_kit_title), { open(SettingsPages.RECOVERY_KIT) }, icon = NuvoriIcons.Shield,
                 end = when (summary.recoveryKitOn) {

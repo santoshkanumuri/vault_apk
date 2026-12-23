@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -168,17 +170,28 @@ private fun PinTileButton(tile: PinTile, desk: PinDesk, openItem: (String, Entry
     var menu by remember { mutableStateOf(false) }
     val name = tile.pin.title.ifBlank { stringResource(R.string.pins_pin) }
     val linked = tile.linked?.title?.takeIf { it.isNotBlank() }
-    val spoken = if (linked == null) stringResource(R.string.pins_tile_spoken, name)
-        else stringResource(R.string.pins_tile_spoken_linked, name, linked)
+    val locked = desk.viewModel.pinNeedsCode(tile.pin)
+    val lockedWord = stringResource(R.string.lock_locked)
+    val spoken = (if (linked == null) stringResource(R.string.pins_tile_spoken, name)
+        else stringResource(R.string.pins_tile_spoken_linked, name, linked)) + if (locked) ". $lockedWord" else ""
+    val ticks = LocalLockTicks.current
+    val ticked = ticks != null && tile.pin.id in ticks.selection.ticked
     Box(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().clip(PinTileShape).tappable(onLongClickLabel = stringResource(R.string.pins_more_actions),
-            onLongClick = { menu = true }, onClick = { desk.open(tile.pin.id) }).semantics { contentDescription = spoken }) {
+        Column(Modifier.fillMaxWidth().clip(PinTileShape).tappable(onLongClickLabel = if (ticks == null) stringResource(R.string.pins_more_actions) else null,
+            onLongClick = if (ticks == null) {{ menu = true }} else null,
+            onClick = { if (ticks == null) desk.open(tile.pin.id) else ticks.toggle(tile.pin.id) })
+            .semantics { contentDescription = spoken; if (ticks != null) selected = ticked }) {
             Column(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
-                PinPlate(tile.pin, tile.linked, Modifier.fillMaxWidth().aspectRatio(WALLET_CARD_RATIO))
+                Box(Modifier.fillMaxWidth()) {
+                    PinPlate(tile.pin, tile.linked, Modifier.fillMaxWidth().aspectRatio(WALLET_CARD_RATIO))
+                    if (ticks != null) Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = NuvoriShapes.Control,
+                        color = MaterialTheme.colorScheme.surface) { LockTickBox(ticked) }
+                }
                 Text(name, Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Its line is always there, so the tiles of a row end together.
-                Text(linked.orEmpty(), Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
+                if (locked) LockedLine(Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp))
+                else Text(linked.orEmpty(), Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

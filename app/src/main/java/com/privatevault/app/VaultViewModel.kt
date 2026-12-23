@@ -1578,7 +1578,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun saveEntryWithPhotos(entry: VaultEntry, groupIds: Set<String>, drafts: List<DraftPhoto>) = securedLaunch("Couldn't save that entry.") {
-        val open = locks.isOpenNow(entry.id)
+        val open = locks.isOpenNow(entry.id) || locks.keepDraftOpen(entry)
         val remaining = drafts.toMutableList()
         val key = requireNotNull(sessionKey).copyOf()
         var existed = false
@@ -1590,6 +1590,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             existed = dao().entry(entry.id) != null
             saveLocalEntry(entry, groupIds, open)
+            // A copy of an open locked note stays open as it is saved, as an edited one does.
+            if (!existed && open) locks.showSaved(entry.id)
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val writer = com.privatevault.app.sync.LocalPhotoChangeWriter(requireNotNull(database), deviceIdentityStore,
@@ -1745,10 +1747,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun duplicateEntry(item: EntryWithDetails) = securedLaunch("Couldn't create a copy.") {
+        val open = locks.isOpenNow(item.entry.id)
         // As the vault holds it: the screen's copy of a locked item has nothing in it.
         val source = requireNotNull(dao().entry(item.entry.id)) { "Entry is missing" }.entry
         refusePin(source.type)
-        locks.requireOpen(source)
+        if (!open) locks.requireOpen(source)
         require(source.type != com.privatevault.app.data.EntryType.AUTHENTICATOR) { "Add each authenticator using its own setup key." }
         val duplicate = source.copy(
             id = UUID.randomUUID().toString(),
@@ -1770,9 +1773,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteEntry(item: EntryWithDetails) = securedLaunch("Couldn't delete that entry.") {
+        // Asked first: the page closes as this starts, and its item with it.
+        val open = locks.isOpenNow(item.entry.id)
         // Its photos too, which the screen's copy of a locked item doesn't have.
         val stored = requireNotNull(dao().entry(item.entry.id)) { "Entry is missing" }
-        locks.requireOpen(stored.entry)
+        if (!open) locks.requireOpen(stored.entry)
         com.privatevault.app.sync.LocalEntryChangeWriter(requireNotNull(database), deviceIdentityStore)
             .delete(stored.entry, requireNotNull(sessionKey))
         stored.photos.forEach {
@@ -3723,6 +3728,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Adds a PIN ([id] null) or saves an edit; [pin] null keeps the saved one. [done] runs once it is saved. */
     internal fun savePin(id: String?, name: String, linkedId: String, pin: String?, done: () -> Unit) = securedLaunch("Couldn't save that PIN.") {
+        val open = id != null && locks.isOpenNow(id)
         val rules = com.privatevault.app.pins.PinRules
         // An edit may leave a longer name from another device as it is (PinStore.update).
         require(id != null || rules.nameFits(name)) { "Enter a name of up to ${rules.NAME_MAX} characters." }
@@ -3730,7 +3736,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (id == null) saveLocalEntry(VaultEntry(type = EntryType.PIN, title = name.trim(),
             secondaryValue = requireNotNull(value) { "Enter the PIN." }, tertiaryValue = linkedId), emptySet())
         else {
-            requireOpenItem(id)
+            if (!open) requireOpenItem(id)
             com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
                 requireNotNull(sessionKey)).update(id, name.trim(), linkedId, value)
         }
@@ -3740,7 +3746,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun deletePin(id: String) = securedLaunch("Couldn't delete that PIN.") {
-        requireOpenItem(id)
+        if (!locks.isOpenNow(id)) requireOpenItem(id)
         com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
             requireNotNull(sessionKey)).delete(id)
         refresh()

@@ -238,6 +238,17 @@ internal class VaultLocks(private val app: Application, private val host: Host, 
         changes.intValue++
     }
 
+    /** The new item [entry] is being saved from an open draft of a locked one: it is open under its own ID now. */
+    fun keepDraftOpen(entry: VaultEntry): Boolean = entry.hasLockMark && entry.id !in shut && entry.id !in free && host.session?.let {
+        grants.extend(NEW_ITEM, entry.id, it, record, LockGrants.Kind.ITEM)
+    } == true
+
+    /** After the save of [keepDraftOpen]'s item: its page shows it. */
+    suspend fun showSaved(id: String) {
+        val item = host.database?.dao()?.entry(id)
+        if (item != null && isOpenNow(id)) { openedState.value = item; changes.intValue++ }
+    }
+
     /** Uses up a [pass] for one PIN, whose stored row says that it is locked. */
     fun opensPin(id: String, pass: LockPass?): Boolean {
         val session = host.session ?: return false

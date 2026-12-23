@@ -45,6 +45,7 @@ import androidx.lifecycle.withResumed
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.EntryType
+import com.privatevault.app.lock.LockPass
 import com.privatevault.app.pins.PinItem
 import com.privatevault.app.pins.PinPasswordReason
 import com.privatevault.app.pins.PinPasswordResult
@@ -69,14 +70,19 @@ internal enum class PinStep { HIDDEN, ASKING, SHOWN }
 /** How long a PIN that was just read waits for the app to be in front again. */
 private const val FRONT_WAIT_MILLIS = 1_500L
 
-/** The master password is asked for: for one PIN, or, with [turnOn], only to let the fingerprint or face show PINs. */
-internal class PinPasswordAsk(val pinId: String, val copy: Boolean, val reason: PinPasswordReason, val turn: Int, val turnOn: Boolean = false)
+/**
+ * The master password is asked for: for one PIN, or, with [turnOn], only to let the fingerprint or face show PINs. [code]:
+ * the lock code's pass for a locked PIN, which goes on to reading it.
+ */
+internal class PinPasswordAsk(val pinId: String, val copy: Boolean, val reason: PinPasswordReason, val turn: Int, val turnOn: Boolean = false,
+    val code: LockPass? = null)
 
 /** What the editor starts with: [id] null adds a PIN. The saved PIN is never part of it. */
 internal class PinEditing(val id: String?, val name: String, val linkedId: String)
 
 @Stable
-internal class PinDesk(private val viewModel: VaultViewModel, private val scope: CoroutineScope, private val activity: FragmentActivity?) {
+internal class PinDesk(val viewModel: VaultViewModel, private val scope: CoroutineScope, private val activity: FragmentActivity?,
+    private val locks: LockDesk) {
     /** The PIN whose sheet is open. */
     var openId by mutableStateOf<String?>(null); private set
     var step by mutableStateOf(PinStep.HIDDEN); private set
@@ -126,12 +132,25 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         note = null
     }
 
-    /** Asks for the check, then shows the PIN in its sheet, or copies it without showing it. */
+    private fun current(id: String): PinItem? = viewModel.pins.value.firstOrNull { it.id == id }
+
+    /**
+     * Asks for the check, then shows the PIN in its sheet, or copies it without showing it. A locked PIN asks for the lock
+     * code first, and then for its own check all the same.
+     */
     fun ask(id: String, copy: Boolean) {
         stopAsking()
         shown = null
         note = null
         val mine = turn
+        val item = current(id)
+        if (item == null || !viewModel.pinNeedsCode(item)) { check(id, copy, null, mine); return }
+        step = PinStep.HIDDEN
+        locks.ask(setOf(id), item.title) { code -> if (mine == turn) check(id, copy, code, mine) }
+    }
+
+    /** The PIN's own check. [code]: what opened its lock. */
+    private fun check(id: String, copy: Boolean, code: LockPass?, mine: Int) {
         val start = viewModel.startPinCheck(id)
         if (start == null) { step = PinStep.HIDDEN; return }
         step = PinStep.ASKING
@@ -139,7 +158,7 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         val fingerprint = start.fingerprint
         val host = activity
         if (fingerprint == null || host == null) {
-            password = PinPasswordAsk(id, copy, start.reason, mine)
+            password = PinPasswordAsk(id, copy, start.reason, mine, code = code)
             return
         }
         prompt = runCatching {
@@ -147,14 +166,14 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
                 if (mine != turn) return@askPinFingerprint
                 prompt = null
                 when (result) {
-                    is PinPromptResult.Passed -> finish(id, copy, result.proof, mine)
-                    PinPromptResult.UsePassword -> password = PinPasswordAsk(id, copy, PinPasswordReason.CHOSEN, mine)
-                    PinPromptResult.NotRead -> password = PinPasswordAsk(id, copy, PinPasswordReason.NOT_READ, mine)
+                    is PinPromptResult.Passed -> finish(id, copy, result.proof, mine, code)
+                    PinPromptResult.UsePassword -> password = PinPasswordAsk(id, copy, PinPasswordReason.CHOSEN, mine, code = code)
+                    PinPromptResult.NotRead -> password = PinPasswordAsk(id, copy, PinPasswordReason.NOT_READ, mine, code = code)
                     PinPromptResult.Cancelled -> step = PinStep.HIDDEN
                 }
             }
         }.getOrElse {
-            password = PinPasswordAsk(id, copy, PinPasswordReason.NOT_READ, mine)
+            password = PinPasswordAsk(id, copy, PinPasswordReason.NOT_READ, mine, code = code)
             null
         }
     }
@@ -168,7 +187,7 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
     fun passwordPassed(ask: PinPasswordAsk, proof: PinProof) {
         if (password !== ask) return
         password = null
-        if (!ask.turnOn) finish(ask.pinId, ask.copy, proof, ask.turn)
+        if (!ask.turnOn) finish(ask.pinId, ask.copy, proof, ask.turn, ask.code)
     }
 
     /**
@@ -188,9 +207,9 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         if (step == PinStep.ASKING) step = PinStep.HIDDEN
     }
 
-    private fun finish(id: String, copy: Boolean, proof: PinProof, mine: Int) {
+    private fun finish(id: String, copy: Boolean, proof: PinProof, mine: Int, code: LockPass?) {
         scope.launch {
-            val value = viewModel.readPin(id, proof)
+            val value = viewModel.readPin(id, proof, code)
             if (mine != turn) return@launch
             when {
                 // The app left the screen while the check ran: nothing is shown or copied behind the person's back.
@@ -239,9 +258,21 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         else editing = PinEditing(null, PinRules.nameFor(itemTitle), itemId)
     }
 
-    fun edit(pin: PinItem) {
+    /** Opens the editor of a saved PIN. A locked one asks for the code, and stays open until its editor closes. */
+    fun edit(pin: PinItem) = withLock(pin) {
         close()
         editing = PinEditing(pin.id, pin.title, pin.linkedId)
+    }
+
+    /** Asks before deleting [pin], after the code when it is locked. */
+    fun delete(pin: PinItem) = withLock(pin) {
+        hide()
+        deleting = pin
+    }
+
+    private fun withLock(pin: PinItem, go: () -> Unit) {
+        // As it is now: a menu can stay open while another device locks the PIN.
+        if (!viewModel.pinNeedsCode(current(pin.id) ?: pin)) go() else locks.open(pin.id, pin.title, opened = go)
     }
 
     /** The vault's screens are going away (a lock): nothing stays. */
@@ -257,10 +288,10 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
 internal val LocalPinDesk = staticCompositionLocalOf<PinDesk?> { null }
 
 @Composable
-internal fun rememberPinDesk(viewModel: VaultViewModel): PinDesk {
+internal fun rememberPinDesk(viewModel: VaultViewModel, locks: LockDesk): PinDesk {
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current.findFragmentActivity()
-    val desk = remember(viewModel, scope, activity) { PinDesk(viewModel, scope, activity) }
+    val desk = remember(viewModel, scope, activity, locks) { PinDesk(viewModel, scope, activity, locks) }
     DisposableEffect(desk) { onDispose { desk.clear() } }
     return desk
 }
@@ -304,6 +335,10 @@ internal fun PinDeskWindows(desk: PinDesk, viewModel: VaultViewModel, openItem: 
     val open = desk.openId?.let { id -> pins.firstOrNull { it.id == id } }
     // Deleted here or on another device while its sheet was open.
     LaunchedEffect(desk.openId, open == null) { if (desk.openId != null && open == null) desk.close() }
+
+    // A locked PIN is open for its editor, or for the question whether to delete it, and no longer.
+    val openFor = desk.editing?.id ?: desk.deleting?.id
+    DisposableEffect(openFor) { onDispose { if (openFor != null) viewModel.locks.close(openFor) } }
 
     desk.editing?.let { editing -> PinEditor(editing, entries, viewModel, desk) }
     if (open != null) PinSheet(open, linkedItem(open, entries), desk, viewModel, openItem)

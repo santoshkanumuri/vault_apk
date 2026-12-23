@@ -190,10 +190,13 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
         else -> R.string.ef_more_hint
     })
     val fieldShape = NuvoriShapes.Control
+    // A locked item's fields wait for the code again once the app was left. What was typed stays in the draft, in memory.
+    val shut = rememberEditorShut(viewModel, existing?.id, type, network)
 
     BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()) {
+        if (shut) ShutEditor(viewModel, existing?.id, onDismiss)
+        else Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()) {
             EditorTopBar(stringResource(heading), saveText, !photoDraft.busy, save, onDismiss)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
@@ -319,7 +322,8 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                     if (noteState.source == RichNoteSource.DIVERGED || noteState.source == RichNoteSource.NEWER_VERSION)
                         item(key = "note-notice") { RichNoteFallbackNotice(noteState.source) }
                     // Photos placed in the text: the note's saved ones, or ones added here and saved with it.
-                    val savedPhotos = vaultEntries.firstOrNull { it.entry.id == existing?.id }?.photos.orEmpty()
+                    val savedPhotos = (viewModel.locks.opened.value?.takeIf { it.entry.id == existing?.id }
+                        ?: vaultEntries.firstOrNull { it.entry.id == existing?.id })?.photos.orEmpty()
                     richNoteEditorItems(noteState, notePalette) { photoId, remove ->
                         NoteEditorPhoto(photoId, savedPhotos, photoDraft.photos, viewModel, remove)
                     }
@@ -352,11 +356,11 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
         }
     }
     // Mention an item: the search screen, items only, never this note (NoteMentionPickerUi.kt).
-    if (pickingMention && noteState != null) NoteMentionPicker(vaultEntries, exclude = existing?.id,
+    if (pickingMention && !shut && noteState != null) NoteMentionPicker(vaultEntries, exclude = existing?.id,
         onPick = { entry -> pickingMention = false; noteState.insertMention(entry.id, entry.title) },
         onDismiss = { pickingMention = false })
     if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false }) { secondary = it; showGenerator = false }
-    noteError?.let { message ->
+    if (!shut) noteError?.let { message ->
         AlertDialog(onDismissRequest = { noteError = null }, title = { Text(stringResource(R.string.note_not_saved)) }, text = { Text(message) },
             confirmButton = { TextButton(onClick = { noteError = null }) { Text(stringResource(R.string.ok)) } })
     }

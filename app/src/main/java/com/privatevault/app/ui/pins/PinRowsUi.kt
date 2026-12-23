@@ -74,7 +74,8 @@ internal fun PinRow(pin: PinItem, linkedTitle: String, desk: PinDesk, modifier: 
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
-            Text("•".repeat(PinRules.MASKED_SLOTS), Modifier.semantics { contentDescription = hidden }, fontFamily = FontFamily.Monospace,
+            if (desk.viewModel.pinNeedsCode(pin)) LockedLine()
+            else Text("•".repeat(PinRules.MASKED_SLOTS), Modifier.semantics { contentDescription = hidden }, fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodyLarge)
         }
         IconButton(onClick = { desk.open(pin.id) }, modifier = Modifier.size(48.dp)) {

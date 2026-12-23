@@ -247,6 +247,7 @@ private fun WithItemMenu(entry: VaultEntry, copy: (String, String) -> Unit, auth
     modifier: Modifier = Modifier, content: @Composable (openMenu: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val actions = remember(entry) { copyActions(entry, copy, authenticate) }
+    val locks = LocalLockDesk.current?.viewModel
     Box(modifier) {
         content { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -254,6 +255,7 @@ private fun WithItemMenu(entry: VaultEntry, copy: (String, String) -> Unit, auth
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() },
                     leadingIcon = { Icon(NuvoriIcons.Copy, contentDescription = null, modifier = Modifier.size(18.dp)) })
             }
+            if (locks != null) LockMenuItem(entry, locks) { open = false }
             if (actions.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
             DropdownMenuItem(text = { Text(stringResource(R.string.groups_remove)) }, onClick = { open = false; remove() },
                 leadingIcon = { Icon(NuvoriIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp)) })

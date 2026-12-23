@@ -134,11 +134,11 @@ internal class LockGrants {
         return true
     }
 
-    /** "Use as template" on an open item: the new item, [to], holds its text and is open with it. */
+    /** "Use as template" on an open item: the new item, [to], holds its text and is open with it. Saved, it gets its own ID. */
     @Synchronized
-    fun extend(from: String, to: String, session: ByteArray, record: LockCodeRecord?): Boolean {
+    fun extend(from: String, to: String, session: ByteArray, record: LockCodeRecord?, kind: Kind = Kind.DRAFT): Boolean {
         if (!isOpen(from, session, record)) return false
-        open[to] = Grant(Kind.DRAFT, session, record)
+        open[to] = Grant(kind, session, record)
         return true
     }
 

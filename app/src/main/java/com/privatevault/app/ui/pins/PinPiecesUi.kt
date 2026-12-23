@@ -139,6 +139,13 @@ internal fun PinMarkTile(name: String, login: VaultEntry?, size: Dp, modifier: M
     }
 }
 
+/** A PIN's mark in a row of a list (search): its card's small face, else [PinMarkTile]. */
+@Composable
+internal fun PinLeading(pin: PinItem, linked: VaultEntry?, size: Dp = 36.dp) {
+    if (linked != null && linked.type == com.privatevault.app.data.EntryType.CARD) EntryLeading(linked, size)
+    else PinMarkTile(pin.title, linked, size)
+}
+
 // Slots
 
 /** One keycap: an outline still to fill, a hidden character, or a shown one. */

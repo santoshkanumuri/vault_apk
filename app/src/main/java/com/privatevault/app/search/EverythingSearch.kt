@@ -7,7 +7,7 @@ package com.privatevault.app.search
  */
 
 /** What Search everything finds. Groups show in this order, except that the screen search came from goes first. */
-internal enum class SearchKind { PASSWORDS, CARDS, CODES, NOTES, QUESTIONS, AUTOFILL, FOLDERS, PASSKEYS, SIGN_INS, SETTINGS, HELP }
+internal enum class SearchKind { PASSWORDS, CARDS, CODES, PINS, NOTES, QUESTIONS, AUTOFILL, FOLDERS, PASSKEYS, SIGN_INS, SETTINGS, HELP }
 
 /**
  * One thing search can find. [fields] are what it matches on, and [title] and [subtitle] are what its row shows. Build

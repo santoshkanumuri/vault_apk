@@ -147,11 +147,13 @@ internal fun TotpTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
 internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups: () -> Unit, questions: () -> Unit, notes: () -> Unit,
     autofill: () -> Unit, settings: () -> Unit, devices: () -> Unit = {}, passkeys: () -> Unit = {}, help: () -> Unit = {},
     lock: (() -> Unit)? = null, passkeyCount: Int = 0, listState: LazyListState? = null,
-    signIns: () -> Unit = {}, signInCount: Int = 0, devicesSubtitle: String? = null) {
+    signIns: () -> Unit = {}, signInCount: Int = 0, devicesSubtitle: String? = null,
+    pins: () -> Unit = {}, pinCount: Int = 0) {
     val state = listState ?: rememberLazyListState()
     // One line per row: the name and how many are saved, as on Home. Only Devices & sync keeps a second line (live status).
     fun count(type: EntryType) = entries.count { it.entry.type == type }.toString()
     val vault = listOf(
+        MoreRow("PINs", null, pinCount.toString(), EntryType.PIN.icon, tint(EntryType.PIN.tintIndex), pins),
         MoreRow("Notes", null, count(EntryType.NOTE), EntryType.NOTE.icon, tint(EntryType.NOTE.tintIndex), notes),
         MoreRow("Security questions", null, count(EntryType.QUESTION), EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex), questions),
         MoreRow("Autofill details", null, count(EntryType.AUTOFILL), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),

@@ -11,6 +11,7 @@ import com.privatevault.app.data.PasskeySummary
 import com.privatevault.app.data.SignInMethod
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
+import com.privatevault.app.pins.PinItem
 import com.privatevault.app.search.EverythingSearch
 import com.privatevault.app.search.SearchDoc
 import com.privatevault.app.search.SearchKind
@@ -22,9 +23,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 /*
  * What Search everything (search design A) finds, built from what the app already holds in memory: items of every type,
- * folders, passkeys, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
+ * folders, passkeys, PINs by name, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
  * search/EverythingSearch.kt. Rows show only what list rows show: never a password, answer, code, setup key, security
- * code, full card number, or more of a note than its first line.
+ * code, full card number, PIN, or more of a note than its first line.
  */
 
 /** Where a search result leads. */
@@ -39,6 +40,8 @@ internal sealed interface SearchTarget {
     data class Page(val page: String) : SearchTarget
     /** A help answer by its place in the Help page's list: the page opens with it open and in view. */
     data class Help(val index: Int) : SearchTarget
+    /** A PIN: its sheet opens and asks first. */
+    data class Pin(val id: String) : SearchTarget
 }
 
 /** Password health opens over the vault, not inside Settings. */
@@ -53,6 +56,9 @@ internal class SearchHit(
     val tintIndex: Int = 0,
     val site: String? = null,
     val provider: String? = null,
+    val pin: PinItem? = null,
+    /** The card or login [pin] is linked to. */
+    val pinLink: VaultEntry? = null,
 )
 
 internal class SearchIndex(val hits: List<SearchHit>) {
@@ -72,6 +78,7 @@ internal val EntryType.searchKind: SearchKind get() = when (this) {
     EntryType.AUTOFILL -> SearchKind.AUTOFILL
     // Other cards are found with the cards, in the wallet.
     EntryType.PASS -> SearchKind.CARDS
+    EntryType.PIN -> SearchKind.PINS
 }
 
 /** The group a destination's search puts first; Home and More keep the fixed order. */
@@ -81,6 +88,7 @@ internal val SearchKind.labelRes: Int get() = when (this) {
     SearchKind.PASSWORDS -> R.string.search_kind_passwords
     SearchKind.CARDS -> R.string.search_kind_cards
     SearchKind.CODES -> R.string.search_kind_codes
+    SearchKind.PINS -> R.string.search_kind_pins
     SearchKind.NOTES -> R.string.search_kind_notes
     SearchKind.QUESTIONS -> R.string.search_kind_questions
     SearchKind.AUTOFILL -> R.string.search_kind_autofill
@@ -135,6 +143,7 @@ internal fun buildSearchIndex(
     help: List<Triple<Int, String, String>>,
     mostUsed: Set<String> = emptySet(),
     passkeyLogins: Set<String> = emptySet(),
+    pins: List<PinItem> = emptyList(),
 ): SearchIndex {
     val hits = ArrayList<SearchHit>(entries.size + folders.size + passkeys.size + signIns.size + help.size + 16)
     entries.forEach { item ->
@@ -146,6 +155,7 @@ internal fun buildSearchIndex(
                 passkey = entry.type == EntryType.PASSWORD && entry.id in passkeyLogins),
             SearchTarget.Item(entry.id, entry.type), entry = entry)
     }
+    hits += pinHits(pins, entries)
     // Folders the lists filter by. Card folders have no list to open, so they stay out.
     folders.forEach { folder ->
         val type = folder.folderType ?: return@forEach

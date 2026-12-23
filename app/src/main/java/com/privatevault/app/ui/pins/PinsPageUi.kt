@@ -54,6 +54,9 @@ import com.privatevault.app.pins.PinItem
 import com.privatevault.app.search.ListOrder
 import com.privatevault.app.search.ListSort
 import com.privatevault.app.search.OrderKeys
+import com.privatevault.app.search.SearchDoc
+import com.privatevault.app.search.SearchKind
+import com.privatevault.app.search.SearchWeights
 import com.privatevault.app.search.WordSearch
 
 /*
@@ -78,6 +81,17 @@ internal fun pinTiles(pins: List<PinItem>, entries: List<EntryWithDetails>, quer
             if (words.isEmpty()) true
             else WordSearch.fold(tile.pin.title + " " + tile.linked?.title.orEmpty()).let { text -> words.all { it in text } }
         }
+}
+
+/** What Search everything finds of PINs: their names and what they are linked to. A result opens the PIN sheet, with nothing to copy. */
+internal fun pinHits(pins: List<PinItem>, entries: List<EntryWithDetails>): List<SearchHit> = pinTiles(pins, entries).map { tile ->
+    val pin = tile.pin
+    val linkedTitle = tile.linked?.title.orEmpty()
+    SearchHit(
+        SearchDoc(SearchKind.PINS, pin.id, pin.title, linkedTitle,
+            listOfNotNull(WordSearch.field(pin.title, SearchWeights.TITLE), WordSearch.field(linkedTitle, SearchWeights.ACCOUNT)),
+            changedAt = pin.updatedAt),
+        SearchTarget.Pin(pin.id), pin = pin, pinLink = tile.linked)
 }
 
 /** [waiting] is why adding waits (a device still needs the update), or null. */

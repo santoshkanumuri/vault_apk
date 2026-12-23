@@ -324,6 +324,8 @@ internal fun HomeScreen(
     onScanImport: () -> Unit = {},
     /** A switch to the managing device's new master password, when one is owed. */
     switchBanner: @Composable () -> Unit = {},
+    pinCount: Int = 0,
+    openPins: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
@@ -367,6 +369,8 @@ internal fun HomeScreen(
                     ) + listOfNotNull(
                         // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
                         CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },
+                        // The same for PINs: a tile once there is one.
+                        CategoryTile("PINs", pinCount, EntryType.PIN.icon, tint(EntryType.PIN.tintIndex), openPins).takeIf { pinCount > 0 },
                     ))
                 }
             }
@@ -508,15 +512,16 @@ private fun QuickActionTile(icon: ImageVector, label: String, modifier: Modifier
 
 /**
  * Pick what to add. Every item type, with its shared icon and color. Other cards wait, with the reason and an (i),
- * while [otherCardsWaiting] names devices that must update first (WALL-1).
+ * while [otherCardsWaiting] names devices that must update first (WALL-1); PINs the same way with [pinsWaiting].
  */
 @Composable
-internal fun AddTypeSheet(onDismiss: () -> Unit, otherCardsWaiting: String? = null, onPick: (EntryType) -> Unit) {
+internal fun AddTypeSheet(onDismiss: () -> Unit, otherCardsWaiting: String? = null, pinsWaiting: String? = null, onPick: (EntryType) -> Unit) {
     val types = listOf(
         EntryType.PASSWORD to "Website or app sign-in",
         EntryType.CARD to "Credit or debit card",
         EntryType.PASS to (otherCardsWaiting ?: stringResource(R.string.oc_add_hint)),
         EntryType.AUTHENTICATOR to "Two-step verification code",
+        EntryType.PIN to (pinsWaiting ?: stringResource(R.string.pins_add_hint)),
         EntryType.NOTE to "Private text",
         EntryType.QUESTION to "Question and answer",
         EntryType.AUTOFILL to "Name, email, phone, address",
@@ -526,6 +531,9 @@ internal fun AddTypeSheet(onDismiss: () -> Unit, otherCardsWaiting: String? = nu
             if (type == EntryType.PASS && otherCardsWaiting != null)
                 SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size, enabled = false,
                     info = SettingsInfo(stringResource(R.string.oc_info_title), stringResource(R.string.oc_wait_info))) {}
+            else if (type == EntryType.PIN && pinsWaiting != null)
+                SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size, enabled = false,
+                    info = SettingsInfo(stringResource(R.string.pins_wait_title), stringResource(R.string.pins_wait_info))) {}
             else SheetRow(type.icon, tint(type.tintIndex), type.itemLabel, hint, index, types.size) { onPick(type) }
         }
     }

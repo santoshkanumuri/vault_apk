@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -227,6 +228,9 @@ internal val pinDialogModifier = Modifier.imePadding().widthIn(max = 560.dp).fil
 internal fun Modifier.countsAsUse(viewModel: VaultViewModel): Modifier = pointerInput(viewModel) {
     awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); viewModel.touchFromUser() } }
 }
+
+/** The screens under the PIN editor, which covers them: hidden from screen readers while it is open. */
+internal fun Modifier.underPinEditor(desk: PinDesk): Modifier = if (desk.editing == null) this else clearAndSetSemantics { }
 
 /**
  * What [desk] has open, over everything else: the PIN sheet, the editor and their questions. [openItem] shows a linked

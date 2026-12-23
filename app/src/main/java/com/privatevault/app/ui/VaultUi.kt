@@ -236,7 +236,8 @@ internal enum class VaultTab(val label: String, val type: EntryType?) {
     PASSWORDS("Passwords", EntryType.PASSWORD),
     AUTHENTICATOR("Codes", EntryType.AUTHENTICATOR),
     MORE("More", null),
-    AUTOFILL("Autofill details", EntryType.AUTOFILL)
+    AUTOFILL("Autofill details", EntryType.AUTOFILL),
+    PINS("PINs", EntryType.PIN)
 }
 
 /** Shared Lucide icon for each destination; the same glyphs as the Windows sidebar. */
@@ -248,7 +249,7 @@ internal val VaultTab.icon: androidx.compose.ui.graphics.vector.ImageVector get(
 
 /** Destinations reached through More keep More selected in the bottom bar. */
 private val VaultTab.navigationOwner: VaultTab get() = when (this) {
-    VaultTab.QUESTIONS, VaultTab.NOTES, VaultTab.AUTOFILL -> VaultTab.MORE
+    VaultTab.QUESTIONS, VaultTab.NOTES, VaultTab.AUTOFILL, VaultTab.PINS -> VaultTab.MORE
     else -> this
 }
 
@@ -506,6 +507,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val pins by viewModel.pins.collectAsStateWithLifecycle()
+    val pinDesk = rememberPinDesk(viewModel)
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     // Passwords: websites, Android apps or both. Here, so the count beside the title follows it.
     var loginSource by rememberSaveable { mutableStateOf(LoginSource.ALL) }
@@ -549,6 +552,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         VaultTab.AUTHENTICATOR -> "Codes"
         VaultTab.MORE -> "More"
         VaultTab.AUTOFILL -> "Autofill details"
+        VaultTab.PINS -> "PINs"
     }
     val selected = entries.firstOrNull { it.entry.id == selectedId }
     val editorOpen = addType != null || editing != null
@@ -664,11 +668,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
             groupCount = groups.count { it.folderType == null }, openGroups = { showGroups = true },
             signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
+            pinCount = pins.size, openPins = { openCategory(EntryType.PIN) },
             sync = homeSync, membershipNotice = membershipNotice,
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },
             onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-            switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size, openSettings) })
+            switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size + pins.size, openSettings) })
     }
     var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     // Each open starts empty, with "Recently opened" and "Go to"; a second Ctrl+K only moves the field.
@@ -714,6 +719,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             is SearchTarget.Page ->
                 if (target.page == PASSWORD_HEALTH_PAGE) navigate { selectedId = null; showPasswordHealth = true }
                 else openSettings(target.page)
+            is SearchTarget.Pin -> pinDesk.open(target.id)
         }
     }
     val searchGoTo: (SearchGoTo) -> Unit = { place ->
@@ -725,6 +731,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             SearchGoTo.SIGN_INS -> openSettings("Sign-ins")
             SearchGoTo.PASSKEYS -> openSettings("Passkeys")
             SearchGoTo.SETTINGS -> openSettings(null)
+            SearchGoTo.PINS -> { showPasswordHealth = false; selectTab(VaultTab.PINS.ordinal) }
         }
     }
     // The index is built only while search is open, from what the vault already holds in memory.
@@ -742,8 +749,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }.getOrDefault(emptySet())
             }
         }
-        val index = remember(entries, groups, passkeys, signInMethods, configuration, mostUsed, passkeyLogins) {
-            buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources), mostUsed, passkeyLogins)
+        val index = remember(entries, groups, passkeys, signInMethods, configuration, mostUsed, passkeyLogins, pins) {
+            buildSearchIndex(resources, entries, groups, passkeys, signInMethods, helpSearchAnswers(resources), mostUsed, passkeyLogins, pins)
         }
         SearchEverythingPanel(index, searchText, { searchText = it }, searchType, { searchType = it }, searchFrom, atTop,
             onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier, copy = onCopySecret)
@@ -777,7 +784,10 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 help = { openSettings("Help") }, lock = lockVault, passkeyCount = passkeys.size,
                 listState = listStates.getValue(VaultTab.MORE),
                 signIns = { openSettings("Sign-ins") }, signInCount = signInMethods.size,
-                devicesSubtitle = devicesSubtitle(homeSync))
+                devicesSubtitle = devicesSubtitle(homeSync),
+                pins = { selectTab(VaultTab.PINS.ordinal) }, pinCount = pins.size)
+            VaultTab.PINS -> PinsPage(pins, entries, pinDesk,
+                remember(entries, pins) { com.privatevault.app.pins.PinRules.waitingLine(viewModel.devicesWithoutPins()) }, Modifier.fillMaxSize())
             else -> {
                 // Each tab computes its own list (TypeListUi.kt) so an outgoing tab never shows the incoming tab's items.
                 val tabFolders = if (shownTab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == shownTab.type }
@@ -794,7 +804,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         }
     }
     // The count beside a list's title ("Passwords 16", "12 of 16" in a folder); none on an empty list.
-    val titleCount = tab.type?.let { type ->
+    val titleCount = if (tab == VaultTab.PINS) (pins.size to pins.size).takeIf { pins.isNotEmpty() } else tab.type?.let { type ->
         remember(entries, type, selectedFolder?.id, loginSource, selectedTag) {
             typeListCount(entries, type, selectedFolder?.id, loginSource, selectedTag)
         }
@@ -820,13 +830,14 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             com.privatevault.app.photos.CoverRules.listed(photo.addedAt, coverSince, photo.id in coverChosen)
         }, viewModel::loadThumbnail)
     }
-    CompositionLocalProvider(LocalCoverPhotos provides coverSource) { BoxWithConstraints(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalCoverPhotos provides coverSource, LocalPinDesk provides pinDesk) { BoxWithConstraints(Modifier.fillMaxSize().underPinEditor(pinDesk)) {
         val wide = maxWidth >= 840.dp
         val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
         val searchButton = !wide && !covered && !showSettings && !showGroups
         SideEffect {
-            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups
+            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups &&
+                pinDesk.editing == null
             SearchShortcut.buttonShown = searchButton
         }
         val openSearchNow by rememberUpdatedState(openSearch)
@@ -845,16 +856,18 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.weight(1f).fillMaxHeight().searchTraversalGroup()) {
                     CompositionLocalProvider(LocalSearchButtonRoom provides (if (wide) 0.dp else SEARCH_BUTTON_ROOM)) {
                         Column(Modifier.fillMaxSize().then(if (searchOpen && wide) Modifier.clearAndSetSemantics { } else Modifier)) {
-                            if (tab == VaultTab.HOME) HomeHeader(entries.size, lockVault, Modifier.titleRowOrder())
+                            if (tab == VaultTab.HOME) HomeHeader(entries.size + pins.size, lockVault, Modifier.titleRowOrder())
                             else VaultToolbar(
                                 screenTitle, tab.type, titleCount,
                                 addDescription = "Add ${tab.type?.label() ?: "entry"}",
-                                onAdd = if (tab.type == null) null else {{ navigate { addType = tab.type!! } }},
+                                onAdd = if (tab.type == null) null else if (tab == VaultTab.PINS) {{ navigate { pinDesk.add() } }}
+                                    else {{ navigate { addType = tab.type!! } }},
                                 onPasswordHealth = if (tab == VaultTab.PASSWORDS) {{ navigate { selectedId = null; showPasswordHealth = true } }} else null,
                                 onLock = lockVault,
-                                modifier = Modifier.titleRowOrder()
+                                modifier = Modifier.titleRowOrder(),
+                                info = if (tab == VaultTab.PINS) SettingsInfo(stringResource(R.string.pins_title), stringResource(R.string.pins_info)) else null
                             )
-                            if (wide && (tab != VaultTab.MORE || editorOpen)) {
+                            if (wide && (tab != VaultTab.MORE && tab != VaultTab.PINS || editorOpen)) {
                                 Row(Modifier.fillMaxSize()) {
                                     collectionContent(Modifier.weight(.9f).fillMaxHeight().testTag("entryListPane"))
                                     VerticalDivider(Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.hairline)
@@ -1020,10 +1033,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             onExportFirst = { viewModel.cancelRestore(); openSettings("Backup and import") }, onCancel = viewModel::cancelRestore)
     }
     if (showQuickAdd) AddTypeSheet(onDismiss = { showQuickAdd = false },
-        otherCardsWaiting = remember { OtherCardRules.waitingLine(viewModel.devicesWithoutOtherCards()) }) { type ->
+        otherCardsWaiting = remember { OtherCardRules.waitingLine(viewModel.devicesWithoutOtherCards()) },
+        pinsWaiting = remember { com.privatevault.app.pins.PinRules.waitingLine(viewModel.devicesWithoutPins()) }) { type ->
         showQuickAdd = false
-        navigate { addType = type }
+        navigate { if (type == EntryType.PIN) pinDesk.add() else addType = type }
     }
+    // The PIN sheet, the PIN editor and their questions, over everything else (ui/pins).
+    PinDeskWindows(pinDesk, viewModel) { id, type -> openSearchTarget(SearchTarget.Item(id, type)) }
 }
 
 /** Items for one destination: filtered by type and search, sorted as chosen. Cards keep their wallet order. */
@@ -1050,7 +1066,7 @@ private fun rememberTabListStates(): Map<VaultTab, androidx.compose.foundation.l
  */
 @Composable
 private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?, addDescription: String,
-    onAdd: (() -> Unit)?, onPasswordHealth: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier) {
+    onAdd: (() -> Unit)?, onPasswordHealth: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier, info: SettingsInfo? = null) {
     Row(modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -1063,6 +1079,7 @@ private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?
                     Modifier.padding(start = 8.dp, end = 4.dp).semantics { contentDescription = spoken },
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
+            if (info != null) InfoButton(info)
         }
         if (onPasswordHealth != null) IconButton(onClick = onPasswordHealth, modifier = Modifier.size(48.dp)) {
             Icon(NuvoriIcons.Shield, contentDescription = stringResource(R.string.password_health_title), modifier = Modifier.size(22.dp))
@@ -1169,7 +1186,7 @@ private fun VaultRail(selected: Int, onSelect: (Int) -> Unit, openSettings: (Str
         // Search everything comes first on wide layouts, where there is no round search button.
         VaultRailDestination(selected = searching, onClick = onSearch, icon = NuvoriIcons.Search, label = stringResource(R.string.search_rail_label))
         listOf(VaultTab.HOME, VaultTab.CARDS, VaultTab.PASSWORDS, VaultTab.AUTHENTICATOR,
-            VaultTab.NOTES, VaultTab.QUESTIONS, VaultTab.AUTOFILL).forEach { tab ->
+            VaultTab.PINS, VaultTab.NOTES, VaultTab.QUESTIONS, VaultTab.AUTOFILL).forEach { tab ->
             VaultRailDestination(selected = selected == tab.ordinal, onClick = { onSelect(tab.ordinal) },
                 icon = tab.icon,
                 label = when (tab) { VaultTab.QUESTIONS -> "Security questions"; VaultTab.AUTOFILL -> "Autofill details"; else -> tab.label })
@@ -2225,6 +2242,8 @@ private fun GroupEntryDetails(
                     PlainRow(stringResource(R.string.oc_field_issuer), entry.network)
                     PlainRow(stringResource(R.string.oc_field_member), entry.secondaryValue, copy)
                 }
+                // PINs aren't in groups, and show only in their own sheet (ui/pins).
+                EntryType.PIN -> Unit
             }
             if (entry.type != EntryType.NOTE && entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
             if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
@@ -3136,7 +3155,7 @@ private fun settingsPageTitle(page: String?): String = when (page) {
     else -> page
 }
 
-private fun EntryType.label() = when (this) { EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"; EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"; EntryType.PASS -> "other card" }
+private fun EntryType.label() = when (this) { EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"; EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"; EntryType.PASS -> "other card"; EntryType.PIN -> "PIN" }
 private fun CardKind.label() = when (this) { CardKind.CREDIT -> "Credit"; CardKind.DEBIT -> "Debit" }
 private val wideDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)
 private val wideDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
@@ -3232,6 +3251,8 @@ internal fun searchableText(item: EntryWithDetails): String = buildString {
         }
         // Other cards: name and issuer only, never the number.
         EntryType.PASS -> append(item.entry.network)
+        // The name only.
+        EntryType.PIN -> Unit
     }
     item.groups.forEach { append(' '); append(it.name) }
 }

@@ -39,7 +39,9 @@ internal object SyncScheduleSync {
      */
     suspend fun refresh(context: Context, database: VaultDatabase, vaultKey: ByteArray): State? {
         val state = read(context, database, vaultKey) ?: return null
-        SyncWindowScheduler.rememberEvery(context.applicationContext, state.vaultId, state.every, state.following.setAtMs)
+        val seen = SyncScheduleInherit.toStore(state.vaultId, state.following, SyncWindowScheduler.seen(context),
+            System.currentTimeMillis())
+        SyncWindowScheduler.rememberEvery(context.applicationContext, seen.vaultId, seen.every, seen.setAtMs)
         return state
     }
 

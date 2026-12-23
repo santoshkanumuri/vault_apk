@@ -54,6 +54,19 @@ internal object SyncScheduleInherit {
     }
 
     /**
+     * What to store after [following] was read at [nowMs]. A choice from a clock that runs ahead, or with a made-up time,
+     * is stored with the time this phone saw it: taken over as it is, it would leave no later time for the choices this
+     * phone makes once it manages ([SyncScheduleRules.nextSetAt]). [before] (what is stored now) stays when it says the
+     * same already, so reading again changes nothing.
+     */
+    fun toStore(vaultId: String, following: Following, before: Seen?, nowMs: Long): Seen {
+        val chosen = following.setAtMs
+        if (chosen == null || chosen <= nowMs) return Seen(vaultId, following.every, chosen)
+        val same = before?.takeIf { it.vaultId == vaultId && it.every == following.every && it.setAtMs != null }
+        return same ?: Seen(vaultId, following.every, nowMs.coerceAtLeast(0))
+    }
+
+    /**
      * Whether the managing device writes the value it owes ([Following.owed]) now: no handover is pending
      * ([transferPending]), and it has other active members ([otherActive], by device ID), all of which announced that
      * they read the change ([announced], as in [SyncScheduleRules.devicesWithoutFeature]; null when that isn't known).

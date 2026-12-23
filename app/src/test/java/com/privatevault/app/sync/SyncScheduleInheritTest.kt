@@ -48,6 +48,20 @@ class SyncScheduleInheritTest {
         assertEquals(Following(4, 100, owed = false), SyncScheduleInherit.follow(false, Schedule(4, 100), between))
     }
 
+    @Test fun aMadeUpTimeInTheFutureLeavesRoomForLaterChoices() {
+        val future = Following(4, SyncScheduleRules.MAX_SET_AT_MS, owed = false)
+        val stored = SyncScheduleInherit.toStore("vault", future, null, 1_000)
+        assertEquals(Seen("vault", 4, 1_000), stored)
+        assertEquals("reading again changes nothing", stored, SyncScheduleInherit.toStore("vault", future, stored, 2_000))
+        // This phone manages now: it signs the value, and the person's next choice still counts over it.
+        val signed = Schedule(4, SyncScheduleRules.nextSetAt(3_000, SyncScheduleInherit.follow(true, null, stored).setAtMs))
+        val next = Schedule(1, SyncScheduleRules.nextSetAt(4_000, SyncScheduleInherit.follow(true, signed, stored).setAtMs))
+        assertEquals(Following(1, 4_000, owed = false), SyncScheduleInherit.follow(true, next, stored))
+        // Ordinary times are kept as they are, and nobody's choice stays nobody's.
+        assertEquals(Seen("vault", 2, 900), SyncScheduleInherit.toStore("vault", Following(2, 900, false), stored, 1_000))
+        assertEquals(Seen("vault", 1, null), SyncScheduleInherit.toStore("vault", Following(1, null, false), stored, 1_000))
+    }
+
     @Test fun onlyTheFounderBringsTheScheduleIntoItsNewGroup() {
         val seen = Seen("old", 4, 100)
         assertEquals(seen, SyncScheduleInherit.keptFor("new", manages = true, cameFrom = "old", seen = seen))

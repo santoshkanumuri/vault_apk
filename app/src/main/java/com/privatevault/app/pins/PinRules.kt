@@ -1,5 +1,8 @@
 package com.privatevault.app.pins
 
+import com.privatevault.app.search.ListOrder
+import com.privatevault.app.search.ListSort
+import com.privatevault.app.search.OrderKeys
 import java.util.Locale
 
 /*
@@ -118,6 +121,11 @@ internal object PinRules {
         val first = characters(label).first()
         return first.uppercase(Locale.ROOT) + label.substring(first.length) + " " + TYPE
     }
+
+    /** The PINs of one item as its page lists them: the one that is simply its "PIN" first, the others by name. */
+    fun linkedTo(pins: List<PinItem>, itemId: String, itemTitle: String): List<PinItem> =
+        ListOrder.sorted(pins.filter { it.linkedId == itemId }, ListSort.NAME) { OrderKeys(it.title, it.updatedAt, false) }
+            .sortedByDescending { label(it.title, itemTitle) == TYPE }
 
     /** What may stand between an item's name and the rest of its PIN's name. */
     private const val NAME_SEPARATORS = ":-\u2013\u00B7"

@@ -85,6 +85,14 @@ class PinRulesTest {
         assertEquals("a".repeat(119), PinRules.clipName("a".repeat(119) + "\uD83D\uDD11"))
     }
 
+    @Test fun anItemsPageListsItsPlainPinFirst() {
+        val pins = listOf(PinItem("1", "Northbank Visa Mobile PIN", "card", 1), PinItem("2", "Northbank Visa ATM", "card", 2),
+            PinItem("3", "Northbank Visa PIN", "card", 3), PinItem("4", "Streamly PIN", "login", 4))
+        assertEquals(listOf("3", "2", "1"), PinRules.linkedTo(pins, "card", "Northbank Visa").map { it.id })
+        assertEquals(listOf("4"), PinRules.linkedTo(pins, "login", "Streamly").map { it.id })
+        assertTrue(PinRules.linkedTo(pins, "", "").isEmpty())
+    }
+
     @Test fun anotherPinIsKeptAndTheSameOneIsNot() {
         assertTrue(PinRules.keepsOther("9075", "4821"))
         assertTrue(PinRules.keepsOther("", "4821"))

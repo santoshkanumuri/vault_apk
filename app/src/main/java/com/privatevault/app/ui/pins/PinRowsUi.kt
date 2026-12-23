@@ -31,25 +31,17 @@ import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.pins.PinItem
 import com.privatevault.app.pins.PinRules
-import com.privatevault.app.search.ListOrder
-import com.privatevault.app.search.ListSort
-import com.privatevault.app.search.OrderKeys
 
 /*
  * PINs on the page of the card or login they belong to: a masked row each, with Show (the PIN sheet) and Copy, which both
  * ask first. The rows never hold a PIN.
  */
 
-/** The PINs of one item as its page lists them: the one that is simply its "PIN" first, the others by name. */
-internal fun linkedPins(pins: List<PinItem>, itemId: String, itemTitle: String): List<PinItem> =
-    ListOrder.sorted(pins.filter { it.linkedId == itemId }, ListSort.NAME) { OrderKeys(it.title, it.updatedAt, false) }
-        .sortedByDescending { PinRules.label(it.title, itemTitle) == PinRules.TYPE }
-
-/** The PINs linked to [item] ([linkedPins]). */
+/** The PINs linked to [item], in its page's order ([PinRules.linkedTo]). */
 @Composable
 internal fun rememberLinkedPins(viewModel: VaultViewModel, item: VaultEntry): List<PinItem> {
     val pins by viewModel.pins.collectAsStateWithLifecycle()
-    return remember(pins, item.id, item.title) { linkedPins(pins, item.id, item.title) }
+    return remember(pins, item.id, item.title) { PinRules.linkedTo(pins, item.id, item.title) }
 }
 
 /** How many rows [CardPinRows] draws: one per PIN, or the quiet "Add PIN". */

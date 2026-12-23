@@ -2046,6 +2046,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val db = requireNotNull(database)
             val vaultId = requireNotNull(db.dao().settings()).vaultId
             val group = passwordChangeGroup(db, vaultId)
+            require(isMasterPassword(current)) { "That isn't your current master password. Try again." }
             // Saved before the change: if the check isn't written, the next unlock with the new password writes it.
             if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.changePassword(current, replacement) }
@@ -4046,15 +4047,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             require(_canHostDevicePairing.value) { "Add devices from the managing device" }
             // A new device proves the group's current password while pairing, so this phone must hold it.
             require(_masterPasswordSwitch.value == null) { "Enter the new master password first, then add the device." }
-            val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val verifiedKey = try { keyManager.unlock(password) }
-                catch (_: java.security.GeneralSecurityException) {
-                    throw IllegalArgumentException("Incorrect master password")
-                }
-                try { java.security.MessageDigest.isEqual(verifiedKey, activeKey) }
-                finally { verifiedKey.fill(0) }
-            }
-            require(matches) { "Incorrect master password" }
+            require(isMasterPassword(password)) { "Incorrect master password" }
             check(database === activeDatabase && sessionKey === activeKey && _status.value is VaultStatus.Unlocked) {
                 "Vault locked during verification. Unlock and try again."
             }
@@ -4106,12 +4099,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun joinDevicePairing(link: String, password: CharArray) {
         try {
-            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                keyManager.unlock(password)
-            }
-            try { require(java.security.MessageDigest.isEqual(verified, requireNotNull(sessionKey))) {
-                "Incorrect master password on this device"
-            } } finally { verified.fill(0) }
+            require(isMasterPassword(password)) { "Incorrect master password on this device" }
             devicePairing.join(requireNotNull(database), requireNotNull(sessionKey), link, password)
         } finally { password.fill('\u0000') }
     }

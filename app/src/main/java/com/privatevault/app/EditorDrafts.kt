@@ -2,6 +2,7 @@ package com.privatevault.app
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.privatevault.app.autofill.AutofillProfile
@@ -14,6 +15,7 @@ import com.privatevault.app.drafts.DraftField
 import com.privatevault.app.drafts.DraftLockWarning
 import com.privatevault.app.drafts.DraftText
 import com.privatevault.app.drafts.EditorDraftData
+import com.privatevault.app.drafts.KeptDraft
 import com.privatevault.app.drafts.SealedDraftFile
 import com.privatevault.app.notes.RichNoteDocument
 import com.privatevault.app.notes.RichNoteEditorState
@@ -28,13 +30,14 @@ import kotlinx.coroutines.delay
  *   Nothing goes into the system's saved state.
  * - [lock] closes the editor and wipes the draft from memory. When it had changes, it is first sealed with
  *   [DraftCipher] under the vault key and kept in memory and in [SealedDraftFile]; the next unlock ([unlocked])
- *   offers it once ([offer]), and [restore] or [forgetSaved] answer.
+ *   offers it once ([offer]), and [restore] or [forgetSaved] answer. Until then nothing newer is kept over it
+ *   ([KeptDraft]), and a site's setup link waits ([settled]).
  * - Typing in the editor counts as activity ([typed]), and [waitForLock] warns before an inactivity lock.
  *
  * Main thread only.
  */
 internal class EditorDrafts(
-    private val file: SealedDraftFile,
+    file: SealedDraftFile,
     /** Typing in the editor: resets the inactivity timer. */
     private val typed: () -> Unit,
     /** A draft was kept at lock. */
@@ -53,15 +56,20 @@ internal class EditorDrafts(
     private val offerState = mutableStateOf<EditorDraftData?>(null)
     /** A draft kept at the last lock, offered once after unlock. */
     val offer: State<EditorDraftData?> get() = offerState
+    private val checkedState = mutableStateOf(false)
+    /** After an unlock, true once a kept draft was looked for and any [offer] was answered. */
+    val settled: Boolean get() = checkedState.value && offerState.value == null
+    private val restoresState = mutableIntStateOf(0)
+    /** Counts restores, so an editor that was open for the same kind of item is built again on the restored draft. */
+    val restores: Int get() = restoresState.intValue
+    /** The open editor holds something that isn't saved. */
+    val openHasUnsavedWork: Boolean get() = draft?.hasUnsavedWork == true
     private val warningState = mutableStateOf(false)
     /** True in the last seconds before an inactivity lock while the editor holds unsaved work. */
     val lockWarning: State<Boolean> get() = warningState
     private var warningRun = 0
 
-    /** The kept draft as sealed bytes; the file holds the same, so it also survives the app being closed. */
-    private var sealed: ByteArray? = null
-    /** True while [sealed] is a copy made when the app went to the background ([keepCopy]). */
-    private var copyKept = false
+    private val saved = KeptDraft(file)
 
     /** The open editor, as VaultHome keys it: `key(addType, editing?.id)`. */
     private fun target() = "${addingState.value?.name}|${editingState.value?.id}"
@@ -104,20 +112,20 @@ internal class EditorDrafts(
         addingState.reset(null)
         when {
             !keep -> forgetSaved()
-            vaultKey != null && open != null && open.hasChanges -> if (seal(open, vaultKey)) { copyKept = false; kept() }
+            vaultKey != null && open != null && open.hasChanges -> if (seal(open, vaultKey, asCopy = false)) kept()
             else -> dropCopy()
         }
+        saved.locked()
+        checkedState.value = false
     }
 
     /** The vault is open again: a kept draft becomes the [offer]. One that doesn't open with this key is deleted. */
     fun unlocked(vaultKey: ByteArray) {
-        if (offerState.value != null || draft != null) return
-        val stored = sealed ?: runCatching { file.read() }.getOrNull() ?: return
+        checkedState.value = true
+        val stored = saved.find() ?: return
         val plain = runCatching { DraftCipher.open(stored, vaultKey) }.getOrNull()
         val data = plain?.let { try { EditorDraftData.decode(it) } finally { it.fill(0) } }
         if (data == null || EntryType.entries.none { it.name == data.type }) { forgetSaved(); return }
-        sealed = stored
-        copyKept = false
         offerState.value = data
     }
 
@@ -133,31 +141,24 @@ internal class EditorDrafts(
         editingState.reset(existing)
         addingState.reset(if (existing == null) type else null)
         draft = EditorDraft(target(), existing?.id, type, data.fieldsToRestore(existing != null), typed)
+        restoresState.intValue++
         return data.entryId != null && existing == null
     }
 
     /** Deletes the kept draft and its offer: Discard, a new master password, leaving the sync group. */
     fun forgetSaved() {
         offerState.value = null
-        sealed?.fill(0)
-        sealed = null
-        copyKept = false
-        runCatching { file.delete() }
+        saved.forget()
     }
 
     /** The app goes to the background while unlocked: keep a sealed copy, in case Android closes the app before it locks. */
     fun keepCopy(vaultKey: ByteArray) {
         val open = draft ?: return
-        if (open.hasChanges && seal(open, vaultKey)) copyKept = true
+        if (open.hasChanges) seal(open, vaultKey, asCopy = true)
     }
 
     /** Back in the app, still unlocked: the copy from [keepCopy] isn't needed. */
-    fun dropCopy() {
-        if (!copyKept) return
-        copyKept = false
-        sealed = null
-        runCatching { file.delete() }
-    }
+    fun dropCopy() = saved.dropCopy()
 
     /** Waits [remainingMs] for an inactivity lock, warning [DraftLockWarning.LEAD_MS] ahead while there's unsaved work. */
     suspend fun waitForLock(remainingMs: Long) {
@@ -178,14 +179,13 @@ internal class EditorDrafts(
         warningState.value = false
     }
 
-    private fun seal(open: EditorDraft, vaultKey: ByteArray): Boolean {
+    /** False when nothing was kept: the draft couldn't be sealed, or an earlier one still waits for its answer. */
+    private fun seal(open: EditorDraft, vaultKey: ByteArray, asCopy: Boolean): Boolean {
+        if (saved.waiting) return false
         val plain = runCatching { open.data().encode() }.getOrNull() ?: return false
         val bytes = try { runCatching { DraftCipher.seal(plain, vaultKey) }.getOrNull() } finally { plain.fill(0) }
             ?: return false
-        sealed = bytes
-        // Without the file, the copy in memory still serves this run of the app.
-        runCatching { file.write(bytes) }
-        return true
+        return saved.keep(bytes, asCopy)
     }
 
     /** VaultHome's editor state. Opening another item or closing the editor drops the draft. */

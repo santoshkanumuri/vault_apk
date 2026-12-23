@@ -3,4 +3,8 @@
 <resources>
     <string name="setup_link_filled">Filled from the site\'s setup link. Check the name, then save. Type the code it shows on the site to finish.</string>
     <string name="setup_link_unusable">This setup link can\'t be used. You can scan the QR or enter the setup key instead.</string>
+    <!-- When a link arrives while Add code already holds something typed. "Keep editing" leaves it as it is. -->
+    <string name="setup_link_replace_title">Use the site\'s setup link instead?</string>
+    <string name="setup_link_replace_text">It replaces the service, account and setup key in Add code. Your notes and photos stay.</string>
+    <string name="setup_link_replace_use">Use link</string>
 </resources>

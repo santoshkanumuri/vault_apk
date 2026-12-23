@@ -1120,7 +1120,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _securitySettings.value = options
         _status.value = VaultStatus.Unlocked
         refresh()
-        editorDrafts.unlocked(key)
+        // Only while this unlock is still the open one: a lock during refresh() wiped the key, and a kept draft that
+        // doesn't open is deleted. After the items have loaded, because Restore looks up the item that was edited.
+        if (sessionKey === key) editorDrafts.unlocked(key)
         // Website icons other devices shared: in memory only while unlocked. Icons of sites without a login or
         // passkey are deleted first.
         viewModelScope.launch {
@@ -1355,6 +1357,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _rejectedSyncChanges.value = 0
         // Unsaved editor changes are sealed under the vault key before it is wiped; a restored backup drops them.
         editorDrafts.lock(sessionKey, keep = reason != LockReason.RESTORED)
+        com.privatevault.app.security.SetupLinks.vaultLocked()
         sessionKey?.fill(0)
         sessionKey = null
         _requestDailyBiometric.value = false

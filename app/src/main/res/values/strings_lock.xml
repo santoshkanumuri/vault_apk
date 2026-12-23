@@ -49,11 +49,13 @@
     <string name="lock_new_easy">Easy to guess. Pick a less regular one if you can.</string>
     <string name="lock_start_over">Start over</string>
     <string name="lock_page_text">This item is locked. Enter your lock code to see it.</string>
+    <string name="lock_page_text_password">This item is locked. Your master password opens it.</string>
     <string name="lock_enter_code">Enter code</string>
     <string name="lock_again_chip">Locks again when you leave</string>
     <string name="lock_editor_title">Locked item</string>
     <string name="lock_editor_text">What you typed is still here. Enter your lock code to go on.</string>
-    <string name="lock_draft_text">You have unsaved changes to a locked item. Restoring them asks for your lock code.</string>
+    <string name="lock_editor_text_password">What you typed is still here. Enter your master password to go on.</string>
+    <string name="lock_draft_text">You have unsaved changes to a locked item. Restoring them asks for your lock code or master password.</string>
     <string name="lock_this_note">Lock this note</string>
     <string name="lock_this_question">Lock this question</string>
     <string name="lock_this_pin">Lock this PIN</string>

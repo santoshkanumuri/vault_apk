@@ -151,7 +151,7 @@ internal fun LockPadBody(title: String, line: String, bad: String?, filled: Int,
                     row.forEach { digit -> DigitKey(digit, enabled, { dealt.value }, Modifier.weight(1f), press) }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (way == null) Box(Modifier.weight(1f))
                 else LockKey(true, way.spoken, Modifier.weight(1f), quiet = true, onPress = way.go) {
                     Text(way.label, Modifier.clearAndSetSemantics { }, color = scheme.primary, style = MaterialTheme.typography.labelMedium,
@@ -173,7 +173,7 @@ private fun DigitKey(digit: Int, enabled: Boolean, shown: () -> Float, modifier:
             fontSize = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 
-/** One key. It never changes when pressed, so nobody watching sees which one it was. [quiet] keys are flat. */
+/** One key. It never changes when pressed, so nobody watching sees which one it was. [quiet] keys are flat, and grow with a large font. */
 @Composable
 private fun LockKey(enabled: Boolean, spoken: String, modifier: Modifier, height: Dp = 56.dp, quiet: Boolean = false,
     onPress: () -> Unit, content: @Composable () -> Unit) {
@@ -184,7 +184,7 @@ private fun LockKey(enabled: Boolean, spoken: String, modifier: Modifier, height
     val edge = lerp(scheme.surfaceContainerHighest, Color.Black, if (light) .16f else .6f)
     val hairline = scheme.hairline
     val lift = 2.dp
-    Box(modifier.heightIn(min = height, max = height).drawBehind {
+    Box(modifier.heightIn(min = height, max = if (quiet) Dp.Unspecified else height).drawBehind {
         if (quiet) return@drawBehind
         val corner = CornerRadius(8.dp.toPx())
         val cap = size.copy(height = size.height - lift.toPx())

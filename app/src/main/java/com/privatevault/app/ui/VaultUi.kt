@@ -1783,10 +1783,9 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
                         onClick = {
                             actionsMenuExpanded = false
-                            // The copy of a locked note is locked, and open with it.
-                            val locked = viewModel.locks.guards(item.entry.id, item.entry.type, item.entry.network)
-                            if (locked) viewModel.locks.copyOpened(item.entry.id)
-                            viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate(), locked)
+                            // The copy of a locked note is locked, also while the lock code is off, and open with it.
+                            if (viewModel.locks.guards(item.entry.id, item.entry.type, item.entry.network)) viewModel.locks.copyOpened(item.entry.id)
+                            viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate(), item.entry.hasLockMark)
                         },
                         leadingIcon = { Icon(TemplateIcons.Template, null, Modifier.size(18.dp)) })
                     // Offered when a line counts as ticked in the Notes list's "4 of 12"; a normal note save.

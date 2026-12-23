@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +57,14 @@ internal fun LockAskSheet(ask: LockAsk, desk: LockDesk, viewModel: VaultViewMode
     var leaving by remember(ask) { mutableStateOf(false) }
     // Turned off meanwhile, here or on the managing device: there is nothing left to ask.
     LaunchedEffect(view.state) { if (view.state == LockState.OFF) desk.cancel(ask) }
+    // Once the master password is asked for, it stays until it was checked. The right one lets codes count again before
+    // its check ends: the keypad must not take the step's place then, because that would end the check without an answer.
+    val onlyPassword = view.need == LockNeed.MASTER_PASSWORD
+    SideEffect { if (onlyPassword) byPassword = true }
     val passed: (LockPass) -> Unit = { pass -> if (leaving) viewModel.locks.done(pass) else desk.passed(ask, pass) }
     PinSheetWindow({ leaving = true }, { desk.cancel(ask) }, viewModel, reduceMotion) { dismiss ->
         LockSheetClose(dismiss)
-        if (byPassword || view.need == LockNeed.MASTER_PASSWORD) LockPasswordStep(ask.title, stringResource(when {
+        if (byPassword || onlyPassword) LockPasswordStep(ask.title, stringResource(when {
             view.state == LockState.UNKNOWN -> R.string.lock_password_unknown
             view.masterPasswordOnly -> R.string.lock_password_five
             else -> R.string.lock_password_chosen
@@ -104,7 +109,7 @@ private fun LockCodeStep(ask: LockAsk, view: LockView, viewModel: VaultViewModel
     LockPadBody(ask.title, stringResource(if (checking) R.string.lock_checking else R.string.lock_enter), bad,
         if (checking) typed.size else typed.count, typed.size, order, misses, enabled = !checking, reduceMotion,
         way = LockPadWay(stringResource(R.string.lock_use_password_short), stringResource(R.string.lock_use_password)) { typed.clear(); password() },
-        press = { digit -> bad = null; if (typed.add(digit)) check() }, erase = typed::erase)
+        press = { digit -> if (!checking) { bad = null; if (typed.add(digit)) check() } }, erase = typed::erase)
 }
 
 /** The master password in place of the code ([ids]), or, with null, for the lock code's settings. */

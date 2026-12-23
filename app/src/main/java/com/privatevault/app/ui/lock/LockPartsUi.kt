@@ -131,15 +131,16 @@ internal fun ItemOrLock(item: EntryWithDetails, viewModel: VaultViewModel, activ
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             // Not on the way out: an item that was just left closes at once, and its page slides away empty.
-            if (active) LockedBody(viewModel, stringResource(R.string.lock_page_text), Modifier.weight(1f)) { desk?.open(id, item.entry.title) }
+            if (active) LockedBody(viewModel, R.string.lock_page_text, R.string.lock_page_text_password, Modifier.weight(1f)) { desk?.open(id, item.entry.title) }
         }
     }
 }
 
-/** What stands in the place of a locked item: the mark, one line and the way to open it. */
+/** What stands in the place of a locked item: the mark, one line ([byCode], or [byPassword] when no code opens it now) and the way to open it. */
 @Composable
-private fun LockedBody(viewModel: VaultViewModel, text: String, modifier: Modifier = Modifier, open: () -> Unit) {
+private fun LockedBody(viewModel: VaultViewModel, byCode: Int, byPassword: Int, modifier: Modifier = Modifier, open: () -> Unit) {
     val view by viewModel.locks.view.collectAsStateWithLifecycle()
+    val text = stringResource(if (view.need == LockNeed.CODE) byCode else byPassword)
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LockBadge(PinGlyphs.Padlock)
@@ -193,7 +194,7 @@ internal fun ShutEditor(viewModel: VaultViewModel, id: String?, leave: () -> Uni
             Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold)
         }
-        LockedBody(viewModel, stringResource(R.string.lock_editor_text), Modifier.weight(1f)) {
+        LockedBody(viewModel, R.string.lock_editor_text, R.string.lock_editor_text_password, Modifier.weight(1f)) {
             if (id == null) desk?.openDraft(title) else desk?.open(id, title)
         }
     }

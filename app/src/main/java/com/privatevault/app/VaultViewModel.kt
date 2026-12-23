@@ -2867,11 +2867,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             // Authenticate before opening/truncating the chosen destination.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
-            val output = requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "w"))
-            val vaultKey = requireNotNull(sessionKey)
-            // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
-            val kit = sealingKit(vaultKey)
-            output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, vaultKey, kit) }
+            val resolver = getApplication<Application>().contentResolver
+            // A copy, so a lock while the file is written can't leave parts of the vault out of it.
+            val vaultKey = requireNotNull(sessionKey).copyOf()
+            val (kit, output) = try {
+                // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
+                val deviceKit = sealingKit(vaultKey)
+                val backup = VaultBackupManager(getApplication(), dao(), photoStore)
+                // The chosen file may be an older, larger backup: nothing of it may stay behind the new one.
+                val file = com.privatevault.app.backup.MeasuredOutput(
+                    com.privatevault.app.backup.openEmptied { mode -> resolver.openOutputStream(uri, mode) })
+                try {
+                    file.use { backup.export(it, password, vaultKey, deviceKit) }
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException || failure is IllegalArgumentException) throw failure
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_unfinished))
+                }
+                deviceKit to file
+            } finally {
+                // Neither is needed to check the file, which can take a while.
+                vaultKey.fill(0)
+                password.fill('\u0000')
+            }
+            // Only a file that reads back whole counts as a backup (Home's backup reminder and Ways back in).
+            val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.backup.checkBackupFile(output.length, output.sha256()) { resolver.openInputStream(uri) }
+            }
+            when (state) {
+                com.privatevault.app.backup.BackupFileState.WHOLE -> Unit
+                com.privatevault.app.backup.BackupFileState.LEFTOVER ->
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_leftover))
+                com.privatevault.app.backup.BackupFileState.UNCONFIRMED -> {
+                    notify(getApplication<Application>().getString(R.string.backup_file_unconfirmed), StatusKind.WARNING)
+                    return@securedLaunch
+                }
+            }
             com.privatevault.app.backup.BackupNudgeStore.exported(getApplication())
             notify(kit?.let { kitText(R.string.recovery_kit_backup_created, kitIdText(it.id)) } ?: "Encrypted backup created.", StatusKind.SUCCESS)
         } finally {

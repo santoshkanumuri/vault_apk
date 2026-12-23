@@ -47,11 +47,13 @@ private val allHelpAnswers = listOf(
             "2. Pair the new phone from the managing device, as in How do I pair a new phone or tablet?\n\n" +
             "If it was the managing device and you still have a phone or tablet:\n" +
             "1. On that phone or tablet, open Devices & sync, tap Mark [phone] as lost, then confirm.\n" +
-            "2. Tap Make this the managing device, then Start new group. It keeps its items.\n" +
+            "2. Tap Make this the managing device, then Start new group. It keeps its items, their locks and your lock code. Pair your other devices again before you change the master password.\n" +
             "3. To bring in another phone or tablet, first tap Mark [phone] as lost on it. Then open Add a device and tap Create QR on the new managing device, and within 2 minutes tap Scan QR on the other one.\n" +
             "4. To bring in a Windows PC, first choose Mark as lost next to Lost [phone]? in its Devices & sync. Then pair it as in How do I sync with a Windows PC?\n" +
             "5. To add a new phone, choose Join an existing vault when you set it up and use the same master password. Then open Add a device on the new managing device, tap Create QR and scan it.\n" +
             "Each device keeps its items, with no duplicates. Items that differ are kept as conflicts for you to review.\n\n" +
+            "If a phone with a Recovery Kit asks you to set the new password on the lost phone first, tap I no longer have [phone] there. It then manages a new group, and you set a new master password.\n\n" +
+            "If you find the lost phone again, open Devices & sync on it and tap Start a separate group on this device instead. Then open Add a device there and scan the QR of the device that manages now. Its items are matched with the ones already there, with no duplicates.\n\n" +
             "If only a Windows PC is left:\n" +
             "1. On the new phone, choose New vault and use the same master password as before.\n" +
             "2. On the PC, open Devices & sync and choose Mark as lost next to Lost [phone]?\n" +
@@ -108,7 +110,7 @@ private val allHelpAnswers = listOf(
         "Yes. Pairing stays with the devices. If both join another Wi-Fi that allows devices to reach each other, they can discover and sync again without pairing.",
         "Android devices", "Check device status"),
     HelpAnswer("Does the managing device need to be online for normal sync?",
-        "No. Every device can keep editing locally while the managing device is offline. Devices can exchange changes when they can connect on Wi-Fi. The managing role controls invitations and supported device removal.",
+        "No. Every device can keep editing locally while the managing device is offline. Devices can exchange changes when they can connect on Wi-Fi. The managing role controls invitations, removing devices and the lock code.",
         "Android devices", "Open Devices & sync", "Managing devices"),
     HelpAnswer("How do I transfer management to another device?",
         "Keep both devices syncing and finish any waiting changes. On the current managing device, open Devices & sync and tap Offer to and the other device's name, under Managing role. On the other device, tap Accept managing role. Sync both again, then tap Complete transfer on the old managing device. It can still edit and sync afterward. Only an Android phone or tablet can manage the group.",
@@ -187,13 +189,15 @@ private val allHelpAnswers = listOf(
         "It protects this device's vault key. A forgotten password can't be recovered unless you made a Recovery Kit on this device. Make one in Settings > Security > Recovery Kit. Keep an encrypted backup and its password somewhere safe. Paired devices must use the same master password when they join.",
         SettingsPages.SECURITY, "Open Lock & unlock"),
     HelpAnswer("How do I change my master password?",
-        "Open Settings > Lock & unlock and choose Change master password. While devices share a vault, they all use one master password: change it on the managing device, and your other devices ask for the new one the next time they open and sync. On any other device, Change master password stays off and names the managing device. To give only this device its own password, first open Devices & sync, tap Leave the group and keep this device's items. It keeps its own copy. A new empty device can change its password during pairing. " +
+        "Open Settings > Lock & unlock and choose Change master password. While devices share a vault, they all use one master password: change it on the managing device, and your other devices ask for the new one the next time they open and sync. On any other device, Change master password stays off and names the managing device. To give only this device its own password, first open Devices & sync, tap Leave the group and keep this device's items. It keeps its own copy. If the managing device is lost, first make this one the managing device, as in I lost or reset my phone. A new empty device can change its password during pairing. " +
             "If you forgot it, tap Forgot it? on the lock screen while fingerprint or face unlock still works. Unlock with your fingerprint or face, then set a new password without the old one. While devices share a vault, only the managing device can do this, and your other devices then ask for the new password. Without fingerprint or face unlock, it can't be recovered unless you made a Recovery Kit on this device: tap Forgot it?, then Use your Recovery Kit, and type the key. Make a kit in Settings > Security > Recovery Kit before you need it.",
         SettingsPages.SECURITY, "Open Lock & unlock"),
     HelpAnswer("", "", SettingsPages.RECOVERY_KIT, "Open Recovery Kit",
         questionId = R.string.recovery_kit_help_question, answerId = R.string.recovery_kit_help_answer),
     HelpAnswer("", "", SettingsPages.RECOVERY_KIT, "Open Recovery Kit",
         questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
+    HelpAnswer("", "", SettingsPages.LOCK_CODE, "Open Lock code",
+        questionId = R.string.lock_help_question, answerId = R.string.lock_help_answer),
     HelpAnswer("How do I restore or import data?",
         "Open Backup & restore for encrypted Nuvori backups, or Import for a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
         SettingsPages.BACKUP, "Open Backup & restore"),

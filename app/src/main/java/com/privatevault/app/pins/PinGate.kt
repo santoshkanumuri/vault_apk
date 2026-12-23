@@ -10,10 +10,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.privatevault.app.R
-import com.privatevault.app.security.VaultKeyManager
-import java.security.GeneralSecurityException
+import com.privatevault.app.security.MasterPasswordProof
 import java.security.KeyStore
-import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -124,15 +122,9 @@ internal class PinProof private constructor(private val pinId: String, private v
     }
 
     companion object {
-        /**
-         * Checks [password] against the open vault's key. Slow on purpose (about a second): call it off the main thread.
-         * Null for a wrong password; throws when the check couldn't run. The caller wipes [password].
-         */
-        fun fromMasterPassword(pinId: String, session: ByteArray, password: CharArray, keys: VaultKeyManager): PinProof? {
-            val opened = try { keys.unlock(password) } catch (_: GeneralSecurityException) { return null }
-            val right = try { MessageDigest.isEqual(opened, session) } finally { opened.fill(0) }
-            return if (right) PinProof(pinId, session, SystemClock.elapsedRealtime()) else null
-        }
+        /** For one PIN after the right master password. Null when [proof] isn't one of this unlock. */
+        fun afterMasterPassword(pinId: String, session: ByteArray, proof: MasterPasswordProof): PinProof? =
+            if (proof.take(session)) PinProof(pinId, session, SystemClock.elapsedRealtime()) else null
     }
 }
 

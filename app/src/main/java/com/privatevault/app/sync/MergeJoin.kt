@@ -21,6 +21,8 @@ import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.data.keepDeletedPasskey
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.hasLockMark
 import com.privatevault.app.security.EncryptedPhotoStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -240,6 +242,18 @@ internal object MergeJoin {
         .put("privateKey", passkey.privateKey).put("publicKey", passkey.publicKey).put("createdAt", passkey.createdAt))
 
     /**
+     * Before the join of a device that is still in a group (whose managing device it marked as lost, or that it managed
+     * and removed everyone from): the join drops that group's changes and open conflicts. What already arrived is applied, and what can't be, and the version of an item
+     * in conflict that isn't shown here, goes to Recently deleted, as when this device starts a group of its own.
+     */
+    suspend fun keepUnappliedBeforeJoin(context: Context, database: VaultDatabase, localKey: ByteArray) {
+        val store = LanSyncService.store(context)
+        runCatching { store.applyQueued(database, localKey) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        store.archiveUnapplied(database, localKey)
+    }
+
+    /**
      * Call inside the commit transaction, after the snapshot is stored. Applies [MergeJoinRules] to
      * every item in [local] and signs what this device brings in. Returns the summary and the photos
      * to publish after the commit ([publishPhotos]).
@@ -285,8 +299,12 @@ internal object MergeJoin {
             val hostLinks = host.links.groupBy({ it.entryId }, { it.groupId })
             val hostPasskeys = host.passkeys.associateBy { it.id }
             val groupOutcomes = local.groups.associate { it.id to outcome("group", it.id, groupPayload(it), hostGroups[it.id]?.let(::groupPayload)) }
+            // lock-code-v1: a lock isn't a difference to review. An item is locked if either copy is ([lockHostCopy], and
+            // the version signed for a conflict).
+            fun exceptLock(entry: VaultEntry): VaultEntry = hostEntries[entry.id]
+                ?.takeIf { LockRules.canLock(entry.type.name) && it.type == entry.type }?.let { entry.copy(network = it.network) } ?: entry
             val entryOutcomes = local.entries.associate { (entry, groups) ->
-                entry.id to outcome("entry", entry.id, entryPayload(entry, groups),
+                entry.id to outcome("entry", entry.id, entryPayload(exceptLock(entry), groups),
                     hostEntries[entry.id]?.let { entryPayload(it, hostLinks[it.id].orEmpty()) })
             }
             val passkeyOutcomes = local.passkeys.associate { it.id to outcome("passkey", it.id, passkeyPayload(it), hostPasskeys[it.id]?.let(::passkeyPayload)) }
@@ -335,6 +353,21 @@ internal object MergeJoin {
                 return true
             }
 
+            /** The group's copy of an item that this device had locked: locked too, as this device's next change of it. */
+            suspend fun lockHostCopy(id: String) {
+                val copy = hostEntries[id]?.takeIf { LockRules.canLock(it.type.name) && !it.hasLockMark } ?: return
+                val locked = copy.copy(network = LockRules.MARK)
+                val links = hostLinks[id].orEmpty().toSet()
+                // Locked here in any case. Without a signed version of the group's copy there is nothing to follow it with.
+                dao.saveEntryExact(locked, links)
+                val record = records["entry" to id] ?: return
+                val hostVersion = RecordVersion.parse(record.recordVersionJson)
+                val version = RecordVersion(hostVersion.counters + (me to Math.addExact(hostVersion.counters[me] ?: 0L, 1L)))
+                SyncPayloadCrypto.signAndStore(database, identityStore, vaultId, contentKey, "entry", id, ChangeKind.UPSERT,
+                    entryPayload(locked, links), version, record.revision)
+                sync.upsertRecordState(SyncRecordStateEntity("entry", id, record.revision + 1L, version.toJson()))
+            }
+
             for (group in local.groups.sortedBy { it.id }) {
                 val outcome = requireNotNull(groupOutcomes[group.id])
                 count(outcome)
@@ -350,11 +383,13 @@ internal object MergeJoin {
             // Codes first, so a login keeps its link to a code that came along.
             val ordered = local.entries.sortedWith(compareBy({ it.first.type != com.privatevault.app.data.EntryType.AUTHENTICATOR }, { it.first.id }))
             val keptPhotos = mutableListOf<VaultPhoto>()
-            val hostPhotoIds = host.photos.mapTo(hashSetOf()) { it.id }
-            val hostCovers = host.photos.filter { it.isCover }.mapTo(hashSetOf()) { it.entryId }
+            // The items still in the vault after this, whichever copy stayed: their photos follow below.
+            val stayed = hashSetOf<String>()
             for ((original, groups) in ordered) {
                 val outcome = requireNotNull(entryOutcomes[original.id])
                 count(outcome)
+                if (original.hasLockMark && (outcome == MergeJoinRules.Outcome.SAME || outcome == MergeJoinRules.Outcome.KEEP_HOST))
+                    lockHostCopy(original.id)
                 when (outcome) {
                     MergeJoinRules.Outcome.DROP -> {
                         dao.insertTrash(TrashedEntry(entryId = original.id, type = original.type, title = original.title,
@@ -362,11 +397,12 @@ internal object MergeJoin {
                             deletedAt = now, deletedElsewhere = true))
                         continue
                     }
-                    MergeJoinRules.Outcome.SAME -> {}
-                    MergeJoinRules.Outcome.KEEP_HOST -> continue
+                    // The group's copy stays. A photo this device added since may be nowhere else.
+                    MergeJoinRules.Outcome.SAME, MergeJoinRules.Outcome.KEEP_HOST -> {}
                     MergeJoinRules.Outcome.ADD, MergeJoinRules.Outcome.CONFLICT -> {
                         val entry = original.copy(linkedAuthenticatorId = original.linkedAuthenticatorId
-                            .takeIf { it in finalEntries }.orEmpty())
+                            .takeIf { it in finalEntries }.orEmpty(),
+                            network = hostEntries[original.id]?.takeIf { it.type == original.type && it.hasLockMark }?.network ?: original.network)
                         val links = groups.filter { it in finalGroups }.toSet()
                         val previous = hostEntries[entry.id]
                         dao.saveEntryExact(entry, links)
@@ -374,21 +410,27 @@ internal object MergeJoin {
                             // No reviewable conflict: the group's copy stays, this copy goes to Recently deleted.
                             if (previous != null) dao.saveEntryExact(previous, hostLinks[previous.id].orEmpty().toSet())
                             else dao.deleteEntryRow(entry.id)
+                            if (previous != null && original.hasLockMark) lockHostCopy(previous.id)
+                            // Locked if either copy was: [entry] has the group's lock too.
+                            val dropped = original.copy(network = entry.network)
                             dao.insertTrash(TrashedEntry(entryId = original.id, type = original.type, title = original.title,
-                                entryJson = with(SyncEntryCodec) { original.toTrashJson() }, groupIds = groups.joinToString("\n"),
+                                entryJson = with(SyncEntryCodec) { dropped.toTrashJson() }, groupIds = groups.joinToString("\n"),
                                 deletedAt = now, deletedElsewhere = true))
                             summary = summary.copy(conflicts = summary.conflicts - 1, dropped = summary.dropped + 1)
-                            continue
+                            if (previous == null) continue
                         }
                     }
                 }
-                // Photos are matched by ID: one the group already has (or deleted) stays the group's.
-                local.photos.filter { it.entryId == original.id && it.id !in hostPhotoIds &&
-                    !tombstones.containsKey("photo" to it.id) }.forEach { photo ->
-                    val kept = if (photo.isCover && original.id in hostCovers) photo.copy(isCover = false) else photo
-                    dao.insertPhoto(kept)
-                    keptPhotos += kept
-                }
+                stayed += original.id
+            }
+            // Photos are matched by ID: one the group already has (or deleted) stays the group's ([JoinPhotoRules]).
+            fun rule(photo: VaultPhoto) = JoinPhotoRules.Photo(photo.id, photo.entryId, photo.isCover)
+            val follow = JoinPhotoRules.follow(local.photos.map(::rule), stayed, host.photos.map(::rule),
+                tombstones.keys.filter { it.first == "photo" }.mapTo(hashSetOf()) { it.second })
+            for (photo in local.photos) {
+                val kept = photo.copy(isCover = follow[photo.id] ?: continue)
+                dao.insertPhoto(kept)
+                keptPhotos += kept
             }
             for (passkey in local.passkeys.sortedBy { it.id }) {
                 val outcome = requireNotNull(passkeyOutcomes[passkey.id])

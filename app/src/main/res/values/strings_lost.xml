@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The managing device is lost: the way out, told wherever only that device can do something
+     (ui/LostManagerUi.kt, ui/RecoveryKitLockUi.kt). %1$s is the managing device's name. -->
+<resources>
+    <!-- One shared line with an action, under texts that say only the managing device can do it -->
+    <string name="lost_hint_mark">Lost %1$s? Mark it as lost in Devices &amp; sync, then make this the managing device.</string>
+    <string name="lost_hint_mark_unnamed">Lost your managing device? Mark it as lost in Devices &amp; sync, then make this the managing device.</string>
+    <string name="lost_hint_take_over">%1$s is marked as lost. Make this the managing device in Devices &amp; sync.</string>
+    <string name="lost_hint_take_over_unnamed">Your managing device is marked as lost. Make this the managing device in Devices &amp; sync.</string>
+    <!-- Forgot it? on the lock screen, where fingerprint or face still unlocks -->
+    <string name="lost_forgot_locked">If this phone syncs, only the managing device can set a new one. If you lost that device, unlock first: Nuvori then says what to do.</string>
+    <string name="lost_open_devices">Open Devices &amp; sync</string>
+
+    <!-- Devices & sync, Add a device, on a device that doesn't manage the group -->
+    <string name="lost_add_start_from">To add a device, start pairing from %1$s. If you lost it, mark it as lost first, then scan the QR of the new managing device here.</string>
+
+    <!-- Start a new group here? and the notice after it -->
+    <string name="lost_take_over_body">This device keeps its items, their locks and your lock code, and manages a new group. %1$s can\'t read anything you add after that.\n\nThen mark %1$s as lost on each of your other devices and pair them with this one, before you change the master password. They keep their items too, with no duplicates.</string>
+    <string name="lost_take_over_done">This device now manages a new group and keeps its items. On each other device, mark %1$s as lost, then pair it with this one. Do that before you change the master password.</string>
+    <string name="lost_take_over_done_unnamed">This device now manages a new group and keeps its items. On each other device, mark the lost one as lost, then pair it with this one. Do that before you change the master password.</string>
+
+    <!-- While sync conflicts are open: under the lost banner, and in both questions that start a new group -->
+    <string name="lost_conflicts_first">Review your sync conflicts first. For an item you leave open, this device\'s version stays and the other one goes to Recently deleted.</string>
+    <string name="lost_conflicts_open">For items in an open sync conflict, this device\'s version stays. The other one goes to Recently deleted for 30 days.</string>
+    <string name="lost_watch_again">Pair your watch again for codes.</string>
+
+    <!-- Scan QR on a device with items, when the managing device uses another master password -->
+    <string name="lost_join_password_take_over">If this device uses another master password, make it the managing device first and change its password to the one on the other device. Then scan again.</string>
+    <string name="lost_join_password_change">If this device uses another master password, change it in Settings &gt; Lock &amp; unlock to the one on the other device. Then scan again.</string>
+
+    <!-- Leave the group is refused while changes or photos wait -->
+    <string name="lost_leave_refused">Some changes or photos haven\'t arrived. If %1$s is gone, mark it as lost and make this the managing device instead.</string>
+    <string name="lost_leave_refused_unnamed">Some changes or photos haven\'t arrived. If your managing device is gone, mark it as lost and make this the managing device instead.</string>
+
+    <!-- The same for Start a separate group on this device instead, on the managing device -->
+    <string name="lost_separate_refused">Some changes or photos haven\'t arrived. If the devices that have them are gone, remove them here. Then you can scan another device\'s QR.</string>
+
+    <!-- New master password after a Recovery Kit unlock -->
+    <string name="lost_kit_no_longer">I no longer have %1$s</string>
+    <string name="lost_kit_no_longer_unnamed">I no longer have my managing device</string>
+    <string name="lost_kit_only_this">Use only this phone</string>
+    <string name="lost_kit_title">Set up this phone on its own?</string>
+    <string name="lost_kit_body">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark %1$s as lost on each, then pair it with this phone.\n\nIf you still have %1$s, set the new password there instead.</string>
+    <string name="lost_kit_body_unnamed">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark your managing device as lost on each, then pair it with this phone.\n\nIf you still have your managing device, set the new password there instead.</string>
+    <string name="lost_kit_body_only_this">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark this phone as lost on each, then pair it with this phone.</string>
+    <string name="lost_kit_continue">Continue</string>
+    <string name="lost_kit_working">Setting up this phone…</string>
+    <string name="lost_kit_done">This phone keeps its items and now manages a group of its own. Set its new master password.</string>
+    <string name="lost_kit_failed">Couldn\'t set up this phone on its own. Your items are unchanged. Try again.</string>
+</resources>

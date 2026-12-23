@@ -7,6 +7,8 @@ import com.privatevault.app.data.SyncRecordStateEntity
 import com.privatevault.app.data.SyncTombstoneEntity
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.isCovered
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -45,6 +47,13 @@ class LocalEntryChangeWriter(
     suspend fun saveMembership(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray) =
         write(entry, groupIds, vaultKey, ChangeKind.UPSERT, keepDate = true)
 
+    /**
+     * Locks or unlocks an item ([com.privatevault.app.lock.ItemLocks]): [entry] as stored but for its mark. The only save
+     * that writes the mark; every other one keeps the stored one. Its date stays, as for [saveMembership].
+     */
+    internal suspend fun saveMark(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray) =
+        write(entry, groupIds, vaultKey, ChangeKind.UPSERT, keepDate = true, setsMark = true)
+
     suspend fun delete(entry: VaultEntry, vaultKey: ByteArray) =
         write(entry, emptySet(), vaultKey, ChangeKind.DELETE)
 
@@ -52,12 +61,18 @@ class LocalEntryChangeWriter(
         write(entry, emptySet(), vaultKey, ChangeKind.DELETE, alreadyDeleted = true)
 
     private suspend fun write(entry: VaultEntry, groupIds: Set<String>, vaultKey: ByteArray, kind: ChangeKind,
-        alreadyDeleted: Boolean = false, keepDate: Boolean = false) {
+        alreadyDeleted: Boolean = false, keepDate: Boolean = false, setsMark: Boolean = false) {
         require(vaultKey.size == 32) { "Vault key must be 32 bytes" }
         val identity = identityStore.getOrCreate()
-        val savedEntry = if (keepDate) entry else entry.copy(updatedAt = clock.millis())
 
         database.withTransaction {
+            val dated = if (keepDate) entry else entry.copy(updatedAt = clock.millis())
+            val savedEntry = if (kind != ChangeKind.UPSERT || !LockRules.canLock(entry.type.name)) dated else {
+                // A covered copy has none of what the item holds: saving one would empty the item, on every device.
+                require(!entry.isCovered) { "This item is locked." }
+                if (setsMark) dated
+                else dated.copy(network = LockRules.markToSave(entry.type.name, database.dao().entryRow(entry.id)?.network, entry.network))
+            }
             val settings = database.dao().settings() ?: error("Vault settings are missing")
             require(settings.vaultId.isNotBlank()) { "Vault ID is missing" }
             database.requireLocalSyncAuthor(settings.vaultId, identity.deviceId)

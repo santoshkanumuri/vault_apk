@@ -27,9 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.drafts.EditorDraftData
+import com.privatevault.app.lock.LockState
+import com.privatevault.app.lock.isCovered
 import com.privatevault.app.notes.RichNoteEditorState
 import com.privatevault.app.notes.TableItem
 import com.privatevault.app.notes.TextItem
@@ -66,15 +69,29 @@ internal fun KeepDraftEffects(draft: EditorDraft, photos: PhotoDraftEditorState,
  * [leaveEditor] asks before an open editor is closed, for one that was opened and typed in before the offer came.
  */
 @Composable
-internal fun EditorDraftPrompts(viewModel: VaultViewModel, leaveEditor: (() -> Unit) -> Unit) {
+internal fun EditorDraftPrompts(viewModel: VaultViewModel, locks: LockDesk, leaveEditor: (() -> Unit) -> Unit) {
     val drafts = viewModel.editorDrafts
     val offer by drafts.offer
     val warning by drafts.lockWarning
     val reopenedAsNew = stringResource(R.string.keep_drafts_reopened_as_new)
+    val lockedTitle = stringResource(R.string.lock_editor_title)
+    val lock by viewModel.locks.view.collectAsStateWithLifecycle()
     offer?.let { kept ->
-        RestoreDraftDialog(kept,
+        // A locked item's draft: its name stays out of the question, and the lock code comes before its text.
+        val guarded = drafts.offerGuarded && lock.state != LockState.OFF
+        val restore = {
+            if (drafts.restore(viewModel.entries.value, viewModel.locks.opened.value)) viewModel.notify(reopenedAsNew, StatusKind.INFO)
+        }
+        RestoreDraftDialog(kept, guarded,
             restore = {
-                val open: () -> Unit = { if (drafts.restore(viewModel.entries.value)) viewModel.notify(reopenedAsNew, StatusKind.INFO) }
+                val open: () -> Unit = {
+                    val item = kept.entryId?.takeIf { id -> viewModel.entries.value.any { it.entry.id == id && it.entry.isCovered } }
+                    when {
+                        item != null -> locks.open(item, lockedTitle, opened = restore)
+                        guarded -> locks.openDraft(lockedTitle, opened = restore)
+                        else -> restore()
+                    }
+                }
                 if (drafts.openHasUnsavedWork) leaveEditor(open) else open()
             },
             discard = drafts::forgetSaved)
@@ -83,9 +100,10 @@ internal fun EditorDraftPrompts(viewModel: VaultViewModel, leaveEditor: (() -> U
 }
 
 @Composable
-private fun RestoreDraftDialog(kept: EditorDraftData, restore: () -> Unit, discard: () -> Unit) {
+private fun RestoreDraftDialog(kept: EditorDraftData, locked: Boolean, restore: () -> Unit, discard: () -> Unit) {
     val name = kept.fields["title"]?.trim().orEmpty()
     val message = when {
+        locked -> stringResource(R.string.lock_draft_text)
         name.isEmpty() -> stringResource(R.string.sc_draft_unnamed)
         kept.entryId != null -> stringResource(R.string.sc_draft_saved_item, name)
         else -> stringResource(R.string.sc_draft_new_item, name)

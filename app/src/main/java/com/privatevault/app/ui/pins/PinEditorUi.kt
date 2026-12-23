@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
@@ -160,6 +161,11 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
     var picking by remember(editing) { mutableStateOf(false) }
     var discarding by remember(editing) { mutableStateOf(false) }
     var saving by remember(editing) { mutableStateOf(false) }
+
+    // A locked PIN's editor waits for the code again once the app was left. What was typed stays in memory.
+    val pins by viewModel.pins.collectAsStateWithLifecycle()
+    val open = editing.id == null || viewModel.locks.isOpen(editing.id)
+    val shut = !open && viewModel.pinNeedsCode(pins.firstOrNull { it.id == editing.id })
 
     val nameFocus = remember { FocusRequester() }
     val pinFocus = remember { FocusRequester() }
@@ -221,8 +227,8 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
     // keyboard opening never moves the fields.
     val screen = LocalConfiguration.current
     val sideBySide = screen.screenWidthDp >= 560 && screen.screenHeightDp < 520
-    LaunchedEffect(input, picking, sideBySide, editing) {
-        if (picking) return@LaunchedEffect
+    LaunchedEffect(input, picking, sideBySide, editing, shut) {
+        if (picking || shut) return@LaunchedEffect
         runCatching {
             when (input) {
                 PinInput.NAME -> { nameFocus.requestFocus(); keyboard?.show() }
@@ -263,7 +269,8 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
     AnimatedVisibility(visible, enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         BackHandler(enabled = !picking, onBack = close)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().semantics { paneTitle = title }
+            if (shut) Box(Modifier.fillMaxSize().safeDrawingPadding()) { ShutEditor(viewModel, editing.id, close) }
+            else Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().semantics { paneTitle = title }
                 .onKeyEvent { event -> pinKey(event, press, erase, save) }) {
                 EditorTopBar(title, stringResource(R.string.pins_save), canSave, save, close)
                 if (sideBySide) Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -283,7 +290,7 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
         }
     }
 
-    if (picking) PinLinkPicker(entries, linkedItem(linkedId, entries)?.id, onClose = { picking = false; input = PinInput.KEYPAD }) { item ->
+    if (picking && !shut) PinLinkPicker(entries, linkedItem(linkedId, entries)?.id, onClose = { picking = false; input = PinInput.KEYPAD }) { item ->
         linkedId = item?.id.orEmpty()
         if (item != null && (name.isBlank() || name == ownName)) {
             ownName = PinRules.nameFor(item.title)

@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.privatevault.app.data.EntryWithDetails
+import com.privatevault.app.lock.isCovered
 import com.privatevault.app.notes.NotebookList
 
 /*
@@ -92,14 +94,16 @@ private fun NoteRowWithActions(item: EntryWithDetails, index: Int, count: Int, s
     copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, modifier: Modifier = Modifier, open: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val actions = remember(item.entry) { copyActions(item.entry, copy, authenticate) }
+    val locks = LocalLockDesk.current?.viewModel?.takeIf { hasLockChoice(item.entry, it) }
     Box(modifier) {
         NoteListRow(item, index, count, open, selected = selected, now = now,
-            onLongClick = if (actions.isEmpty()) null else {{ menu = true }})
+            onLongClick = if (actions.isEmpty() && locks == null) null else {{ menu = true }})
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             actions.forEach { (label, action) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() },
                     leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
             }
+            if (locks != null) LockMenuItem(item.entry, locks) { menu = false }
         }
     }
 }
@@ -116,13 +120,17 @@ internal fun NoteListRow(item: EntryWithDetails, index: Int, count: Int, onClick
     val entry = item.entry
     val preview = remember(entry.notes) { NotebookList.preview(entry.notes) }
     val progress = remember(entry.notes) { NotebookList.checklistProgress(entry.notes) }
-    val container = if (selected) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
+    val ticks = LocalLockTicks.current
+    val ticked = ticks != null && entry.id in ticks.selection.ticked
+    val locked = entry.isCovered
+    val container = if (if (ticks == null) selected else ticked) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
     val title = entry.title.ifBlank { "Untitled" }
     val changed = ago(entry.updatedAt, now)
     val description = listOfNotNull(
         stringResource(R.string.notebook_row_spoken, title),
         if (entry.favorite) stringResource(R.string.notebook_pinned) else null,
         progress?.let { stringResource(R.string.notebook_progress_spoken, it.done, it.total) },
+        if (locked) stringResource(R.string.lock_locked) else null,
     ).joinToString(". ")
     val line = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(changed) }
@@ -132,19 +140,20 @@ internal fun NoteListRow(item: EntryWithDetails, index: Int, count: Int, onClick
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
             .clip(segmentShape(index, count))
-            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
-                pressedScale = .985f, onClick = onClick)
-            .semantics { contentDescription = description }
+            .tappable(onLongClick = onLongClick.takeIf { ticks == null }, onLongClickLabel = if (onLongClick != null && ticks == null) onLongClickLabel else null,
+                pressedScale = .985f, onClick = { if (ticks == null) onClick() else ticks.toggle(entry.id) })
+            .semantics { contentDescription = description; if (ticks != null) this.selected = ticked }
             .heightIn(min = 60.dp)
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EntryLeading(entry)
+        if (ticks == null) EntryLeading(entry) else LockTickBox(ticked)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            if (locked) LockedLine()
+            else Text(line, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // Spoken with the row ("4 of 12 checked"), so the short form stays silent.

@@ -115,7 +115,7 @@ class PinRulesTest {
         assertFalse(ShownPin("4821").toString().contains("4821"))
         assertFalse(PinItem("id", "Bank app", "", 1L).toString().contains("4821"))
         // The list a screen holds has no field for the PIN, nor for its length.
-        assertEquals(setOf("id", "title", "linkedId", "updatedAt"),
+        assertEquals(setOf("id", "title", "linkedId", "updatedAt", "locked"),
             PinItem::class.java.declaredFields.map { it.name }.filterNot { it.startsWith("$") }.toSet())
     }
 }

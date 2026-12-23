@@ -242,6 +242,11 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                     // Items stay only with a host that merges by ID; an older host needs an empty vault.
                     val merge = populated && MergeJoinRules.FEATURE in result.peerFeatures
                     if (populated && !merge) { result.key.fill(0); throw IllegalArgumentException("Join from an empty vault") }
+                    // lock-code-v1: an older build would show this phone's locked items open, as when it joins (SyncSnapshot).
+                    if (merge && LockCodeRules.FEATURE !in result.peerFeatures && database.dao().hasLockedItems()) {
+                        result.key.fill(0)
+                        throw IllegalArgumentException("Update Nuvori on the other device first. This phone has locked items.")
+                    }
                     try {
                         verifyMasterPassword(frames, identity, password, invitation.session,
                             invitation.vault, false, result.peer)
@@ -257,6 +262,7 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                                 // A merge writes into a populated vault: a local backup comes first.
                                 if (merge) {
                                     mutableState.value = PairingUiState("transferring", message = "Saving a backup of this device's items…")
+                                    MergeJoin.keepUnappliedBeforeJoin(context, database, key)
                                     MergeJoin.backupBeforeJoin(context, database, password, key)
                                 }
                                 channel.send("ready".toByteArray())

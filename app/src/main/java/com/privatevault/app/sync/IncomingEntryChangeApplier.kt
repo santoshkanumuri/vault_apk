@@ -21,6 +21,7 @@ import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.passkeys.PasskeyCrypto
+import com.privatevault.app.lock.LockRules
 import com.privatevault.app.security.EncryptedPhotoStore
 import org.json.JSONObject
 import java.time.Instant
@@ -57,7 +58,7 @@ internal class UnsupportedSyncEntityException(val entityType: String) : Exceptio
 internal val SUPPORTED_ENTITY_TYPES = setOf("entry", "group", "passkey", "photo", "photo_cover", "device_name",
     AppearanceSyncRules.ENTITY_TYPE, SiteIconSyncRules.ENTITY_TYPE, SignInMethodSyncRules.ENTITY_TYPE,
     MasterPasswordRules.ENTITY_TYPE, ItemUsageSyncRules.ENTITY_TYPE, PasswordHistorySyncRules.ENTITY_TYPE,
-    SyncScheduleRules.ENTITY_TYPE)
+    SyncScheduleRules.ENTITY_TYPE, LockCodeRules.ENTITY_TYPE)
 
 /** The item types this app version reads ([ItemTypes]): items of any other well-formed type are set aside. */
 internal val KNOWN_ITEM_TYPES: Set<String> by lazy { EntryType.entries.mapTo(linkedSetOf()) { it.name } }
@@ -157,8 +158,9 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         // A login's previous passwords: its id is an HMAC of the login's id, checked here too. Upserts only.
         var passwordHistory: Pair<String, PasswordHistorySyncRules.History>? = null
         var passwordHistoryChange = false
-        // The vault's background Wi-Fi schedule: stored only. SyncScheduleSync reads it, and ignores an invalid one.
-        var syncSchedule = false
+        // The vault's background Wi-Fi schedule and the lock code: stored only. SyncScheduleSync and LockCodeSync read
+        // them, and ignore an invalid one.
+        var storedOnly = false
         val payload = try {
             if (change.entityType == PasswordHistorySyncRules.ENTITY_TYPE) {
                 // An unreadable change (a delete, another login's id, a payload the rules refuse) is stored and
@@ -182,12 +184,12 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                 } finally { plaintext.fill(0) }
                 requireNotNull(masterPassword) { "Invalid master password change" }
                 JSONObject()
-            } else if (change.entityType == SyncScheduleRules.ENTITY_TYPE) {
-                // sync-schedule-v1: an invalid change (a delete, another entity ID, a payload SyncScheduleRules refuses)
+            } else if (change.entityType == SyncScheduleRules.ENTITY_TYPE || change.entityType == LockCodeRules.ENTITY_TYPE) {
+                // sync-schedule-v1, lock-code-v1: an invalid change (a delete, another entity ID, a payload the rules refuse)
                 // is stored and ignored, never set aside: setting it aside would hold back every later change of the
-                // managing device here. SyncScheduleSync.read skips it. Decrypting still waits for a missing epoch key.
+                // managing device here. SyncScheduleSync.read and LockCodeSync.read skip it. Decrypting still waits for a missing epoch key.
                 decryptBytes(change, keyring).fill(0)
-                syncSchedule = true
+                storedOnly = true
                 JSONObject()
             } else if (change.entityType == ItemUsageSyncRules.ENTITY_TYPE) {
                 require(change.kind == ChangeKind.UPSERT && change.entityId == change.deviceId) { "A device can only share its own uses" }
@@ -285,7 +287,7 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
         val groupIds = if (entry != null) payload.optJSONArray("groupIds").let { array ->
             if (array == null) emptySet() else (0 until array.length()).map(array::getString).toSet()
         } else {
-            // A sync_schedule or password_history delete is stored and applied with no effect (IncomingDeleteRules).
+            // A sync_schedule, lock_code or password_history delete is stored and applied with no effect (IncomingDeleteRules).
             IncomingDeleteRules.requireValid(change.entityType, change.kind, payload)
             emptySet()
         }
@@ -317,9 +319,9 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
             val localVersion = state?.let { RecordVersion.parse(it.recordVersionJson) }
                 ?: RecordVersion(emptyMap())
             val relation = ConflictVersions.incomingRelation(change.recordVersion, state?.let { localVersion })
-            val result = if (masterPassword != null || syncSchedule) {
+            val result = if (masterPassword != null || storedOnly) {
                 // Kept in the history only: MasterPasswordSync reads the checks and switches from there, and
-                // SyncScheduleSync the managing device's schedule.
+                // SyncScheduleSync and LockCodeSync the managing device's schedule and lock code.
                 IncomingResult.APPLIED
             } else if (itemUsage != null) {
                 // Never a conflict to review (ItemUsageSyncRules.decide), never an echo.
@@ -502,6 +504,10 @@ internal class IncomingEntryChangeApplier(private val database: VaultDatabase,
                             RecordVersion.parse(it.recordVersionJson).relationTo(localVersion) == VersionRelation.EQUAL
                         }?.hash ?: GENESIS_HASH,
                         change.hash, localVersion.toJson(), change.recordVersion.toJson(), Instant.now().toString()))
+                    // lock-code-v1: locked if either version is, already while the conflict waits for its review. Only
+                    // this device's row says so: what is chosen carries the mark to the others (SyncConflictResolver).
+                    if (entry != null && LockRules.isMarked(entry.type.name, entry.network))
+                        database.dao().lockInConflict(entry.id, entry.type)
                     IncomingResult.CONFLICT
                 }
                 else -> IncomingResult.OBSOLETE

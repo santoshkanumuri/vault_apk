@@ -366,7 +366,9 @@ class VaultCodesActivity : FragmentActivity() {
                         // Card mode never reads passwords or authenticator secrets.
                         else if (cardFill != null) database.dao().cardEntries()
                         // The Quick copy tile: the four categories it shows, nothing else.
-                        else if (!autofillMode) database.dao().quickCopyEntries()
+                        else if (!autofillMode) database.dao().quickCopyEntries(withLocked = runCatching {
+                            com.privatevault.app.sync.LockCodeSync.read(applicationContext, database, requireNotNull(key)).state
+                        }.getOrNull() == com.privatevault.app.lock.LockState.OFF)
                         else database.dao().loginAndCodeEntries().also { logins ->
                             // "passkey_mark": reads only RP IDs and usernames, never passkey keys.
                             if (loginFill != null) loadedPasskeyLogins = com.privatevault.app.security.loginsWithPasskeys(

@@ -36,6 +36,41 @@ internal suspend fun VaultDatabase.startGroupAfterLostManager(identityStore: And
     startIndependentSyncGroup(identityStore, null, lostManager = true)
 
 /**
+ * On the new master password screen after a Recovery Kit unlock, when this device can't set one because of its group and
+ * the person confirmed that they no longer have the managing device, or only this device counts: this device starts its
+ * own group and keeps its items ([KitTakeoverRules]). Marking the managing device as lost and starting the group are one
+ * transaction, so a stop in between leaves the old group as it was. Safe to run again after any stop: an identity change
+ * that didn't finish is finished first, and a device that is alone already only gets its vault ID back. Unresolved
+ * conflicts keep this device's version, as after a removal: they can't be reviewed while the vault is closed. The caller
+ * keeps the other version first ([LockedSyncStore.archiveUnapplied]).
+ */
+internal suspend fun VaultDatabase.startOwnGroupAfterRecoveryKit(identityStore: AndroidDeviceIdentityStore): String {
+    reconcileDeviceIdentity(identityStore)
+    var started = true
+    val vaultId = withTransaction {
+        val self = identityStore.getOrCreate().deviceId
+        val current = requireNotNull(dao().settings()).vaultId
+        val verified = SyncMembershipManager.verify(syncDao().membershipEvents(current).map { it.toEvent() })
+        val active = verified.members.filter { it.status == MemberStatus.ACTIVE.name }.mapTo(hashSetOf()) { it.deviceId }
+        val removed = verified.events.any { it.action == MembershipAction.REMOVE && it.subjectDeviceId == self }
+        when (KitTakeoverRules.step(self, verified.managerDeviceId, active, removed)) {
+            KitTakeoverRules.Step.LOST_MANAGER -> {
+                markManagerLost(identityStore)
+                startIndependentSyncGroupInTransaction(identityStore, null, removed = false, emptyItems = false, lostManager = true)
+            }
+            KitTakeoverRules.Step.SEPARATE ->
+                startIndependentSyncGroupInTransaction(identityStore, null, removed = false, emptyItems = false,
+                    lostManager = false, keepOwnVersions = true)
+            KitTakeoverRules.Step.REMOVED ->
+                startIndependentSyncGroupInTransaction(identityStore, null, removed = true, emptyItems = false, lostManager = false)
+            KitTakeoverRules.Step.ALREADY_ALONE -> { started = false; current }
+        }
+    }
+    if (started) identityStore.promoteNext()
+    return vaultId
+}
+
+/**
  * The manager removes another device with a signed REMOVE (raising the key epoch), cancelling a
  * transfer offered to that same device first. Returns the new events so the caller can append
  * them to the transport mirror too.
@@ -125,7 +160,8 @@ internal suspend fun VaultDatabase.reconcileDeviceIdentity(identityStore: Androi
 }
 
 private suspend fun VaultDatabase.startIndependentSyncGroupInTransaction(identityStore: AndroidDeviceIdentityStore,
-    onlyPeerDeviceId: String?, removed: Boolean, emptyItems: Boolean, lostManager: Boolean): String = withTransaction {
+    onlyPeerDeviceId: String?, removed: Boolean, emptyItems: Boolean, lostManager: Boolean,
+    keepOwnVersions: Boolean = false): String = withTransaction {
     val identity = identityStore.getOrCreate()
     val settings = requireNotNull(dao().settings())
     val oldVaultId = settings.vaultId
@@ -149,7 +185,7 @@ private suspend fun VaultDatabase.startIndependentSyncGroupInTransaction(identit
         "Finish or cancel the authority transfer before removing a device"
     }
     require(!lostManager || sync.lostManager(oldVaultId) != null) { "Mark the managing device as lost first" }
-    require(removed || lostManager || sync.conflicts().none { it.resolvedAtUtc.isEmpty() }) {
+    require(removed || lostManager || keepOwnVersions || sync.conflicts().none { it.resolvedAtUtc.isEmpty() }) {
         "Resolve sync conflicts before removing the device"
     }
     // What this device keeps of the old group: each item's version, for a later merge join.

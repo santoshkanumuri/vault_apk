@@ -517,7 +517,7 @@
     <string name="allow_notifications_to_keep_automatic_sy">Allow notifications to keep automatic sync active when Nuvori is closed.</string>
     <string name="allow_notifications">Allow notifications</string>
     <string name="managing_role">Managing role</string>
-    <string name="the_managing_device_adds_and_removes_dev">The managing device adds and removes devices and holds pairing invitations. Vault items sync the same on every device.</string>
+    <string name="the_managing_device_adds_and_removes_dev">The managing device adds and removes devices, holds pairing invitations and sets the lock code. Vault items sync the same on every device.</string>
     <string name="offer_to">Offer to %1$s</string>
     <string name="complete_transfer">Complete transfer</string>
     <string name="accepted_sync_both_devices_then_complete">%1$s accepted. Sync both devices, then complete the transfer.</string>

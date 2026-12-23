@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The lock code (lock/ and ui/lock/). -->
+<resources>
+    <string name="lock_failed">Couldn\'t change the lock. Try again.</string>
+    <plurals name="lock_done">
+        <item quantity="one">Locked</item>
+        <item quantity="other">%1$d items locked</item>
+    </plurals>
+    <plurals name="lock_removed">
+        <item quantity="one">Lock removed</item>
+        <item quantity="other">%1$d locks removed</item>
+    </plurals>
+    <string name="lock_code_on">Lock code turned on. It\'s the same on every device.</string>
+    <string name="lock_code_changed">Lock code changed. It\'s the same on every device.</string>
+    <string name="lock_code_off">Lock code turned off</string>
+    <string name="lock_code_failed">Couldn\'t save the lock code. Try again.</string>
+    <string name="lock_settings_title">Lock code</string>
+    <string name="lock_locked">Locked</string>
+    <string name="lock_action">Lock</string>
+    <string name="lock_close">Close</string>
+    <string name="lock_enter">Enter your lock code</string>
+    <string name="lock_checking">Checking…</string>
+    <string name="lock_not_checked">Couldn\'t check the code. Try again.</string>
+    <string name="lock_delete_last">Delete last digit</string>
+    <string name="lock_digits_entered">%1$d of %2$d digits entered</string>
+    <string name="lock_use_password">Use master password</string>
+    <string name="lock_use_password_short">Master password</string>
+    <string name="lock_use_code">Use the lock code</string>
+    <string name="lock_password_go">Continue</string>
+    <string name="lock_password_chosen">Your master password works in place of the lock code.</string>
+    <string name="lock_password_five">Five wrong tries. Your master password opens it, and the code works again after that.</string>
+    <string name="lock_password_unknown">This device doesn\'t know the lock code. Your master password opens locked items.</string>
+    <string name="lock_confirm_title">Confirm it\'s you</string>
+    <string name="lock_confirm_on">Setting a lock code asks for your master password.</string>
+    <string name="lock_confirm_change">Changing the lock code asks for your master password.</string>
+    <string name="lock_confirm_off">Turning off the lock code asks for your master password.</string>
+    <string name="lock_turn_off">Turn off</string>
+    <string name="lock_saving">Saving…</string>
+    <string name="lock_length_title">How long should the code be?</string>
+    <string name="lock_length_text">Pick a code you don\'t use for a bank card or your phone.</string>
+    <string name="lock_length_four">4 digits</string>
+    <string name="lock_length_four_text">Quicker to enter</string>
+    <string name="lock_length_six">6 digits</string>
+    <string name="lock_length_six_text">Much harder to guess</string>
+    <string name="lock_new_choose">Choose a lock code</string>
+    <string name="lock_new_again">Enter it again</string>
+    <string name="lock_new_again_text">To be sure it\'s the one you want</string>
+    <string name="lock_new_mismatch">Those didn\'t match. Start again.</string>
+    <string name="lock_new_easy">Easy to guess. Pick a less regular one if you can.</string>
+    <string name="lock_start_over">Start over</string>
+    <string name="lock_page_text">This item is locked. Enter your lock code to see it.</string>
+    <string name="lock_page_text_password">This item is locked. Your master password opens it.</string>
+    <string name="lock_enter_code">Enter code</string>
+    <string name="lock_again_chip">Locks again when you leave</string>
+    <string name="lock_editor_title">Locked item</string>
+    <string name="lock_editor_text">What you typed is still here. Enter your lock code to go on.</string>
+    <string name="lock_editor_text_password">What you typed is still here. Enter your master password to go on.</string>
+    <string name="lock_draft_text">You have unsaved changes to a locked item. Restoring them asks for your lock code or master password.</string>
+    <string name="lock_this_note">Lock this note</string>
+    <string name="lock_this_question">Lock this question</string>
+    <string name="lock_this_pin">Lock this PIN</string>
+    <string name="lock_remove">Remove lock</string>
+    <string name="lock_remove_question">Remove this lock?</string>
+    <string name="lock_decide">Decide about a locked item</string>
+    <string name="lock_count">Lock %1$d</string>
+    <string name="lock_select">Select</string>
+    <string name="lock_select_stop">Stop selecting</string>
+    <string name="lock_name_title">Give it a name first?</string>
+    <string name="lock_name_text">Lists show a locked item\'s name only. This question has no name of its own, so it would show as \"Security question\".</string>
+    <string name="lock_name_label">Name</string>
+    <string name="lock_name_placeholder">Bank, insurance or website</string>
+    <string name="lock_name_skip">Lock without a name</string>
+    <string name="lock_unnamed_go">Lock them</string>
+    <plurals name="lock_unnamed_title">
+        <item quantity="one">%1$d question has no name</item>
+        <item quantity="other">%1$d questions have no name</item>
+    </plurals>
+    <plurals name="lock_unnamed_text">
+        <item quantity="one">Lists show a locked item\'s name only, so it will show as \"Security question\". To tell it apart, open it first and give it a name.</item>
+        <item quantity="other">Lists show a locked item\'s name only, so they will all show as \"Security question\". To tell them apart, open them first and give each a name.</item>
+    </plurals>
+    <string name="lock_toggle">Lock chosen items</string>
+    <string name="lock_toggle_on">A code opens your locked notes, questions and PINs</string>
+    <string name="lock_toggle_off">Off. Turn it on and set a code</string>
+    <string name="lock_toggle_unknown">This device doesn\'t know your code. Set a new one</string>
+    <string name="lock_change">Change code</string>
+    <string name="lock_scramble">Scramble the keypad</string>
+    <string name="lock_scramble_text">Puts the digits in new places each time</string>
+    <string name="lock_items_title">Locked items</string>
+    <string name="lock_items_none">Nothing locked yet</string>
+    <string name="lock_items_choose">Choose notes, questions and PINs</string>
+    <string name="lock_unknown_note">This device doesn\'t know the lock code. Your locked items open with your master password.</string>
+    <string name="lock_settings_note">Logins, passkeys, cards and sign-in codes stay out, because autofill and the browser extension use them. Item names stay visible.</string>
+    <string name="lock_info_what">A code of 4 or 6 digits in front of the notes, security questions and PINs you choose. It\'s asked for each time you open one, and it\'s the same on all your devices.</string>
+    <string name="lock_info_forgot">After five wrong codes, or if you forget it, your master password opens locked items.</string>
+    <string name="lock_info_limits">It keeps your chosen items private when someone uses your unlocked phone. Your master password still protects the whole vault.</string>
+    <string name="lock_off_title">Turn off the lock code?</string>
+    <string name="lock_off_none">You can turn it on again at any time.</string>
+    <string name="lock_managing_device">your managing device</string>
+    <string name="lock_readonly_on">On</string>
+    <string name="lock_readonly_off">Off</string>
+    <string name="lock_readonly_where">Changed only on %1$s, which manages your devices.</string>
+    <string name="lock_readonly_turn_on">Turn it on from %1$s, which manages your devices.</string>
+    <string name="lock_lost">Lost %1$s?</string>
+    <string name="lock_lost_text">Your code keeps working. See how to take over.</string>
+    <string name="lock_choose_title">Choose items</string>
+    <string name="lock_choose_search">Search by name</string>
+    <string name="lock_choose_empty">No notes, questions or PINs yet</string>
+    <string name="lock_kind_notes">Notes</string>
+    <string name="lock_kind_questions">Security questions</string>
+    <string name="lock_kind_pins">PINs</string>
+    <string name="lock_help_question">What is the lock code?</string>
+    <string name="lock_help_answer">A code of 4 or 6 digits in front of the notes, security questions and PINs you choose. Turn it on in Settings &gt; Security &gt; Lock code. Then tap Select in a list, or press and hold an item, to lock it. The code is asked for each time you open a locked item, and it\'s the same on every device.\n\nIf you forget it, or after five wrong codes, your master password opens locked items. The managing device can set a new code with the master password.\n\nIf you lose the managing device, your code keeps working on your other devices. In Devices &amp; sync, mark it as lost and tap Make this the managing device. Then you can change the code there.\n\nLogins, passkeys, cards and sign-in codes can\'t be locked this way, because autofill and the browser extension use them.</string>
+    <string name="lock_lost_marked">%1$s is marked as lost</string>
+    <string name="lock_lost_marked_unnamed">Your managing device is marked as lost</string>
+    <string name="lock_lost_marked_text">Your code keeps working. Make this the managing device to change it.</string>
+    <string name="lock_search">A code for chosen notes, questions and PINs</string>
+    <string name="lock_search_words">lock code pin private hide note question keypad scramble digits</string>
+    <plurals name="lock_wrong">
+        <item quantity="one">Wrong code. %1$d try left.</item>
+        <item quantity="other">Wrong code. %1$d tries left.</item>
+    </plurals>
+    <plurals name="lock_digits">
+        <item quantity="one">%1$d digit</item>
+        <item quantity="other">%1$d digits</item>
+    </plurals>
+    <plurals name="lock_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="lock_remove_count">
+        <item quantity="one">Remove %1$d lock</item>
+        <item quantity="other">Remove %1$d locks</item>
+    </plurals>
+    <plurals name="lock_remove_count_question">
+        <item quantity="one">Remove %1$d lock?</item>
+        <item quantity="other">Remove %1$d locks?</item>
+    </plurals>
+    <plurals name="lock_change_text">
+        <item quantity="one">%1$d digit, the same on every device</item>
+        <item quantity="other">%1$d digits, the same on every device</item>
+    </plurals>
+    <plurals name="lock_items_count">
+        <item quantity="one">%1$d item locked</item>
+        <item quantity="other">%1$d items locked</item>
+    </plurals>
+    <plurals name="lock_items_waiting">
+        <item quantity="one">%1$d item you locked before will lock again when you turn this on.</item>
+        <item quantity="other">%1$d items you locked before will lock again when you turn this on.</item>
+    </plurals>
+    <plurals name="lock_off_text">
+        <item quantity="one">Your locked item will open like any other, on every device. Turn it on again and it locks again.</item>
+        <item quantity="other">Your %1$d locked items will open like any other, on every device. Turn it on again and they lock again.</item>
+    </plurals>
+    <plurals name="lock_readonly_scrambled">
+        <item quantity="one">%1$d digit, keypad scrambled.</item>
+        <item quantity="other">%1$d digits, keypad scrambled.</item>
+    </plurals>
+    <plurals name="lock_readonly_in_order">
+        <item quantity="one">%1$d digit, keypad in order.</item>
+        <item quantity="other">%1$d digits, keypad in order.</item>
+    </plurals>
+</resources>

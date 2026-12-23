@@ -197,6 +197,7 @@ private fun PinSheetHeader(pin: PinItem, linked: VaultEntry?, desk: PinDesk, ope
         Column(Modifier.weight(1f)) {
             Text(pin.title.ifBlank { stringResource(R.string.pins_pin) }, Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (desk.viewModel.pinNeedsCode(pin)) LockedLine()
             // Only when the name doesn't already say it.
             if (linked != null && !pin.title.startsWith(linked.title, ignoreCase = true)) Text(linked.title,
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -213,7 +214,7 @@ private fun PinSheetHeader(pin: PinItem, linked: VaultEntry?, desk: PinDesk, ope
     }
 }
 
-/** What else one can do with a PIN, from its sheet or a long press on its tile. None of it shows the PIN, so nothing asks first. */
+/** What else one can do with a PIN, from its sheet or a long press on its tile. None of it shows the PIN; a locked one asks for the code. */
 @Composable
 internal fun PinMenu(expanded: Boolean, onDismiss: () -> Unit, pin: PinItem, linked: VaultEntry?, desk: PinDesk, openItem: (String, EntryType) -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -224,9 +225,10 @@ internal fun PinMenu(expanded: Boolean, onDismiss: () -> Unit, pin: PinItem, lin
             text = { Text(stringResource(if (linked.type == EntryType.CARD) R.string.pins_open_card else R.string.pins_open_login)) },
             onClick = { onDismiss(); desk.close(); openItem(linked.id, linked.type) },
             leadingIcon = { Icon(linked.type.icon, null, Modifier.size(18.dp)) })
+        LockMenuItem(pin, desk.viewModel, onDismiss)
         HorizontalDivider(color = scheme.hairline)
         DropdownMenuItem(text = { Text(stringResource(R.string.pins_delete), color = scheme.error) },
-            onClick = { onDismiss(); desk.hide(); desk.deleting = pin },
+            onClick = { onDismiss(); desk.delete(pin) },
             leadingIcon = { Icon(NuvoriIcons.Delete, null, Modifier.size(18.dp), tint = scheme.error) })
     }
 }
@@ -319,7 +321,7 @@ private fun CardPin(card: VaultEntry, value: ShownPin?, shows: Int, reduceMotion
  * sheet, no wider than a phone's. [content] gets what closes it.
  */
 @Composable
-private fun PinSheetWindow(conceal: () -> Unit, close: () -> Unit, viewModel: VaultViewModel, reduceMotion: Boolean,
+internal fun PinSheetWindow(conceal: () -> Unit, close: () -> Unit, viewModel: VaultViewModel, reduceMotion: Boolean,
     content: @Composable (dismiss: () -> Unit) -> Unit) {
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss: () -> Unit = {

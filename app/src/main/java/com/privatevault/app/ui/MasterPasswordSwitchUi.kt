@@ -28,18 +28,18 @@ import com.privatevault.app.controls.TextButton
  * new one once per unlock. The banner ([MasterPasswordSwitchBanner]) opens it again.
  */
 @Composable
-internal fun MasterPasswordSwitchPrompt(viewModel: VaultViewModel) {
+internal fun MasterPasswordSwitchPrompt(viewModel: VaultViewModel, openDevices: () -> Unit) {
     val pending by viewModel.masterPasswordSwitch.collectAsStateWithLifecycle()
     // Kept while the vault stays unlocked: a later unlock asks again.
     var dismissedEpoch by remember { mutableStateOf<Long?>(null) }
     val current = pending ?: return
     if (dismissedEpoch == current.epoch) return
-    MasterPasswordSwitchDialog(viewModel, current, onClose = { dismissedEpoch = current.epoch })
+    MasterPasswordSwitchDialog(viewModel, current, openDevices, onClose = { dismissedEpoch = current.epoch })
 }
 
-/** For Home and Devices & sync while a switch is owed. */
+/** For Home and Devices & sync while a switch is owed. [openDevices]: null on Devices & sync itself. */
 @Composable
-internal fun MasterPasswordSwitchBanner(viewModel: VaultViewModel, modifier: Modifier = Modifier) {
+internal fun MasterPasswordSwitchBanner(viewModel: VaultViewModel, modifier: Modifier = Modifier, openDevices: (() -> Unit)? = null) {
     val pending by viewModel.masterPasswordSwitch.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val current = pending ?: return
@@ -47,7 +47,7 @@ internal fun MasterPasswordSwitchBanner(viewModel: VaultViewModel, modifier: Mod
         title = stringResource(R.string.master_password_switch_banner_title),
         message = stringResource(R.string.master_password_switch_banner, managerOf(current)),
         actionLabel = stringResource(R.string.master_password_switch_banner_action), onAction = { open = true })
-    if (open) MasterPasswordSwitchDialog(viewModel, current, onClose = { open = false })
+    if (open) MasterPasswordSwitchDialog(viewModel, current, openDevices ?: {}, onClose = { open = false })
 }
 
 @Composable
@@ -55,7 +55,8 @@ private fun managerOf(pending: MasterPasswordSwitchState) =
     pending.managerName.ifBlank { stringResource(R.string.master_password_switch_manager_fallback) }
 
 @Composable
-private fun MasterPasswordSwitchDialog(viewModel: VaultViewModel, pending: MasterPasswordSwitchState, onClose: () -> Unit) {
+private fun MasterPasswordSwitchDialog(viewModel: VaultViewModel, pending: MasterPasswordSwitchState,
+    openDevices: () -> Unit, onClose: () -> Unit) {
     var password by remember { mutableStateOf("") }
     val manager = managerOf(pending)
     val checking by viewModel.switchingMasterPassword.collectAsStateWithLifecycle()
@@ -76,6 +77,7 @@ private fun MasterPasswordSwitchDialog(viewModel: VaultViewModel, pending: Maste
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.sc_switch_dialog_body, manager))
             SecretField(stringResource(R.string.master_password_switch_field), password, error = error, onDone = submit) { password = it }
+            LostManagerNote(viewModel) { close(); openDevices() }
         } },
         confirmButton = { Button(onClick = submit, enabled = password.isNotEmpty() && !checking) {
             Text(stringResource(if (checking) R.string.master_password_switch_checking else R.string.master_password_switch_confirm))

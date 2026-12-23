@@ -3,6 +3,7 @@ package com.privatevault.app
 import com.privatevault.app.sync.markManagerLost
 import com.privatevault.app.sync.clearManagerLost
 import com.privatevault.app.sync.startGroupAfterLostManager
+import com.privatevault.app.sync.startOwnGroupAfterRecoveryKit
 import com.privatevault.app.sync.removeOnlyPairedDevice
 import com.privatevault.app.sync.leaveSyncGroup
 import com.privatevault.app.sync.leaveRemovedSyncGroup
@@ -32,6 +33,7 @@ import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPhoto
+import com.privatevault.app.lock.hasLockMark
 import com.privatevault.app.security.EncryptedPhotoStore
 import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.VaultKeyManager
@@ -673,17 +675,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val securitySettings = _securitySettings.asStateFlow()
     @Volatile private var backgrounded = false
     private var externalReturnPending = false
+    /** The lock code of chosen notes, questions and PINs, and the one item that is open because of it (lock/). */
+    internal val locks = com.privatevault.app.lock.VaultLocks(application, object : com.privatevault.app.lock.VaultLocks.Host {
+        override val database get() = this@VaultViewModel.database
+        override val session get() = sessionKey.takeIf { _status.value is VaultStatus.Unlocked }
+        override suspend fun checkMasterPassword(password: CharArray) = this@VaultViewModel.checkMasterPassword(password)
+    }, lockedSyncStore, deviceIdentityStore)
+    /** Refreshes are numbered as they start, so one that read the vault earlier never replaces what a later one shows. */
+    private var refreshStarted = 0
+    private var refreshShown = 0
+
     /** The item editor's draft: kept through screen rebuilds, sealed at lock, offered after unlock (AND-1, AND-3). */
     internal val editorDrafts = EditorDrafts(com.privatevault.app.drafts.SealedDraftFile(application.noBackupFilesDir),
         typed = { touchFromUser() },
-        kept = { notify(getApplication<Application>().getString(R.string.keep_drafts_kept), StatusKind.INFO) })
+        kept = { notify(getApplication<Application>().getString(R.string.keep_drafts_kept), StatusKind.INFO) },
+        guarded = { id, type, network -> locks.guards(id, type, network) })
 
     private val _status = MutableStateFlow<VaultStatus>(
         if (keyManager.isInitialized) VaultStatus.Locked(LockReason.STARTUP, biometricGate.hasValidDailySession) else VaultStatus.NeedsSetup
     )
     val status = _status.asStateFlow()
     private val _entries = MutableStateFlow<List<EntryWithDetails>>(emptyList())
-    /** Every item but PINs: those are listed by name only, in [pins]. */
+    /** Every item but PINs: those are listed by name only, in [pins]. A locked item is a covered copy ([locks]). */
     val entries = _entries.asStateFlow()
     private val _pins = MutableStateFlow<List<com.privatevault.app.pins.PinItem>>(emptyList())
     /** PINs by name and link, never the PIN itself ([readPin]). */
@@ -842,6 +855,83 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _syncSchedule.value = _syncSchedule.value?.copy(waitingOn = waiting)
         }
     }
+
+    /**
+     * The same for the lock code: which devices it waits on, and a new managing device signs the code it kept once every
+     * device can read it ([com.privatevault.app.sync.LockCodeSync.refresh]).
+     */
+    private suspend fun refreshLockCode(db: VaultDatabase) {
+        if (!_loaded.value || _pairedDevices.value.isEmpty()) return
+        val key = sessionKey?.copyOf() ?: return
+        val loaded = try { locks.load(db, key) } finally { key.fill(0) }
+        if (database !== db || _status.value !is VaultStatus.Unlocked) return
+        if (loaded.read?.signed == true)
+            runCatching { com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db) }
+        // The lists were covered by the record known then: a changed one reads them again.
+        val shown = locks.view.value
+        if (loaded.state != shown.state || loaded.waitingOn != shown.waitingOn || (loaded.read?.manages == true) != shown.manages)
+            runCatching { refresh() }
+    }
+
+    // The lock code (lock/). Every command's failure is said; none names an item.
+
+    /** Locks [ids]. [done] runs once they are, with how many. */
+    internal fun lockItems(ids: Set<String>, names: Map<String, String> = emptyMap(), done: (Int) -> Unit = {}) =
+        securedLaunch(lockText(R.string.lock_failed)) {
+            val changed = locks.lock(ids, names)
+            finishLocks(changed.size, R.plurals.lock_done)
+            done(changed.size)
+        }
+
+    /** Takes the lock off [ids]. [pass] is from the lock code, or the master password, for exactly them. */
+    internal fun unlockItems(ids: Set<String>, pass: com.privatevault.app.lock.LockPass?, done: (Int) -> Unit = {}) =
+        securedLaunch(lockText(R.string.lock_failed)) {
+            val changed = locks.unlock(ids, pass)
+            finishLocks(changed.size, R.plurals.lock_removed)
+            done(changed.size)
+        }
+
+    /** [com.privatevault.app.lock.VaultLocks.publish], here or for a lock that came from another device. */
+    private fun showLocks(lock: com.privatevault.app.lock.VaultLocks.Loaded, entries: List<EntryWithDetails>, opened: EntryWithDetails?) {
+        // Pictures already decoded for the lists must not outlive the lock.
+        if (locks.publish(lock, entries, opened)) CoverThumbnails.clear()
+    }
+
+    private suspend fun finishLocks(count: Int, text: Int) {
+        publishPasswordHistory()
+        refresh()
+        if (count > 0) notify(getApplication<Application>().resources.getQuantityString(text, count, count), StatusKind.SUCCESS)
+    }
+
+    /** Turns the lock code on, or changes it. [done] is told whether it worked. Clears [code]. */
+    internal fun setLockCode(pass: com.privatevault.app.lock.LockPass, code: CharArray, done: (Boolean) -> Unit) = viewModelScope.launch {
+        changeLockCode(done) { if (locks.setCode(pass, code)) R.string.lock_code_changed else R.string.lock_code_on }
+    }
+
+    internal fun turnOffLockCode(pass: com.privatevault.app.lock.LockPass, done: (Boolean) -> Unit) = viewModelScope.launch {
+        changeLockCode(done) { locks.turnOff(pass); R.string.lock_code_off }
+    }
+
+    internal fun setLockScramble(scramble: Boolean) = viewModelScope.launch {
+        changeLockCode({}) { locks.setScramble(scramble); null }
+    }
+
+    private suspend fun changeLockCode(done: (Boolean) -> Unit, change: suspend () -> Int?) {
+        touch()
+        val saved = runCatching {
+            val said = change()
+            val db = requireNotNull(database) { "Vault is locked" }
+            runCatching { com.privatevault.app.sync.LanSyncService.publishCredentialChanges(getApplication(), db) }
+            refresh()
+            if (said != null) notify(lockText(said), StatusKind.SUCCESS)
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            notify(it.userMessage(lockText(R.string.lock_code_failed)), StatusKind.ERROR)
+        }.isSuccess
+        done(saved)
+    }
+
+    private fun lockText(@androidx.annotation.StringRes text: Int) = getApplication<Application>().getString(text)
 
     /**
      * The managing device sets how often phones check in the background, for every device of the vault
@@ -1121,8 +1211,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             preferences.edit().putBoolean("light_mode", _lightMode.value).putBoolean("nfc_enabled", _nfcEnabled.value).commit()
         }
         if (storedOptions != options) dao().saveSettings(options.copy(lightMode = _lightMode.value, nfcEnabled = _nfcEnabled.value))
-        val identity = deviceIdentityStore.getOrCreate()
         val db = requireNotNull(database)
+        // Finishes a device identity change that starting a new group began but did not complete, before anything asks for
+        // this device's identity: the old one would join the new group as a second device that never answers.
+        val identityFinished = runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false)
+        val identity = deviceIdentityStore.getOrCreate()
         db.withTransaction {
             if (db.syncDao().membership(options.vaultId, identity.deviceId) == null) {
                 db.syncDao().upsertMembership(com.privatevault.app.data.SyncMembershipEntity.from(
@@ -1147,8 +1240,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (database === db && _status.value is VaultStatus.Unlocked)
                 com.privatevault.app.sync.SyncedSiteIconCache.open(SITE_ICON_CACHE_OWNER, icons)
         }
-        val retained = _entries.value.flatMap { it.photos }.flatMap { listOf(it.encryptedFileName, it.encryptedThumbnailFileName) }.toSet()
-        photoStore.cleanupAbandonedRestore(retained)
+        // Every photo in the vault, not only those the lists show: a locked item's are left out of its covered copy, and a
+        // file that isn't in this list is deleted.
+        // A lock while the lists loaded closed the database: then nothing is cleaned up, or known, and the next unlock does it.
+        if (sessionKey !== key || database !== db) return
+        val photos = runCatching { db.dao().allPhotos() }.getOrElse { if (database === db) throw it else return }
+        photoStore.cleanupAbandonedRestore(photos.flatMap { listOf(it.encryptedFileName, it.encryptedThumbnailFileName) }.toSet())
         // unknown-types-v1: items a restore or a join kept aside, whose type this version reads now, join the vault.
         val setAsideKey = key.copyOf()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1174,8 +1271,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.sync.SyncWindowScheduler.rearmOnOpen(getApplication())
         incomingSyncJob?.cancel()
         incomingSyncJob = viewModelScope.launch {
-            // Finishes a device identity change that a leave started but did not complete.
-            if (runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false))
+            // The rest of a new group that stopped halfway: the sync store follows the vault, without the old group.
+            if (identityFinished || runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false) ||
+                runCatching { lockedSyncStore.holdsAnotherGroup(db) }.getOrDefault(false))
                 runCatching { lockedSyncStore.publish(db) }
             completeRemovalIfNeeded(db)
             // H5: changes that arrived while locked apply right after unlock, then as soon as the sync
@@ -1250,6 +1348,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (database === db && _status.value is VaultStatus.Unlocked) {
                     publishAppearance()
                     refreshSyncScheduleGate()
+                    refreshLockCode(db)
                 }
             }
         }
@@ -1298,18 +1397,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * fingerprint prompt follows ([requestDailyBiometric]). False for a wrong password.
      */
     suspend fun turnOnFingerprintUnlock(password: CharArray): Boolean {
-        if (_checkingPassword.value || _status.value !is VaultStatus.Unlocked) { password.fill('\u0000'); return false }
-        _checkingPassword.value = true
         try {
-            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
-            val matches = try { sessionKey?.let { java.security.MessageDigest.isEqual(verified, it) } == true } finally { verified.fill(0) }
+            if (_checkingPassword.value || _status.value !is VaultStatus.Unlocked) return false
+            val matches = isMasterPassword(password)
             if (matches && _securitySettings.value.masterPasswordIntervalMs > 0) _requestDailyBiometric.value = true
             return matches
-        } catch (_: java.security.GeneralSecurityException) {
+        } catch (failure: IllegalStateException) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            notify(failure.userMessage(lockText(R.string.pins_password_failed)), StatusKind.ERROR)
             return false
         } finally {
             password.fill('\u0000')
-            _checkingPassword.value = false
         }
     }
 
@@ -1373,6 +1471,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _rejectedSyncChanges.value = 0
         // Unsaved editor changes are sealed under the vault key before it is wiped; a restored backup drops them.
         editorDrafts.lock(sessionKey, keep = reason != LockReason.RESTORED)
+        // After the draft, which asks it whether the item was locked.
+        locks.vaultLocked()
         com.privatevault.app.security.SetupLinks.vaultLocked()
         sessionKey?.fill(0)
         sessionKey = null
@@ -1418,6 +1518,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (_status.value !is VaultStatus.Unlocked) return
         sessionKey?.let(editorDrafts::keepCopy)
         val now = android.os.SystemClock.elapsedRealtime()
+        // A picker or camera that Nuvori opened is part of using the item; anything else locks it again.
+        if (!externalFlowActive) locks.closeAll()
         if (externalFlowActive) externalReturnPending = true
         val deadline = com.privatevault.app.security.backgroundLockDeadline(now, inactivityDeadline, externalFlowActive, _securitySettings.value.backgroundTimeoutMs)
         // A picker that Nuvori opened counts as time in the app: only [deadline] may lock, not the inactivity timer.
@@ -1457,25 +1559,38 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val activeDatabase = database
         if (activeDatabase != null && _status.value is VaultStatus.Unlocked) viewModelScope.launch {
             // Autofill's separate authenticated activity can save while this screen is away.
-            runCatching { activeDatabase.dao().screenEntries() }.onSuccess { current ->
-                if (database === activeDatabase && _status.value is VaultStatus.Unlocked) _entries.value = current
+            runCatching {
+                val turn = ++refreshStarted
+                val key = requireNotNull(sessionKey).copyOf()
+                val lock = try { locks.load(activeDatabase, key) } finally { key.fill(0) }
+                val current = activeDatabase.dao().screenEntries(lock.state)
+                val pinItems = activeDatabase.dao().pinItems()
+                val opened = locks.readOpened(activeDatabase)
+                if (database === activeDatabase && _status.value is VaultStatus.Unlocked && turn > refreshShown) {
+                    refreshShown = turn
+                    _entries.value = current
+                    _pins.value = pinItems
+                    showLocks(lock, current, opened)
+                }
             }
         }
     }
 
     /** Saves [entry]; [notice] replaces the usual "Note updated" (Untick all says "All unticked", as on Windows). */
     fun saveEntry(entry: VaultEntry, groupIds: Set<String>, notice: String? = null) = securedLaunch("Couldn't save that entry.") {
+        val open = locks.isOpenNow(entry.id)
         refusePin(entry.type)
         if (entry.type == com.privatevault.app.data.EntryType.AUTHENTICATOR) {
             com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod)
         }
         val existed = dao().entry(entry.id) != null
-        saveLocalEntry(entry, groupIds)
+        saveLocalEntry(entry, groupIds, open)
         refresh()
         notify(notice ?: "${entry.type.noticeName()} ${if (existed) "updated" else "saved"}", StatusKind.SUCCESS)
     }
 
     internal fun saveEntryWithPhotos(entry: VaultEntry, groupIds: Set<String>, drafts: List<DraftPhoto>) = securedLaunch("Couldn't save that entry.") {
+        val open = locks.isOpenNow(entry.id) || locks.keepDraftOpen(entry)
         val remaining = drafts.toMutableList()
         val key = requireNotNull(sessionKey).copyOf()
         var existed = false
@@ -1486,7 +1601,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod)
             }
             existed = dao().entry(entry.id) != null
-            saveLocalEntry(entry, groupIds)
+            saveLocalEntry(entry, groupIds, open)
+            // A copy of an open locked note stays open as it is saved, as an edited one does.
+            if (!existed && open) locks.showSaved(entry.id)
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val writer = com.privatevault.app.sync.LocalPhotoChangeWriter(requireNotNull(database), deviceIdentityStore,
@@ -1499,7 +1616,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 photosFailed = true
-                dropUnaddedNotePhotos(entry, groupIds, remaining.map { it.id })
+                dropUnaddedNotePhotos(entry, groupIds, remaining.map { it.id }, open || !existed)
                 notify("Entry saved, but some photos could not be added. Open the entry to add them again.", StatusKind.WARNING)
             }
         } finally {
@@ -1514,7 +1631,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * A note keeps no place for a photo that couldn't be added (spec note-photo-block.md, section 4): the note
      * is saved again without those photos' blocks, so no device shows an empty spot for them.
      */
-    private suspend fun dropUnaddedNotePhotos(entry: VaultEntry, groupIds: Set<String>, photoIds: List<String>) {
+    private suspend fun dropUnaddedNotePhotos(entry: VaultEntry, groupIds: Set<String>, photoIds: List<String>, open: Boolean) {
         if (entry.type != com.privatevault.app.data.EntryType.NOTE || photoIds.isEmpty()) return
         val note = com.privatevault.app.notes.RichNotes.load(entry)
         if (note.source != com.privatevault.app.notes.RichNoteSource.RICH) return
@@ -1522,7 +1639,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (photoIds.none { it in placed }) return
         try {
             saveLocalEntry(com.privatevault.app.notes.RichNotes.applyTo(entry,
-                com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, photoIds)), groupIds)
+                com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, photoIds)), groupIds, open)
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
         }
@@ -1642,8 +1759,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun duplicateEntry(item: EntryWithDetails) = securedLaunch("Couldn't create a copy.") {
-        val source = item.entry
+        val open = locks.isOpenNow(item.entry.id)
+        // As the vault holds it: the screen's copy of a locked item has nothing in it.
+        val source = requireNotNull(dao().entry(item.entry.id)) { "Entry is missing" }.entry
         refusePin(source.type)
+        if (!open) locks.requireOpen(source)
         require(source.type != com.privatevault.app.data.EntryType.AUTHENTICATOR) { "Add each authenticator using its own setup key." }
         val duplicate = source.copy(
             id = UUID.randomUUID().toString(),
@@ -1665,9 +1785,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteEntry(item: EntryWithDetails) = securedLaunch("Couldn't delete that entry.") {
+        // Asked first: the page closes as this starts, and its item with it.
+        val open = locks.isOpenNow(item.entry.id)
+        // Its photos too, which the screen's copy of a locked item doesn't have.
+        val stored = requireNotNull(dao().entry(item.entry.id)) { "Entry is missing" }
+        if (!open) locks.requireOpen(stored.entry)
         com.privatevault.app.sync.LocalEntryChangeWriter(requireNotNull(database), deviceIdentityStore)
-            .delete(item.entry, requireNotNull(sessionKey))
-        item.photos.forEach {
+            .delete(stored.entry, requireNotNull(sessionKey))
+        stored.photos.forEach {
             photoStore.delete(it.encryptedFileName)
             if (it.encryptedThumbnailFileName.isNotBlank()) photoStore.delete(it.encryptedThumbnailFileName)
         }
@@ -1764,7 +1889,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The photos of a locked item are part of what it holds: they change only while it is open. */
+    private suspend fun requireOpenItem(entryId: String) { dao().entryRow(entryId)?.let(locks::requireOpen) }
+
     fun addPhoto(entryId: String, uri: Uri) = securedLaunch("Couldn't add that photo.") {
+        requireOpenItem(entryId)
         val key = requireNotNull(sessionKey).copyOf()
         val id = UUID.randomUUID().toString()
         val name = "$id.vaultphoto"
@@ -1826,6 +1955,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }.getOrNull()
 
     fun deletePhoto(photo: VaultPhoto) = securedLaunch("Couldn't delete that photo.") {
+        requireOpenItem(photo.entryId)
         val key = requireNotNull(sessionKey).copyOf()
         try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1841,22 +1971,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (note.source == com.privatevault.app.notes.RichNoteSource.RICH &&
                 photo.id in com.privatevault.app.notes.RichNotes.placedPhotoIds(note.document))
                 saveLocalEntry(com.privatevault.app.notes.RichNotes.applyTo(owner.entry,
-                    com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, listOf(photo.id))), owner.groups.map { it.id }.toSet())
+                    com.privatevault.app.notes.RichNotes.withoutPhotos(note.document, listOf(photo.id))), owner.groups.map { it.id }.toSet(), open = true)
         }
         refresh()
         notify("Photo deleted", StatusKind.SUCCESS)
     }
 
+    /** A locked item's photos are read only while it is open. */
+    private fun mayShow(photo: VaultPhoto) = !locks.shutsNow(photo.entryId) || locks.isOpenNow(photo.entryId)
+
+    /** The photo's record as the vault holds it now, from the lists or the opened item. */
+    internal fun photoNow(photo: VaultPhoto): VaultPhoto? = (locks.opened.value?.takeIf { it.entry.id == photo.entryId }
+        ?: _entries.value.firstOrNull { it.entry.id == photo.entryId })?.photos?.firstOrNull { it.id == photo.id }
+
     fun loadPhoto(photo: VaultPhoto): ByteArray? = runCatching {
+        require(mayShow(photo))
         photoStore.decryptedBytes(photo.encryptedFileName, requireNotNull(sessionKey))
     }.getOrNull()
 
     fun loadThumbnail(photo: VaultPhoto): ByteArray? = runCatching {
+        require(mayShow(photo))
         val file = photo.encryptedThumbnailFileName.ifBlank { photo.encryptedFileName }
         photoStore.decryptedBytes(file, requireNotNull(sessionKey))
     }.getOrNull()
 
     fun setCoverPhoto(photo: VaultPhoto) = securedLaunch("Couldn't set the cover photo.") {
+        requireOpenItem(photo.entryId)
         val key = requireNotNull(sessionKey).copyOf()
         try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1877,6 +2017,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun transformPhoto(photo: VaultPhoto, rotateDegrees: Float = 0f, crop: com.privatevault.app.security.PhotoCrop? = null) = securedLaunch("Couldn't update that photo.") {
+        requireOpenItem(photo.entryId)
         val version = UUID.randomUUID().toString()
         val imageName = "$version.vaultphoto"
         val thumbnailName = "$version.vaultthumb"
@@ -1905,6 +2046,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val db = requireNotNull(database)
             val vaultId = requireNotNull(db.dao().settings()).vaultId
             val group = passwordChangeGroup(db, vaultId)
+            require(isMasterPassword(current)) { "That isn't your current master password. Try again." }
             // Saved before the change: if the check isn't written, the next unlock with the new password writes it.
             if (group != null) preferences.edit().putString(MASTER_PASSWORD_CHECK_OWED, vaultId).commit()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.changePassword(current, replacement) }
@@ -2279,11 +2421,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** SPEC 6.1 step 1: [password] opens this vault's key file to the open vault's key. False for a wrong password. */
     private suspend fun masterPasswordOpensVault(password: CharArray): Boolean {
-        val session = checkNotNull(sessionKey) { kitText(R.string.recovery_kit_change_failed) }
-        val verified = try {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
-        } catch (_: java.security.GeneralSecurityException) { return false }
-        return try { java.security.MessageDigest.isEqual(verified, session) } finally { verified.fill(0) }
+        checkNotNull(sessionKey) { kitText(R.string.recovery_kit_change_failed) }
+        return isMasterPassword(password)
     }
 
     /**
@@ -2444,8 +2583,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** The lock screen offers the kit only when this device has a record (SPEC 5.1). */
     internal fun lockScreenHasRecoveryKit(): Boolean = runCatching { recoveryKits.hasRecord }.getOrDefault(false)
 
-    /** The open vault behind the new password screen: the kit-opened key, its database and vault ID. */
-    private class KitResetSession(val key: ByteArray, val db: VaultDatabase, val vaultId: String, val words: List<String>) {
+    /**
+     * The open vault behind the new password screen: the kit-opened key, its database and vault ID (another one after
+     * [useOnlyThisDeviceAfterKit] started a new group). [takingOver] while that runs; [ownGroup] once it has.
+     */
+    private class KitResetSession(val key: ByteArray, val db: VaultDatabase, var vaultId: String, val words: List<String>) {
+        var takingOver = false
+        var ownGroup = false
         var timeout: Job? = null
         var watch: Job? = null
     }
@@ -2573,25 +2717,100 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun checkKitResetRole(quiet: Boolean = false) {
         val session = kitResetSession ?: return
+        if (session.takingOver) return
         if (!quiet) _kitReset.value = KitResetView(KitResetStage.CHECKING, words = session.words)
         viewModelScope.launch {
             val key = session.key.copyOf()
             val view = try {
+                // A new group that stopped halfway ([useOnlyThisDeviceAfterKit], then the app ended): finish it first.
+                runCatching { session.db.reconcileDeviceIdentity(deviceIdentityStore) }
                 com.privatevault.app.sync.UnlockedSyncApply.applyWaiting(getApplication(), session.db, key)
-                val group = passwordChangeGroup(session.db, session.vaultId, key)
-                KitResetView(KitResetStage.NEW_PASSWORD, inGroup = group != null)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (other: NotManagingDeviceException) {
-                // A switch to the managing device's new password already waits: that prompt instead.
-                val pending = try { masterPasswordState(session.db, key)?.pending } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { null }
-                if (pending != null) KitResetView(KitResetStage.SWITCH, name = pending.managerName)
-                else KitResetView(KitResetStage.NOT_MANAGING, name = other.managerName.orEmpty())
-            } catch (failure: Exception) {
-                KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+                kitResetRole(session, key)
             } finally { key.fill(0) }
-            if (kitResetSession === session) _kitReset.value = view.copy(words = session.words)
+            // A takeover that started meanwhile shows its own result.
+            if (kitResetSession === session && !session.takingOver) _kitReset.value = view
+        }
+    }
+
+    /** What the new password screen shows for this device's role now, with the changes that have applied. */
+    private suspend fun kitResetRole(session: KitResetSession, key: ByteArray): KitResetView {
+        val view = try {
+            val group = passwordChangeGroup(session.db, session.vaultId, key)
+            KitResetView(KitResetStage.NEW_PASSWORD, inGroup = group != null, ownGroup = session.ownGroup)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (other: NotManagingDeviceException) {
+            // A switch to the managing device's new password already waits: that prompt instead.
+            val pending = try { masterPasswordState(session.db, key)?.pending } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
+            if (pending != null) KitResetView(KitResetStage.SWITCH, name = pending.managerName)
+            else KitResetView(KitResetStage.NOT_MANAGING, name = other.managerName.orEmpty())
+        } catch (failure: Exception) {
+            KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+        }
+        val openConflicts = runCatching { session.db.syncDao().conflicts().any { it.resolvedAtUtc.isEmpty() } }.getOrDefault(false)
+        return view.copy(words = session.words, openConflicts = openConflicts)
+    }
+
+    /**
+     * "I no longer have [name]" and "Use only this phone" ([KitWayOut]), after their question: this device starts a group
+     * of its own with its items, as Make this the managing device does in Devices & sync, and the screen goes on to the
+     * new master password. Only here, on a vault that a Recovery Kit just opened: without the kit there is no session,
+     * and nothing outside this screen calls it. The vault stays Locked, and still opens only once Save has stored a new
+     * strong password ([saveRecoveryKitPassword]).
+     *
+     * Every step may stop (the app ends, the phone locks) and the next kit unlock goes on from there: before the vault's
+     * transaction nothing has changed, after it this device is alone in its new group, and the identity and the sync
+     * store catch up ([checkKitResetRole], [open]). The vault key and the key file aren't touched, so the kit and the old
+     * password keep opening the vault until Save.
+     */
+    internal fun useOnlyThisDeviceAfterKit() {
+        val session = kitResetSession ?: return
+        val asked = _kitReset.value ?: return
+        if (asked.busy || session.takingOver || kitWayOut(asked.stage) == KitWayOut.NONE) return
+        session.takingOver = true
+        _kitReset.value = asked.copy(busy = true, error = null)
+        viewModelScope.launch {
+            val key = session.key.copyOf()
+            val app = getApplication<Application>()
+            val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(app)
+            com.privatevault.app.sync.LanSyncService.pause(app)
+            var shown = asked.copy(busy = false, error = kitText(R.string.lost_kit_failed))
+            try {
+                // What already arrived applies first, so no change is left behind and the question is asked of the group
+                // as it is now.
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { lockedSyncStore.applyQueued(session.db, key) }
+                    kitResetRole(session, key)
+                }
+                if (kitResetSession !== session) return@launch
+                if (!kitWayOutStillAsked(asked, found)) { shown = found; return@launch }
+                // Not stopped halfway by a screen that goes away: only the end of the app can.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+                    // What could not apply, and the other side of open conflicts, goes to Recently deleted while the old
+                    // group's key still exists.
+                    lockedSyncStore.archiveUnapplied(session.db, key)
+                    val before = session.vaultId
+                    session.vaultId = session.db.startOwnGroupAfterRecoveryKit(deviceIdentityStore)
+                    session.ownGroup = true
+                    lockedSyncStore.clear()
+                    // A removal by the old group is settled with this, as in completeRemovalIfNeeded.
+                    runCatching { lockedSyncStore.removalNotice()?.takeIf { it.vaultId == before && !it.leftLocally }
+                        ?.let { lockedSyncStore.recordRemoval(it.copy(leftLocally = true)) } }
+                    runCatching { com.privatevault.app.sync.SyncWindowScheduler.carryOver(app, before, session.vaultId) }
+                    runCatching { lockedSyncStore.publish(session.db) }
+                }
+                shown = kitResetRole(session, key)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                // Started, but a later step failed: the next unlock finishes it, and the new password can be set now.
+                if (session.ownGroup) shown = kitResetRole(session, key)
+            } finally {
+                key.fill(0)
+                if (!wasPaused) com.privatevault.app.sync.LanSyncService.allowFutureSync(app)
+                session.takingOver = false
+                if (kitResetSession === session) _kitReset.value = shown
+            }
         }
     }
 
@@ -2922,7 +3141,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun exportBackup(uri: Uri, password: CharArray) = securedLaunch("Couldn't create the backup. Check your master password and the chosen location.") {
         try {
             // Authenticate before opening/truncating the chosen destination.
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
+            require(isMasterPassword(password)) { "That isn't your master password. Try again." }
             val resolver = getApplication<Application>().contentResolver
             // A copy, so a lock while the file is written can't leave parts of the vault out of it.
             val vaultKey = requireNotNull(sessionKey).copyOf()
@@ -2987,18 +3206,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val session = sessionKey ?: return null
             if (_status.value !is VaultStatus.Unlocked) return null
-            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password) }
-            val matches = try { java.security.MessageDigest.isEqual(verified, session) } finally { verified.fill(0) }
-            if (!matches) return false
+            if (!isMasterPassword(password)) return false
             if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return null
             plainExportApproval = PlainExportApproval(kind, includeCodes, session)
             return true
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: java.security.GeneralSecurityException) {
-            return false
-        } catch (_: Exception) {
-            notify("Couldn't check the master password. Try again.", StatusKind.ERROR)
+        } catch (failure: Exception) {
+            notify(failure.userMessage("Couldn't check the master password. Try again."), StatusKind.ERROR)
             return null
         } finally {
             password.fill('\u0000')
@@ -3213,7 +3428,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun turnOnDriveBackup(password: CharArray, interval: Long) = securedLaunch("Couldn't turn on Google Drive backup. Check your master password.") {
         try {
             // The backups open with this password, so it must be the master password the user knows.
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
+            require(isMasterPassword(password)) { "That isn't your master password. Try again." }
             val key = requireNotNull(sessionKey).copyOf()
             try {
                 com.privatevault.app.backup.DriveBackupRunner.turnOn(getApplication(), password, key, interval)
@@ -3353,11 +3568,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun quantity(amount: Int, noun: String) = "$amount ${if (amount == 1) noun else noun + "s"}"
 
-    private suspend fun saveLocalEntry(entry: VaultEntry, groupIds: Set<String>) {
+    /**
+     * [open]: the locked item was open when this save was asked for. The grant may end before the save gets here, as the app
+     * leaves the screen, and what was typed must not be lost for that.
+     */
+    private suspend fun saveLocalEntry(entry: VaultEntry, groupIds: Set<String>, open: Boolean = false) {
         val activeDatabase = requireNotNull(database) { "Vault is locked" }
         // WALL-1: a new other card or PIN waits until every paired device reads them, whatever screen saves it (the add
         // rows say so too). A device that doesn't would keep it aside and not show it. Editing one already here goes on.
-        if (activeDatabase.dao().entryRow(entry.id) == null) addingWaits(entry.type)?.let { throw IllegalArgumentException(it) }
+        val stored = activeDatabase.dao().entryRow(entry.id)
+        if (stored == null) addingWaits(entry.type)?.let { throw IllegalArgumentException(it) }
+        // Without the code, only whether a locked item is a favorite, its tags and its groups change.
+        else if (!open && !com.privatevault.app.lock.onlyOpenFieldsDiffer(stored, entry)) locks.requireOpen(stored)
         com.privatevault.app.sync.LocalEntryChangeWriter(activeDatabase, deviceIdentityStore)
             .save(entry, groupIds, requireNotNull(sessionKey))
         // A replaced password joins the login's previous passwords, which sync on their own.
@@ -3393,9 +3615,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _passkeyTrash.value = requireNotNull(database).passkeyTrash().summaries()
     }
 
-    /** Recently deleted as its page holds it: a PIN by name, without the PIN. */
-    private suspend fun screenTrash(dao: com.privatevault.app.data.VaultDao) =
-        dao.trash().map { if (it.type == EntryType.PIN) it.copy(entryJson = "") else it }
+    /** Recently deleted as its page holds it: names only, and a locked item by its covered name. Restore reads the row. */
+    private suspend fun screenTrash(dao: com.privatevault.app.data.VaultDao) = dao.trash().map { item ->
+        val name = if (!com.privatevault.app.lock.LockRules.canLock(item.type.name)) item.title
+            else runCatching { com.privatevault.app.sync.SyncEntryCodec.parseTrash(item.entryJson) }.getOrNull().let { kept ->
+                if (kept == null || kept.hasLockMark) com.privatevault.app.lock.LockRules.coveredName(item.type.name, item.title,
+                    kept?.primaryValue.orEmpty(), kept?.notes.orEmpty())
+                else item.title
+            }
+        item.copy(title = name, entryJson = "")
+    }
 
     /**
      * Saves a deleted passkey again with its own credential ID, as this device's next signed change of it, so every
@@ -3482,17 +3711,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         return com.privatevault.app.pins.PinStart.of(getApplication(), id, session)
     }
 
-    /**
-     * The master password check for one PIN. Wrong passwords count with the lock screen's, so its wait applies here and
-     * there; [com.privatevault.app.pins.PinCheckRules.WRONG_PASSWORDS] in a row lock the vault. A right one also makes
-     * the fingerprint key when there is none. Clears [password].
-     */
+    /** The master password check for one PIN ([checkMasterPassword]). Clears [password]. */
     internal suspend fun checkPinPassword(id: String, password: CharArray): com.privatevault.app.pins.PinPasswordResult {
+        val session = sessionKey
+        return when (val check = checkMasterPassword(password)) {
+            is com.privatevault.app.lock.MasterPasswordCheck.Right -> session
+                ?.let { com.privatevault.app.pins.PinProof.afterMasterPassword(id, it, check.proof) }
+                ?.let { com.privatevault.app.pins.PinPasswordResult.Passed(it) } ?: com.privatevault.app.pins.PinPasswordResult.NotChecked
+            is com.privatevault.app.lock.MasterPasswordCheck.Wrong -> com.privatevault.app.pins.PinPasswordResult.Wrong(check.left)
+            is com.privatevault.app.lock.MasterPasswordCheck.Wait -> com.privatevault.app.pins.PinPasswordResult.Wait(check.time)
+            com.privatevault.app.lock.MasterPasswordCheck.Locked -> com.privatevault.app.pins.PinPasswordResult.Locked
+            com.privatevault.app.lock.MasterPasswordCheck.NotChecked -> com.privatevault.app.pins.PinPasswordResult.NotChecked
+        }
+    }
+
+    /**
+     * The open vault's master password, asked for by a PIN or the lock code. Wrong passwords count with the lock
+     * screen's, so its wait applies here and there; [com.privatevault.app.pins.PinCheckRules.WRONG_PASSWORDS] in a row, for
+     * both together, lock the vault. A right one also makes the PINs' fingerprint key when there is none, and wrong lock
+     * codes start over. Clears [password].
+     */
+    private suspend fun checkMasterPassword(password: CharArray): com.privatevault.app.lock.MasterPasswordCheck {
         val app = getApplication<Application>()
         val session = sessionKey
         if (session == null || _status.value !is VaultStatus.Unlocked || _checkingPassword.value) {
             password.fill('\u0000')
-            return com.privatevault.app.pins.PinPasswordResult.NotChecked
+            return com.privatevault.app.lock.MasterPasswordCheck.NotChecked
         }
         touch()
         val failures = preferences.getInt(UNLOCK_FAILURES, 0)
@@ -3500,44 +3744,63 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             preferences.getLong(UNLOCK_FAILED_AT, 0L), System.currentTimeMillis())
         if (wait > 0) {
             password.fill('\u0000')
-            return com.privatevault.app.pins.PinPasswordResult.Wait(com.privatevault.app.security.UnlockThrottle.describe(wait))
+            return com.privatevault.app.lock.MasterPasswordCheck.Wait(com.privatevault.app.security.UnlockThrottle.describe(wait))
         }
         _checkingPassword.value = true
         try {
             val proof = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.privatevault.app.pins.PinProof.fromMasterPassword(id, session, password, keyManager)
+                com.privatevault.app.security.MasterPasswordProof.check(session, password) { keyManager.unlock(it) }
             }
             if (proof == null) {
                 preferences.edit().putInt(UNLOCK_FAILURES, (failures + 1).coerceAtMost(1000))
                     .putLong(UNLOCK_FAILED_AT, System.currentTimeMillis()).commit()
                 val left = pinMisses.wrong()
-                if (left > 0) return com.privatevault.app.pins.PinPasswordResult.Wrong(left)
+                if (left > 0) return com.privatevault.app.lock.MasterPasswordCheck.Wrong(left)
                 if (sessionKey === session) {
                     notify(app.getString(R.string.pins_locked_notice), StatusKind.WARNING)
                     lock(LockReason.MANUAL)
                 }
-                return com.privatevault.app.pins.PinPasswordResult.Locked
+                return com.privatevault.app.lock.MasterPasswordCheck.Locked
             }
             pinMisses.right()
+            locks.masterPasswordRight()
             preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).apply()
             if (sessionKey !== session || _status.value !is VaultStatus.Unlocked)
-                return com.privatevault.app.pins.PinPasswordResult.NotChecked
+                return com.privatevault.app.lock.MasterPasswordCheck.NotChecked
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(app, inPinCheck = true)
             }
-            return com.privatevault.app.pins.PinPasswordResult.Passed(proof)
+            return com.privatevault.app.lock.MasterPasswordCheck.Right(proof)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return com.privatevault.app.pins.PinPasswordResult.NotChecked
+            return com.privatevault.app.lock.MasterPasswordCheck.NotChecked
         } finally {
             password.fill('\u0000')
             _checkingPassword.value = false
         }
     }
 
-    /** One PIN, for the check in [proof], once. Null when the proof doesn't open it, the vault locked or the PIN is gone. */
-    internal suspend fun readPin(id: String, proof: com.privatevault.app.pins.PinProof): com.privatevault.app.pins.ShownPin? {
+    /**
+     * [checkMasterPassword] for everything else that asks for it while the vault is open, so no other place lets someone
+     * try passwords without end. False for a wrong one; throws an [IllegalStateException] that says why when it wasn't
+     * checked. [password] stays as it is: the caller still needs it, and wipes it.
+     */
+    private suspend fun isMasterPassword(password: CharArray): Boolean = when (val check = checkMasterPassword(password.copyOf())) {
+        is com.privatevault.app.lock.MasterPasswordCheck.Right -> true
+        is com.privatevault.app.lock.MasterPasswordCheck.Wrong -> false
+        is com.privatevault.app.lock.MasterPasswordCheck.Wait ->
+            throw IllegalStateException(getApplication<Application>().getString(R.string.pins_password_wait, check.time))
+        com.privatevault.app.lock.MasterPasswordCheck.Locked -> throw IllegalStateException(lockText(R.string.pins_locked_notice))
+        com.privatevault.app.lock.MasterPasswordCheck.NotChecked -> throw IllegalStateException(lockText(R.string.pins_password_failed))
+    }
+
+    /**
+     * One PIN, for the check in [proof], once. A locked PIN also takes the lock code's [pass], once, however the screen came
+     * here: its stored row decides. Null when one of them doesn't open it, the vault locked or the PIN is gone.
+     */
+    internal suspend fun readPin(id: String, proof: com.privatevault.app.pins.PinProof,
+        pass: com.privatevault.app.lock.LockPass? = null): com.privatevault.app.pins.ShownPin? {
         val db = database ?: return null
         val session = sessionKey ?: return null
         if (_status.value !is VaultStatus.Unlocked || !proof.open(id, session)) return null
@@ -3546,7 +3809,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             null
         }
         if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return null
-        return entry?.takeIf { it.type == EntryType.PIN }?.let { com.privatevault.app.pins.ShownPin(it.secondaryValue) }
+        if (entry == null || entry.type != EntryType.PIN || locks.shutsPin(entry) && !locks.opensPin(id, pass)) return null
+        return com.privatevault.app.pins.ShownPin(entry.secondaryValue)
     }
 
     /** Copies a PIN that was just read, as a sensitive clip that clears by itself. False when Android refused it. */
@@ -3565,20 +3829,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Adds a PIN ([id] null) or saves an edit; [pin] null keeps the saved one. [done] runs once it is saved. */
     internal fun savePin(id: String?, name: String, linkedId: String, pin: String?, done: () -> Unit) = securedLaunch("Couldn't save that PIN.") {
+        val open = id != null && locks.isOpenNow(id)
         val rules = com.privatevault.app.pins.PinRules
         // An edit may leave a longer name from another device as it is (PinStore.update).
         require(id != null || rules.nameFits(name)) { "Enter a name of up to ${rules.NAME_MAX} characters." }
         val value = pin?.let { requireNotNull(rules.normalize(it)) { "A PIN is ${rules.PIN_MIN} to ${rules.PIN_MAX} digits or letters." } }
         if (id == null) saveLocalEntry(VaultEntry(type = EntryType.PIN, title = name.trim(),
             secondaryValue = requireNotNull(value) { "Enter the PIN." }, tertiaryValue = linkedId), emptySet())
-        else com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
-            requireNotNull(sessionKey)).update(id, name.trim(), linkedId, value)
+        else {
+            if (!open) requireOpenItem(id)
+            com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
+                requireNotNull(sessionKey)).update(id, name.trim(), linkedId, value)
+        }
         done()
         refresh()
         notify("PIN saved", StatusKind.SUCCESS)
     }
 
     internal fun deletePin(id: String) = securedLaunch("Couldn't delete that PIN.") {
+        if (!locks.isOpenNow(id)) requireOpenItem(id)
         com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
             requireNotNull(sessionKey)).delete(id)
         refresh()
@@ -3600,6 +3869,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun preparePinKey() {
         pinMisses.right()
+        locks.masterPasswordRight()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(getApplication(), inPinCheck = false)
         }
@@ -3637,8 +3907,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val passkeys = syncDao.passkeySummaries()
         // PK-1: the passkey sheet's site index follows every unlock and every change; it re-reads inside its own lock.
         com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication()) { syncDao.passkeySummaries().map { it.rpId } }
-        val entries = syncDao.screenEntries()
+        val turn = ++refreshStarted
+        // The lock code first: it decides which items the lists get as covered copies.
+        val lock = requireNotNull(sessionKey).copyOf().let { key -> try { locks.load(syncDatabase, key) } finally { key.fill(0) } }
+        val entries = syncDao.screenEntries(lock.state)
         val pinItems = syncDao.pinItems()
+        val opened = locks.readOpened(syncDatabase)
         val groups = syncDao.allGroupsWithEntries().map { it.group }
         val vaultId = syncDao.settings()?.vaultId.orEmpty()
         val self = deviceIdentityStore.getOrCreate().deviceId
@@ -3669,7 +3943,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val key = requireNotNull(sessionKey).copyOf()
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.privatevault.app.sync.SyncScheduleSync.refresh(getApplication(), syncDatabase, key)?.let {
+                    // A new managing device signs the schedule it inherited here; the publish below sends it.
+                    com.privatevault.app.sync.SyncScheduleSync.refreshAndConfirm(getApplication(), syncDatabase,
+                        deviceIdentityStore, lockedSyncStore, key)?.let {
                         SyncScheduleState(it.every, lockedSyncStore.devicesWithoutSyncSchedule().orEmpty(), it.setAtMs != null)
                     }
                 }
@@ -3678,8 +3954,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (database !== syncDatabase || _status.value !is VaultStatus.Unlocked) return
         _lostManager.value = lostManager
         _passkeys.value = passkeys
-        _entries.value = entries
-        _pins.value = pinItems
+        // Not over what a later refresh shows already: an item locked meanwhile must not come back whole.
+        if (turn > refreshShown) {
+            refreshShown = turn
+            _entries.value = entries
+            _pins.value = pinItems
+            showLocks(lock, entries, opened)
+        }
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.privatevault.app.autofill.UnlockedProfileStore(getApplication()).publish(vaultId, entries.map { it.entry })
         } }
@@ -3766,15 +4047,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             require(_canHostDevicePairing.value) { "Add devices from the managing device" }
             // A new device proves the group's current password while pairing, so this phone must hold it.
             require(_masterPasswordSwitch.value == null) { "Enter the new master password first, then add the device." }
-            val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val verifiedKey = try { keyManager.unlock(password) }
-                catch (_: java.security.GeneralSecurityException) {
-                    throw IllegalArgumentException("Incorrect master password")
-                }
-                try { java.security.MessageDigest.isEqual(verifiedKey, activeKey) }
-                finally { verifiedKey.fill(0) }
-            }
-            require(matches) { "Incorrect master password" }
+            require(isMasterPassword(password)) { "Incorrect master password" }
             check(database === activeDatabase && sessionKey === activeKey && _status.value is VaultStatus.Unlocked) {
                 "Vault locked during verification. Unlock and try again."
             }
@@ -3826,12 +4099,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun joinDevicePairing(link: String, password: CharArray) {
         try {
-            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                keyManager.unlock(password)
-            }
-            try { require(java.security.MessageDigest.isEqual(verified, requireNotNull(sessionKey))) {
-                "Incorrect master password on this device"
-            } } finally { verified.fill(0) }
+            require(isMasterPassword(password)) { "Incorrect master password on this device" }
             devicePairing.join(requireNotNull(database), requireNotNull(sessionKey), link, password)
         } finally { password.fill('\u0000') }
     }
@@ -3952,7 +4220,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         is com.privatevault.app.sync.DriveConnectResult.Rejected -> notify(
                             if (plan.picked) app.getString(R.string.drive_account_move_rejected, result.signedIn, plan.expected?.email.orEmpty())
-                            else app.getString(R.string.drive_account_rejected, result.signedIn, plan.expected?.email.orEmpty()),
+                            else listOfNotNull(app.getString(R.string.drive_account_rejected, result.signedIn, plan.expected?.email.orEmpty()),
+                                lostManagerWords()).joinToString(" "),
                             StatusKind.WARNING)
                         com.privatevault.app.sync.DriveConnectResult.NoEmail ->
                             notify(app.getString(R.string.drive_account_no_email), StatusKind.WARNING)
@@ -4188,6 +4457,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             lockedSyncStore.progress().applied[mirror.localDeviceId]?.sequence ?: 0L, mirror.members, mirror.peerProgress)
     }.getOrDefault(false)
 
+    /** The managing device's name when it is another device, or null when that isn't known. */
+    private fun managingDeviceName(): String? =
+        _pairedDevices.value.firstOrNull { it.deviceId == _syncManagerDeviceId.value }?.displayName?.ifBlank { null }
+
+    /** The way out for a notice that holds because of the managing device's choice, as [lostManagerLine] on the screens. */
+    private fun lostManagerWords(): String? {
+        val hint = lostManagerHint(_pairedDevices.value.any { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
+            deviceIdentityStore.getOrCreate().deviceId, _syncManagerDeviceId.value, _lostManager.value?.deviceId)
+        val name = managingDeviceName()?.trim().orEmpty()
+        return when (hint) {
+            LostManagerHint.NONE -> null
+            LostManagerHint.MARK_AS_LOST -> if (name.isEmpty()) kitText(R.string.lost_hint_mark_unnamed) else kitText(R.string.lost_hint_mark, name)
+            LostManagerHint.TAKE_OVER -> if (name.isEmpty()) kitText(R.string.lost_hint_take_over_unnamed) else kitText(R.string.lost_hint_take_over, name)
+        }
+    }
+
     private fun resetSyncGroup(deviceId: String?, emptyItems: Boolean = false) = securedLaunch {
         if (deviceId != null) require(_canRemoveOnlyPeer.value &&
             _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId &&
@@ -4200,7 +4485,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         require(_syncConflicts.value.isEmpty()) { "Resolve sync conflicts before removing the device" }
         require(lockedSyncStore.queuedCount() == 0 && lockedSyncStore.rejectedCount() == 0 &&
             lockedSyncStore.missingPhotos().isEmpty()) {
-            "Apply or retry waiting changes and photos before removing this device"
+            // Only the managing device may have had them. If it is gone they never come: that has another way out.
+            if (deviceId != null) "Apply or retry waiting changes and photos before removing this device"
+            // A found phone whose other devices moved on waits for them the same way: removing them needs no answer.
+            else if (_syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId) kitText(R.string.lost_separate_refused)
+            else managingDeviceName()?.let { kitText(R.string.lost_leave_refused, shortDeviceName(it)) }
+                ?: kitText(R.string.lost_leave_refused_unnamed)
         }
         val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(getApplication())
         val wasManager = _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId
@@ -4255,6 +4545,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.passkeys.PasskeySiteIndexStore.wipe(getApplication())
         _securitySettings.value = requireNotNull(dao().settings())
         editorDrafts.forgetSaved()
+        // An emptied phone starts over, also with the lock code. Otherwise the code it knows keeps working.
+        if (deviceId == null && emptyItems && !wasManager) runCatching { com.privatevault.app.sync.LockCodeSync.store(getApplication()).forget() }
         refresh()
         if (deviceId == null && wasManager) notify("This device started a separate sync group and keeps its items. Your other devices stay in the old group until they leave it.", StatusKind.SUCCESS)
         else if (deviceId == null && emptyItems) notify("This device left the sync group and is empty, ready to pair again. Its items are in Recently deleted for 30 days. The managing device is told when it can be reached.", StatusKind.SUCCESS)
@@ -4321,15 +4613,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun startGroupAfterLostManager() = securedLaunch("Couldn't start the new group.") {
         val db = requireNotNull(database)
         val key = requireNotNull(sessionKey).copyOf()
+        val lostName = managingDeviceName()
+        var kept = 0
         val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(getApplication())
         com.privatevault.app.sync.LanSyncService.pause(getApplication())
         try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { lockedSyncStore.applyQueued(db, key) }
-                // What could not apply goes to Recently deleted while the old group's key still exists.
-                lockedSyncStore.archiveUnapplied(db, key)
-                db.startGroupAfterLostManager(deviceIdentityStore)
+                // What could not apply, and the other side of open conflicts, goes to Recently deleted while the old
+                // group's key still exists.
+                kept = lockedSyncStore.archiveUnapplied(db, key).keptEntries
+                val before = requireNotNull(db.dao().settings()).vaultId
+                val started = db.startGroupAfterLostManager(deviceIdentityStore)
                 lockedSyncStore.clear()
+                // How often phones check stays as it was; this phone signs it once its other devices are paired.
+                runCatching { com.privatevault.app.sync.SyncWindowScheduler.carryOver(getApplication(), before, started) }
             }
         } finally {
             key.fill(0)
@@ -4337,7 +4635,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         _securitySettings.value = requireNotNull(dao().settings())
         refresh()
-        notify("This device now manages a new group and keeps its items. Pair your other devices with it. They keep their items too.", StatusKind.SUCCESS)
+        notify(listOfNotNull(lostName?.let { kitText(R.string.lost_take_over_done, it) } ?: kitText(R.string.lost_take_over_done_unnamed),
+            com.privatevault.app.sync.RemovalArchive.Summary(kept, 0).message()).joinToString(" "), StatusKind.SUCCESS)
     }
 
     fun dismissRemovedNotice() {
@@ -4381,10 +4680,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } finally { key.fill(0) }
     }
 
-    fun resolveSyncConflict(id: String, useIncoming: Boolean, expectedVersion: String, combineNotes: Boolean = false) = securedLaunch {
+    /** [pass]: the lock code's, for the item, when either version of it is locked ([com.privatevault.app.sync.SyncConflictReview.lockedItem]). */
+    internal fun resolveSyncConflict(id: String, useIncoming: Boolean, expectedVersion: String, combineNotes: Boolean = false,
+        pass: com.privatevault.app.lock.LockPass? = null) = securedLaunch {
         val resolver = com.privatevault.app.sync.SyncConflictResolver(requireNotNull(database), deviceIdentityStore,
             lockedSyncStore.photoBlobs, getApplication())
         val key = requireNotNull(sessionKey)
+        resolver.lockedItem(id, key)?.let { locks.requirePass(setOf(it), pass) }
         // Keeping an entry against a delete signs its photos again (sealing, file reads, decryption):
         // off the main thread. The screen updates below stay on the main thread.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

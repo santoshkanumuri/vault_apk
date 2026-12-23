@@ -139,7 +139,7 @@ internal object SyncScheduleRules {
     /** Minutes between checks for [every] windows. */
     fun minutes(every: Int): Long = every * SyncWindows.PERIOD_MS / 60_000
 
-    private fun utf8Compare(a: String, b: String): Int {
+    internal fun utf8Compare(a: String, b: String): Int {
         val x = a.toByteArray(Charsets.UTF_8)
         val y = b.toByteArray(Charsets.UTF_8)
         for (i in 0 until minOf(x.size, y.size)) {
@@ -150,7 +150,7 @@ internal object SyncScheduleRules {
     }
 
     /** One JSON object and nothing after it, read strictly, as Windows reads it. */
-    private fun strictObject(json: String): JsonObject {
+    internal fun strictObject(json: String): JsonObject {
         val reader = JsonReader(java.io.StringReader(json))
         reader.setStrictness(Strictness.STRICT)
         reader.setNestingLimit(MAX_DEPTH)
@@ -160,7 +160,7 @@ internal object SyncScheduleRules {
     }
 
     /** A JSON integer written plainly (no sign, fraction or exponent), in 0..[MAX_SET_AT_MS]. */
-    private fun number(body: JsonObject, key: String): Long? {
+    internal fun number(body: JsonObject, key: String): Long? {
         val element: JsonElement = body.get(key) ?: return null
         if (!element.isJsonPrimitive || !element.asJsonPrimitive.isNumber) return null
         val text = element.asJsonPrimitive.asNumber.toString()
@@ -172,7 +172,7 @@ internal object SyncScheduleRules {
      * What serde_json refuses and Gson reads, anywhere in the payload: a lone surrogate escape (`"\ud800"`) in a name or
      * a string, and a number outside the range of a double (`1e400`).
      */
-    private fun requireSound(element: JsonElement) {
+    internal fun requireSound(element: JsonElement) {
         when {
             element.isJsonObject -> element.asJsonObject.entrySet().forEach { (name, value) ->
                 require(wellFormed(name))
@@ -188,7 +188,7 @@ internal object SyncScheduleRules {
     }
 
     /** Text whose every surrogate is part of a pair, so that it is valid UTF-8 once encoded. */
-    private fun wellFormed(text: String): Boolean {
+    internal fun wellFormed(text: String): Boolean {
         var i = 0
         while (i < text.length) {
             val c = text[i]

@@ -172,6 +172,8 @@ class LostManagerMergeTest {
             phone.leaveSyncGroup(phoneIdentity)
             assertTrue(phone.syncDao().lineage().all { it.contentDigest.length == 64 })
             LocalEntryChangeWriter(phone, phoneIdentity).save(note("edited", "Edited after leaving"), emptySet(), key)
+            // A photo isn't an edit of the item, and only the phone has it.
+            phone.dao().insertPhoto(VaultPhoto(id = "front", entryId = "moved", encryptedFileName = "front.enc", isCover = true, addedAt = 5))
             // Meanwhile the tablet renames the other item, then founds the new group from the same old group.
             tabletWriter.save(note("moved", "New title"), emptySet(), key)
             tablet.markManagerLost(tabletIdentity)
@@ -190,6 +192,9 @@ class LostManagerMergeTest {
 
             // The untouched item follows the group; the one edited after leaving is a conflict, both copies kept.
             assertEquals("New title", phone.dao().entry("moved")?.entry?.title)
+            assertEquals(listOf("front"), merged?.second?.map { it.id })
+            val photo = phone.dao().entry("moved")!!.photos.single()
+            assertEquals(Triple("front", true, 5L), Triple(photo.id, photo.isCover, photo.addedAt))
             assertEquals(1, merged?.first?.conflicts)
             assertEquals(listOf("edited"), phone.syncDao().conflicts().map { it.entityId })
             assertEquals("Edited after leaving", phone.dao().entry("edited")?.entry?.title)

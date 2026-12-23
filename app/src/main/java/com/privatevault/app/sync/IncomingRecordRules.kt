@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.lock.LockRules
 
 /**
  * Parses the decrypted `entry` and `photo` payload objects shared with Windows. Only the record ID
@@ -57,7 +58,8 @@ internal object SyncEntryCodec {
             updatedAt = o.long("updatedAt") ?: createdAt,
         )
         require(parsed.id == expectedId) { "Invalid sync entry" }
-        val entry = if (parsed.title.isBlank()) parsed.copy(title = fallbackTitle(parsed)) else parsed
+        val named = if (parsed.title.isBlank()) parsed.copy(title = fallbackTitle(parsed)) else parsed
+        val entry = named.copy(network = LockRules.markToRead(named.type.name, named.network))
         if (entry.type == EntryType.AUTHENTICATOR)
             com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm,
                 entry.totpDigits, entry.totpPeriod)

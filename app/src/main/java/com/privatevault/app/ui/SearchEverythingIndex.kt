@@ -110,6 +110,7 @@ private class SearchablePage(val page: String, val title: Int, val description: 
 private val searchablePages: List<SearchablePage> by lazy {
     listOf(
         SearchablePage(SettingsPages.SECURITY, R.string.settings_page_lock, R.string.settings_search_lock, R.string.search_words_security, NuvoriIcons.Lock),
+        SearchablePage(SettingsPages.LOCK_CODE, R.string.lock_settings_title, R.string.lock_search, R.string.lock_search_words, PinGlyphs.Padlock),
         SearchablePage(SettingsPages.WAYS_BACK_IN, R.string.wbi_title, R.string.wbi_search, R.string.wbi_search_words, NuvoriIcons.LogIn),
         SearchablePage(SettingsPages.RECOVERY_KIT, R.string.recovery_kit_title, R.string.settings_search_recovery_kit, R.string.settings_search_recovery_kit_words, NuvoriIcons.Shield),
         SearchablePage(SettingsPages.AUTOFILL, R.string.settings_page_autofill, R.string.fill_logins_and_open_codes_quickly, R.string.search_words_autofill, NuvoriIcons.Password),

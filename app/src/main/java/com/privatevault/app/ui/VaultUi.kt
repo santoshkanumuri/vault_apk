@@ -215,6 +215,11 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPhoto
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.LockSelection
+import com.privatevault.app.lock.LockState
+import com.privatevault.app.lock.VaultLocks
+import com.privatevault.app.lock.hasLockMark
 import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
 import com.privatevault.app.security.PasswordCrypto
@@ -546,7 +551,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var folderToDelete by remember { mutableStateOf<VaultGroup?>(null) }
     val listSorts = rememberListSorts()
     val pins by viewModel.pins.collectAsStateWithLifecycle()
-    val pinDesk = rememberPinDesk(viewModel)
+    val lockDesk = rememberLockDesk(viewModel)
+    val pinDesk = rememberPinDesk(viewModel, lockDesk)
+    val lockView by viewModel.locks.view.collectAsStateWithLifecycle()
+    // Select, in the notes, questions and PINs: what is ticked, null while the list opens its items.
+    var selecting by remember { mutableStateOf<LockSelection?>(null) }
     val tab = VaultTab.entries[tabIndex]
     val categoryFolders = if (tab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == tab.type }
     val selectedFolder = categoryFolders.firstOrNull { it.id == selectedFolderId }
@@ -563,6 +572,15 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     }
     val selected = entries.firstOrNull { it.entry.id == selectedId }
     val editorOpen = addType != null || editing != null
+    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
+    // A locked item stays open only while it, or its editor, is what is on screen.
+    val overItem = groupNav.showsGroups || showSettings || showPasswordHealth
+    LaunchedEffect(selectedId, editing?.id, overItem) {
+        viewModel.locks.showing(setOfNotNull(selectedId.takeUnless { overItem }, editing?.id))
+    }
+    LaunchedEffect(addType) { if (addType == null) viewModel.locks.close(VaultLocks.NEW_ITEM) }
+    val canSelect = lockView.state == LockState.ON && tab.type?.let { LockRules.canLock(it.name) } == true
+    LaunchedEffect(tabIndex, canSelect) { selecting = null }
     // Scroll positions live here, one per destination, so switching tabs or opening an item and coming back
     // returns to the same place. Expanded state inside each tab survives through the saveable state holder.
     val listStates = rememberTabListStates()
@@ -577,8 +595,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val appContext = LocalContext.current
     SyncAcknowledgementEffect(viewModel)
     MembershipNoticesEffect(viewModel)
-    MasterPasswordSwitchPrompt(viewModel)
-    ForgotMasterPasswordHost(viewModel)
     RecoveryKitOffers(viewModel)
     val navigate: (() -> Unit) -> Unit = { action ->
         if (editorOpen) pendingNavigation = action else action()
@@ -586,6 +602,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val openSettings: (String?) -> Unit = { page -> navigate {
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
+    val openDevices = { openSettings(SettingsPages.DEVICES) }
+    MasterPasswordSwitchPrompt(viewModel, openDevices)
+    ForgotMasterPasswordHost(viewModel, openDevices)
     BackupHealthEffects { openSettings("Backup and import") }
     // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it. It waits
     // until a draft kept at the last lock was offered and answered for, and until the PIN editor, which is over it, closes.
@@ -732,9 +751,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },
             onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-            switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size + pins.size, openSettings) })
+            switchBanner = { MasterPasswordSwitchBanner(viewModel, openDevices = openDevices); HomeSetupNotices(viewModel, entries.size + pins.size, openSettings) })
     }
-    var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     // Each open starts empty, with "Recently opened" and "Go to"; a second Ctrl+K only moves the field.
     val openSearch: (Boolean) -> Unit = { atTop ->
         if (!searchOpen) { searchText = ""; searchType = null }
@@ -878,10 +896,13 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         }
     }?.takeIf { it.second > 0 }
     val collectionContent: @Composable (Modifier) -> Unit = { modifier ->
-        AnimatedContent(tab, modifier, label = "destination",
-            transitionSpec = { NuvoriMotion.fadeThrough(this, reduceMotion) }) { shownTab ->
-            tabStates.SaveableStateProvider(shownTab.name) {
-                Box(Modifier.fillMaxSize()) { tabContent(shownTab) }
+        val ticks = selecting?.let { ticked -> LockTicks(ticked) { id -> selecting = selecting?.toggle(id) } }
+        CompositionLocalProvider(LocalLockTicks provides ticks) {
+            AnimatedContent(tab, modifier, label = "destination",
+                transitionSpec = { NuvoriMotion.fadeThrough(this, reduceMotion) }) { shownTab ->
+                tabStates.SaveableStateProvider(shownTab.name) {
+                    Box(Modifier.fillMaxSize()) { tabContent(shownTab) }
+                }
             }
         }
     }
@@ -898,12 +919,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             com.privatevault.app.photos.CoverRules.listed(photo.addedAt, coverSince, photo.id in coverChosen)
         }, viewModel::loadThumbnail)
     }
-    CompositionLocalProvider(LocalCoverPhotos provides coverSource, LocalPinDesk provides pinDesk) { BoxWithConstraints(Modifier.fillMaxSize().underPinEditor(pinDesk)) {
+    CompositionLocalProvider(LocalCoverPhotos provides coverSource, LocalPinDesk provides pinDesk, LocalLockDesk provides lockDesk) { BoxWithConstraints(Modifier.fillMaxSize().underPinEditor(pinDesk)) {
         val wide = maxWidth >= 840.dp
         val layers = VaultLayers(wide, item = selected != null, editor = editorOpen, search = searchOpen, health = showPasswordHealth)
         val covered = layers.listCovered || groupNav.showsGroups
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
-        val searchButton = !wide && !covered && !showSettings
+        val searchButton = !wide && !covered && !showSettings && selecting == null
         SideEffect {
             SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !groupNav.showsGroups
             SearchShortcut.buttonShown = searchButton
@@ -915,7 +936,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         Scaffold(
             modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { if (!wide) NuvoriBottomBar(tab, selectTab) }
+            bottomBar = {
+                val ticked = selecting
+                if (ticked != null) LockSelectActions(ticked, lockMarks(entries, pins, tab.type), lockDesk, viewModel) { selecting = null }
+                else if (!wide) NuvoriBottomBar(tab, selectTab)
+            }
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 // While the search sheet is open, Search is the rail's one selected item and the others close it.
@@ -925,7 +950,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.weight(1f).fillMaxHeight().searchTraversalGroup()) {
                     CompositionLocalProvider(LocalSearchButtonRoom provides (if (wide) 0.dp else SEARCH_BUTTON_ROOM)) {
                         Column(Modifier.fillMaxSize().then(if (searchOpen && wide) Modifier.clearAndSetSemantics { } else Modifier)) {
+                            val ticked = selecting
                             if (tab == VaultTab.HOME) HomeHeader(entries.size + pins.size, lockVault, Modifier.titleRowOrder())
+                            else if (ticked != null) LockSelectTitle(ticked.count(lockMarks(entries, pins, tab.type)), Modifier.titleRowOrder()) { selecting = null }
                             else VaultToolbar(
                                 screenTitle, tab.type, titleCount,
                                 addDescription = "Add ${tab.type?.label() ?: "entry"}",
@@ -934,6 +961,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                 onPasswordHealth = if (tab == VaultTab.PASSWORDS) {{ navigate { selectedId = null; showPasswordHealth = true } }} else null,
                                 onLock = lockVault,
                                 modifier = Modifier.titleRowOrder(),
+                                onSelect = if (canSelect && (titleCount?.first ?: 0) > 0) {{ selecting = LockSelection() }} else null,
                                 info = if (tab == VaultTab.PINS) SettingsInfo(stringResource(R.string.pins_title), stringResource(R.string.pins_info)) else null
                             )
                             if (wide && (tab != VaultTab.MORE && tab != VaultTab.PINS || editorOpen)) {
@@ -945,9 +973,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                         else AnimatedContent(selected?.entry?.id, Modifier.fillMaxSize(), label = "wide detail",
                                             transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                             val item = entries.firstOrNull { it.entry.id == id }
-                                            if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                                { editing = item.entry }, closeItem, Modifier.fillMaxSize(), widePane = true, openEntry = openFromItem,
-                                                openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
+                                            if (item != null) ItemOrLock(item, viewModel, active = id == selectedId, close = closeItem) { shown ->
+                                                EntryDetail(shown, viewModel, onCopySecret, onBiometricAction,
+                                                    { editing = shown.entry }, closeItem, Modifier.fillMaxSize(), widePane = true, openEntry = openFromItem,
+                                                    openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
+                                            }
                                             else EmptyDetail(Modifier.fillMaxSize())
                                         }
                                     }
@@ -995,8 +1025,10 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
                         // Another item opened from this one (a search result, a mention) starts at its top, as in the wide pane.
                         key(current.entry.id) {
-                            EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, closeItem, Modifier.fillMaxSize(), openEntry = openFromItem,
-                                openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
+                            ItemOrLock(current, viewModel, active = current.entry.id == selectedId, close = closeItem) { shown ->
+                                EntryDetail(shown, viewModel, onCopySecret, onBiometricAction, { editing = shown.entry }, closeItem, Modifier.fillMaxSize(), openEntry = openFromItem,
+                                    openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
+                            }
                         }
                     }
                 }
@@ -1026,11 +1058,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }, label = stringResource(R.string.discard)) },
             dismissButton = { TextButton(onClick = keepEditing) { Text(stringResource(R.string.keep_editing)) } })
     }
-    EditorDraftPrompts(viewModel, navigate)
-    androidx.compose.animation.AnimatedVisibility(showSettings,
+    EditorDraftPrompts(viewModel, lockDesk, navigate)
+    androidx.compose.animation.AnimatedVisibility(showSettings, Modifier.underLockItems(lockDesk),
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-        key(settingsOpenToken) {
-            SettingsDialog(viewModel, initialImportChoice,
+        CompositionLocalProvider(LocalLockDesk provides lockDesk) { key(settingsOpenToken) {
+            SettingsDialog(viewModel, initialImportChoice, lockDesk = lockDesk,
                 copyPairingLink = { value -> onCopySecret("Pairing link", value) }, initialPage = settingsPage,
                 openPasswordHealth = {
                     showSettings = false; initialImportChoice = null; settingsPage = null
@@ -1038,7 +1070,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }) {
                 showSettings = false; initialImportChoice = null; settingsPage = null
             }
-        }
+        } }
     }
     if (showScanImport) ScanImportSheet(onDismiss = { showScanImport = false },
         scanCode = { showScanImport = false; navigate { addType = EntryType.AUTHENTICATOR } },
@@ -1108,7 +1140,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         navigate { if (type == EntryType.PIN) pinDesk.add() else addType = type }
     }
     // The PIN sheet, the PIN editor and their questions, over everything else (ui/pins).
-    PinDeskWindows(pinDesk, viewModel) { id, type -> openSearchTarget(SearchTarget.Item(id, type)) }
+    CompositionLocalProvider(LocalLockDesk provides lockDesk) {
+        PinDeskWindows(pinDesk, viewModel) { id, type -> openSearchTarget(SearchTarget.Item(id, type)) }
+        // After the PINs' own windows, so the keypad for a locked PIN opens over its sheet (ui/lock).
+        LockDeskWindows(lockDesk, viewModel)
+    }
 }
 
 /** Items for one destination: filtered by type and search, sorted as chosen. Cards keep their wallet order. */
@@ -1135,7 +1171,8 @@ private fun rememberTabListStates(): Map<VaultTab, androidx.compose.foundation.l
  */
 @Composable
 private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?, addDescription: String,
-    onAdd: (() -> Unit)?, onPasswordHealth: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier, info: SettingsInfo? = null) {
+    onAdd: (() -> Unit)?, onPasswordHealth: (() -> Unit)?, onLock: () -> Unit, modifier: Modifier = Modifier, info: SettingsInfo? = null,
+    onSelect: (() -> Unit)? = null) {
     Row(modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -1152,6 +1189,14 @@ private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?
         }
         if (onPasswordHealth != null) IconButton(onClick = onPasswordHealth, modifier = Modifier.size(48.dp)) {
             Icon(NuvoriIcons.Shield, contentDescription = stringResource(R.string.password_health_title), modifier = Modifier.size(22.dp))
+        }
+        // With a large font the word would leave no room for the list's name.
+        if (onSelect != null && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f)
+            IconButton(onClick = onSelect, modifier = Modifier.size(48.dp)) {
+                Icon(TemplateIcons.Untick, contentDescription = stringResource(R.string.lock_select), modifier = Modifier.size(22.dp))
+            }
+        else if (onSelect != null) TextButton(onClick = onSelect, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.lock_select), maxLines = 1)
         }
         if (onAdd != null) FilledTonalButton(onClick = onAdd, shape = NuvoriShapes.Control,
             contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
@@ -1321,14 +1366,16 @@ internal fun EntryRowWithActions(item: EntryWithDetails, index: Int, count: Int,
     copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, modifier: Modifier = Modifier, open: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val actions = remember(item.entry) { copyActions(item.entry, copy, authenticate) }
+    val locks = LocalLockDesk.current?.viewModel?.takeIf { hasLockChoice(item.entry, it) }
     Box(modifier) {
         EntryListRow(item, index, count, open, selected = selected, includeType = includeType,
-            onLongClick = if (actions.isEmpty()) null else {{ menu = true }})
+            onLongClick = if (actions.isEmpty() && locks == null) null else {{ menu = true }})
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             actions.forEach { (label, action) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() },
                     leadingIcon = { Icon(NuvoriIcons.Copy, null, Modifier.size(18.dp)) })
             }
+            if (locks != null) LockMenuItem(item.entry, locks) { menu = false }
         }
     }
 }
@@ -1739,7 +1786,12 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         leadingIcon = { Icon(NuvoriIcons.Layers, null, Modifier.size(18.dp)) })
                     // A new note like this one, every box unticked and without its photos; nothing saves until Save.
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
-                        onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
+                        onClick = {
+                            actionsMenuExpanded = false
+                            // The copy of a locked note is locked, also while the lock code is off, and open with it.
+                            if (viewModel.locks.guards(item.entry.id, item.entry.type, item.entry.network)) viewModel.locks.copyOpened(item.entry.id)
+                            viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate(), item.entry.hasLockMark)
+                        },
                         leadingIcon = { Icon(TemplateIcons.Template, null, Modifier.size(18.dp)) })
                     // Offered when a line counts as ticked in the Notes list's "4 of 12"; a normal note save.
                     val untickedNotice = stringResource(R.string.nt_all_unticked)
@@ -1752,6 +1804,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         },
                         leadingIcon = { Icon(TemplateIcons.Untick, null, Modifier.size(18.dp)) })
                     AddPinMenuItem(item.entry) { actionsMenuExpanded = false }
+                    LockMenuItem(item.entry, viewModel) { actionsMenuExpanded = false }
                     HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
                     val danger = MaterialTheme.colorScheme.error
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = danger) },
@@ -1765,6 +1818,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (item.entry.hasLockMark) item(key = "locked") { LockedAgainChip(item.entry, viewModel) }
             // Cards use the calm wallet details (ui/cards); other cards turn over to their barcode (OtherCardsUi.kt).
             if (item.entry.type == EntryType.CARD) item(key = "wallet-card") {
                 CardWalletDetails(item, viewModel, copy, authenticate, edit, close, openEntry)
@@ -1967,7 +2021,7 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
     }
     val scope = rememberCoroutineScope()
     // The photo's record as the vault holds it now, which a tap can see a moment before this screen redraws.
-    fun newest(): VaultPhoto? = viewModel.entries.value.firstOrNull { it.entry.id == photo.entryId }?.photos?.firstOrNull { it.id == photo.id }
+    fun newest(): VaultPhoto? = viewModel.photoNow(photo)
     // One edit at a time, each starting from the picture on screen.
     fun edit(start: (VaultPhoto) -> kotlinx.coroutines.Job) {
         val current = newest() ?: return
@@ -2142,7 +2196,7 @@ private fun AutofillFormAvailability(refreshCopy: () -> Unit) {
 @Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
     copyPairingLink: (String) -> Unit = {}, initialPage: String? = null, openPasswordHealth: (() -> Unit)? = null,
-    close: () -> Unit) {
+    lockDesk: LockDesk? = null, close: () -> Unit) {
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val recoveryKit by viewModel.recoveryKit.collectAsStateWithLifecycle()
@@ -2383,6 +2437,11 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                         else -> null
                     },
                     pairedDevices = pairedDevices.count { it.status == com.privatevault.app.sync.MemberStatus.ACTIVE.name },
+                    lockCodeOn = when (viewModel.locks.view.collectAsStateWithLifecycle().value.state) {
+                        LockState.ON -> true
+                        LockState.OFF -> false
+                        LockState.UNKNOWN -> null
+                    },
                 )) { returnTo = null; page = it }
             }
             if (page == SettingsPages.APPEARANCE) {
@@ -2419,6 +2478,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
             if (page == SettingsPages.RECENTLY_DELETED) RecentlyDeletedPage(viewModel)
             if (page == SettingsPages.SIGN_INS) SignInMethodsPage(viewModel)
+            if (page == SettingsPages.LOCK_CODE) LockCodePage(viewModel, lockDesk) { returnTo = page; page = SettingsPages.DEVICES }
             if (page == "Android devices" && initialImportChoice == FirstRunChoice.FROM_PC) PairPcAfterPhoneGone()
             if (page == "Android devices") DeviceSyncSettings(viewModel, copyPairingLink,
                 joiningExisting = initialImportChoice == FirstRunChoice.JOIN, setBack = { innerBack = it })
@@ -2698,9 +2758,16 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     null -> Unit
                     ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
                         message = stringResource(R.string.pages_change_password_managing))
-                    ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
-                        message = group?.detail?.let { stringResource(R.string.pages_change_password_other, it) }
-                            ?: stringResource(R.string.pages_change_password_other_unnamed))
+                    ForgotPasswordRole.NOT_MANAGING -> {
+                        val changeThere = group?.detail?.let { stringResource(R.string.pages_change_password_other, it) }
+                            ?: stringResource(R.string.pages_change_password_other_unnamed)
+                        val lostLine = lostManagerLine(viewModel)
+                        // Once the managing device is marked as lost, only the way out is true.
+                        StatusBanner(kind = StatusKind.WARNING, message = if (lostLine == null) changeThere
+                                else if (managerMarkedLost(viewModel)) lostLine else "$changeThere $lostLine",
+                            actionLabel = if (lostLine == null) null else stringResource(R.string.lost_open_devices),
+                            onAction = { returnTo = page; page = SettingsPages.DEVICES })
+                    }
                     ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
                         message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
                 }
@@ -2926,7 +2993,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             } },
             dismissButton = { TextButton(onClick = { pendingInterval = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    if (action == "forgot") ForgotMasterPasswordDialog(viewModel, onClose = { action = null })
+    if (action == "forgot") ForgotMasterPasswordDialog(viewModel,
+        openDevices = { returnTo = page; page = SettingsPages.DEVICES }, onClose = { action = null })
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
         val mismatch = replacementConfirm.isNotEmpty() && replacement != replacementConfirm
@@ -3027,6 +3095,7 @@ private fun spokenLabel(label: String): String =
 private fun settingsPageTitle(page: String?): String = when (page) {
     null -> stringResource(R.string.settings)
     SettingsPages.SECURITY -> stringResource(R.string.settings_page_lock)
+    SettingsPages.LOCK_CODE -> stringResource(R.string.lock_settings_title)
     SettingsPages.RECOVERY_KIT -> stringResource(R.string.recovery_kit_title)
     SettingsPages.WAYS_BACK_IN -> stringResource(R.string.wbi_title)
     SettingsPages.AUTOFILL -> stringResource(R.string.settings_page_autofill)

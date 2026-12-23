@@ -8,6 +8,7 @@ package com.privatevault.app
  */
 internal object SettingsPages {
     const val SECURITY = "Security"
+    const val LOCK_CODE = "Lock code"
     const val WAYS_BACK_IN = "Ways back in"
     const val RECOVERY_KIT = "Recovery Kit"
     const val CONFIRM_INTERVAL = "Confirm interval"

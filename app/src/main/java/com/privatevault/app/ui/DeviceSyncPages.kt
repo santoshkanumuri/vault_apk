@@ -91,7 +91,7 @@ internal fun driveSyncChip(status: CloudSyncStatus, differs: Boolean): Pair<Stat
  * [DriveAccountUpdates] runs in [DeviceSyncSettings] for the whole page.
  */
 @Composable
-internal fun CloudSyncPage(viewModel: VaultViewModel) {
+internal fun CloudSyncPage(viewModel: VaultViewModel, openDevices: () -> Unit) {
     val status by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
     val checkInterval by CloudSyncRunner.checkInterval.collectAsStateWithLifecycle()
     // One Google account for the whole group (drive-account spec 5).
@@ -181,7 +181,10 @@ internal fun CloudSyncPage(viewModel: VaultViewModel) {
         }
     } else {
         // This device on another account than the group's: switching also answers a needed sign-in.
-        driveView?.takeIf { differs }?.let { DriveDiffersBanner(it, waiting, onSwitch = connect) }
+        driveView?.takeIf { differs }?.let {
+            DriveDiffersBanner(it, waiting, onSwitch = connect)
+            LostManagerNote(viewModel, openDevices = openDevices)
+        }
         if (status.needsSignIn) { if (!differs) StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.google_needs_you_to_sign_in_again),
             message = stringResource(R.string.access_was_removed_or_expired_nothing_is),
             actionLabel = if (waiting) null else stringResource(R.string.devices_layout_sign_in_again), onAction = connect) }

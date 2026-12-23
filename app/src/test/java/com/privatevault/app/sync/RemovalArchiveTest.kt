@@ -40,4 +40,19 @@ class RemovalArchiveTest {
         assertTrue(both, both.contains("1 other change (folders, passkeys or photos) could not be kept here"))
         assertTrue(RemovalArchive.Summary(1, 0).message()!!.startsWith("1 item that had not finished syncing is"))
     }
+
+    /** lock-code-v1: the kept version is locked if it or the item held here is, and only for the same kind of item. */
+    @Test fun aKeptVersionStaysLockedWhenEitherSideIs() {
+        fun mark(change: String, held: VaultEntry?): String {
+            val entry = VaultEntry(id = "n", type = EntryType.NOTE, title = "Note", network = change)
+            val row = RemovalArchive.trashRow(RemovalArchive.Candidate(operation("n", "t"), entry, emptyList()), 1, held)
+            return org.json.JSONObject(row.entryJson).optString("network")
+        }
+        fun held(network: String, type: EntryType = EntryType.NOTE) = VaultEntry(id = "n", type = type, title = "Note", network = network)
+        assertEquals("LOCKED", mark("", held("LOCKED")))
+        assertEquals("LOCKED", mark("LOCKED", held("")))
+        assertEquals("LOCKED", mark("LOCKED", null))
+        assertEquals("", mark("", held("")))
+        assertEquals("", mark("", held("LOCKED", EntryType.PIN)))
+    }
 }

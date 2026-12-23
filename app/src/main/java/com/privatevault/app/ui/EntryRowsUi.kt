@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +36,8 @@ import com.privatevault.app.data.CardKind
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.isCovered
 import com.privatevault.app.security.Totp
 
 /** Last four digits with a mask, never the full number. */
@@ -49,7 +52,8 @@ internal fun maskedCardEnding(number: String): String {
  */
 internal fun entrySubtitle(item: EntryWithDetails, includeType: Boolean = false, includeFolder: Boolean = true): String {
     val entry = item.entry
-    val detail: List<String> = when (entry.type) {
+    // A locked item says so in place of what it holds, which isn't here ([coveredCopy]).
+    val detail: List<String> = if (entry.isCovered) listOf("Locked") else when (entry.type) {
         EntryType.PASSWORD -> listOf(entry.primaryValue.ifBlank { "No username" },
             accountSiteLabel(entry)?.takeIf { !it.equals(entry.title, ignoreCase = true) }.orEmpty())
         EntryType.CARD -> listOf(if (entry.cardKind == CardKind.DEBIT) "Debit" else "Credit",
@@ -190,26 +194,28 @@ internal fun EntryListRow(
     action: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val container = if (selected) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
+    val ticks = LocalLockTicks.current?.takeIf { LockRules.canLock(item.entry.type.name) }
+    val ticked = ticks != null && item.entry.id in ticks.selection.ticked
+    val container = if (if (ticks == null) selected else ticked) scheme.primaryContainer.copy(alpha = .55f) else scheme.raised
     val passkey = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalPasskeyLogins.current
     val mostUsed = item.entry.type == EntryType.PASSWORD && item.entry.id in LocalMostUsedLogins.current
     val uses = if (trailing == null && item.entry.type == EntryType.PASSWORD) LocalUseCounts.current[item.entry.id] ?: 0 else 0
     val description = (contentDescription ?: "Open ${item.entry.type.legacyLabel()}: ${item.entry.title}") +
         (if (mostUsed) ". Most used" else "") + (if (passkey) ". Passkey saved" else "") +
-        if (uses > 0) ". Used $uses ${if (uses == 1) "time" else "times"}" else ""
+        (if (uses > 0) ". Used $uses ${if (uses == 1) "time" else "times"}" else "") + if (item.entry.isCovered) ". Locked" else ""
     Row(
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
             .clip(segmentShape(index, count))
-            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
-                pressedScale = .985f, onClick = onClick)
-            .semantics { this.contentDescription = description }
+            .tappable(onLongClick = onLongClick.takeIf { ticks == null }, onLongClickLabel = if (onLongClick != null && ticks == null) onLongClickLabel else null,
+                pressedScale = .985f, onClick = { if (ticks == null) onClick() else ticks.toggle(item.entry.id) })
+            .semantics { this.contentDescription = description; if (ticks != null) this.selected = ticked }
             .heightIn(min = 60.dp)
             .padding(start = 14.dp, end = if (action == null) 10.dp else 2.dp)
             .padding(vertical = if (action == null) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EntryLeading(item.entry)
+        if (ticks == null) EntryLeading(item.entry) else LockTickBox(ticked)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -217,6 +223,7 @@ internal fun EntryListRow(
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (item.entry.favorite) { if (item.entry.type == EntryType.NOTE) PinMark() else FavoriteMark() }
+                if (item.entry.isCovered) LockMark()
                 if (passkey) PasskeyMark()
                 // The row's description already says "Most used", so the flame stays decorative.
                 if (mostUsed) MostUsedBadge()

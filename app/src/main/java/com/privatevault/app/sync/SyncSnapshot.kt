@@ -151,6 +151,10 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
                         val epochKeys = dao.epochKeys().filter { it.vaultId == vaultId }
                         if (epochKeys.isNotEmpty() && (!checkpointed || EpochKeys.FEATURE !in joinerFeatures))
                             throw IllegalStateException("Update Nuvori on $joiner first.")
+                        // lock-code-v1: an older build would show locked items open.
+                        if (LockCodeRules.FEATURE !in joinerFeatures && (database.dao().hasLockedItems() ||
+                                LockCodeSync.read(context, database, localKey).record?.on == true))
+                            throw IllegalStateException("Update Nuvori on $joiner first. This vault uses the lock code.")
                         val contentKey = database.syncContentKey(localKey)
                         val state = if (checkpointed) {
                             val open = conflicts.filter { it.resolvedAtUtc.isEmpty() }
@@ -306,6 +310,9 @@ class SyncSnapshot(private val context: Context, private val database: VaultData
             // Appearance changes arrive in the history above without being applied; take their value.
             // Best effort: the vault is already joined, and the next appearance change corrects it.
             runCatching { AppearanceSync.adoptFromSnapshot(context, prepared.state) }
+            // The group's lock code counts now, not the one this device kept: the next refresh reads and keeps it. The
+            // count of wrong codes stays.
+            runCatching { LockCodeSync.store(context).forget() }
             // Site icons too, the same way.
             runCatching { SiteIconSync.adoptFromSnapshot(database, prepared.state) }
             // And sign-in methods: the merge of each entity's latest changes, unless a delete is the latest.

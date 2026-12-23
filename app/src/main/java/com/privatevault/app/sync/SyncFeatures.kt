@@ -74,6 +74,12 @@ internal object SyncFeatures {
     const val SYNC_SCHEDULE = SyncScheduleRules.FEATURE
 
     /**
+     * The lock code of chosen notes, questions and PINs, set by the managing device, entity type
+     * [LockCodeRules.ENTITY_TYPE]. It is written, and an item is locked, only when every other active member announced it.
+     */
+    const val LOCK_CODE = LockCodeRules.FEATURE
+
+    /**
      * This build sets aside items of an unknown type, and announces each newer item type it reads
      * ([ItemTypes.ANNOUNCED]). A newer type is written only while every other active member reads it.
      */
@@ -82,5 +88,5 @@ internal object SyncFeatures {
     /** Everything this build announces, in one list for the handshake. */
     val ANNOUNCED: List<String> = listOf(RemovalCutoff.FEATURE, APPEARANCE, SITE_ICONS, CHECKPOINT_ENROLL, SIGN_IN_METHODS,
         MERGE_JOIN, EPOCH_KEYS, HISTORY_COMPACTION, SYNC_PORTS, SYNC_REFUSAL, PHOTO_RECEIPTS, MASTER_PASSWORD, ITEM_USAGE,
-        PASSWORD_HISTORY, SYNC_SCHEDULE) + ItemTypes.ANNOUNCED
+        PASSWORD_HISTORY, SYNC_SCHEDULE, LOCK_CODE) + ItemTypes.ANNOUNCED
 }

@@ -29,9 +29,10 @@ internal object RestoreReview {
         return RestoreSyncImpact(role, active.size - 1)
     }
 
-    /** "12 items, including 3 authenticators": authenticators are items too, so they are not added on top. */
-    fun contents(items: Int, codes: Int, groups: Int, photos: Int, passkeys: Int): String {
-        val main = count(items, "item") + if (codes > 0) ", including ${count(codes, "authenticator")}" else ""
+    /** "12 items, including 3 authenticators and 2 PINs": those are items too, so they are not added on top. */
+    fun contents(items: Int, codes: Int, groups: Int, photos: Int, passkeys: Int, pins: Int = 0): String {
+        val named = listOfNotNull(count(codes, "authenticator").takeIf { codes > 0 }, count(pins, "PIN").takeIf { pins > 0 })
+        val main = count(items, "item") + if (named.isEmpty()) "" else ", including ${named.joinToString(" and ")}"
         return "The backup has $main. It also has ${count(groups, "group")}, ${count(photos, "photo")} and ${count(passkeys, "passkey")}."
     }
 

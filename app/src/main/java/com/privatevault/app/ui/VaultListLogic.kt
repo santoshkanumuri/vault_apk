@@ -55,6 +55,8 @@ internal fun searchFields(item: EntryWithDetails): List<SearchField> {
         }
         // Other cards: the name (above) and the issuer, never the number.
         EntryType.PASS -> fields += WordSearch.field(entry.network, SearchWeights.CARD_NETWORK)
+        // PINs aren't in this list (search has its own rows for them): the name only, whatever is asked.
+        EntryType.PIN -> Unit
     }
     item.groups.forEach { fields += WordSearch.field(it.name, SearchWeights.FOLDER) }
     return fields.filterNotNull()

@@ -23,8 +23,11 @@ import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.UUID
 
-/** PASS: an other card (library, gym, loyalty, transit), with the barcode on the back (WALL-1, cards/OtherCardRules.kt). */
-enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL, PASS }
+/**
+ * PASS: an other card (library, gym, loyalty, transit), with the barcode on the back (WALL-1, cards/OtherCardRules.kt).
+ * PIN: a PIN, kept out of every list the screens hold and read one at a time after a check (pins/).
+ */
+enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL, PASS, PIN }
 enum class CardKind { CREDIT, DEBIT }
 
 @Entity(tableName = "vault_settings")
@@ -210,6 +213,18 @@ interface VaultDao {
     @Transaction
     @Query("SELECT * FROM entries ORDER BY updatedAt DESC")
     suspend fun allEntries(): List<EntryWithDetails>
+
+    /** What the screens hold: every item but PINs, which they list by name only ([pinItems]). */
+    @Transaction
+    @Query("SELECT * FROM entries WHERE type != 'PIN' ORDER BY updatedAt DESC")
+    suspend fun screenEntries(): List<EntryWithDetails>
+
+    /** Every PIN by name and link. The PIN itself isn't read. */
+    @Query("SELECT id, title, tertiaryValue AS linkedId, updatedAt FROM entries WHERE type = 'PIN' ORDER BY title COLLATE NOCASE")
+    suspend fun pinItems(): List<com.privatevault.app.pins.PinItem>
+
+    @Query("SELECT * FROM entries WHERE type = 'PIN' AND tertiaryValue = :linkedId")
+    suspend fun pinsLinkedTo(linkedId: String): List<VaultEntry>
 
     @Transaction
     suspend fun importAuthenticatorAccounts(accounts: List<com.privatevault.app.security.TotpSetup>): AuthenticatorImportResult {
@@ -414,6 +429,8 @@ interface VaultDao {
 
     @Query("SELECT * FROM trash ORDER BY deletedAt DESC") suspend fun trash(): List<TrashedEntry>
     @Query("SELECT * FROM trash WHERE id = :id") suspend fun trashed(id: String): TrashedEntry?
+    @Query("SELECT * FROM trash WHERE type = 'PIN'") suspend fun trashedPins(): List<TrashedEntry>
+    @Query("UPDATE trash SET entryJson = :json WHERE id = :id") suspend fun setTrashJson(id: String, json: String)
     @Query("DELETE FROM trash WHERE id = :id") suspend fun deleteTrashRow(id: String)
 
     /** Deletes one trashed entry for good, with its previous passwords. */

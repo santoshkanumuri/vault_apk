@@ -47,6 +47,8 @@ object NoteMentions {
         EntryType.PASSWORD, EntryType.CARD, EntryType.AUTHENTICATOR, EntryType.NOTE, EntryType.QUESTION, EntryType.AUTOFILL -> true
         // Other cards are not offered yet, as on Windows (MENTION_TYPES).
         EntryType.PASS -> false
+        // PINs stay on their own page and their item's page.
+        EntryType.PIN -> false
     }
 
     /**

@@ -5,7 +5,7 @@
     <string name="plain_export_description">Move your logins or codes to another app. These files aren\'t encrypted.</string>
     <string name="plain_export_logins">Export logins (unencrypted CSV)</string>
     <string name="plain_export_codes">Export codes (unencrypted)</string>
-    <string name="plain_export_not_included">Cards, notes and other items aren\'t exported. An encrypted backup keeps everything.</string>
+    <string name="plain_export_not_included">Cards, PINs, notes and other items aren\'t exported. An encrypted backup keeps everything.</string>
 
     <string name="plain_export_logins_title">Export logins</string>
     <string name="plain_export_codes_title">Export codes</string>

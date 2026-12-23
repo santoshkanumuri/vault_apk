@@ -1645,6 +1645,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (item.entry.type != EntryType.AUTHENTICATOR) DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) },
                         onClick = { actionsMenuExpanded = false; viewModel.duplicateEntry(item); close() },
                         leadingIcon = { Icon(NuvoriIcons.Duplicate, null, Modifier.size(18.dp)) })
+                    AddPinMenuItem(item.entry) { actionsMenuExpanded = false }
                     // A new note like this one, every box unticked and without its photos; nothing saves until Save.
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
                         onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
@@ -1698,6 +1699,12 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         }
                         FieldDivider()
                         SecretRow(stringResource(R.string.password), item.entry.secondaryValue, revealed.contains("secondary"), { revealed = toggle(revealed, "secondary") }, copy, inGroup = true)
+                        LocalPinDesk.current?.let { desk ->
+                            rememberLinkedPins(viewModel, item.entry.id).forEach { pin ->
+                                FieldDivider()
+                                PinRow(pin, item.entry.title, desk, Modifier.heightIn(min = 60.dp))
+                            }
+                        }
                     }
                 }
                 // "Used 11 times · 2 on this phone, 9 on your other devices", unless "Show use counts" is off here.
@@ -1806,7 +1813,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         properties = wideDialogProperties,
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.delete_2, item.entry.title.toString())) },
-        text = { Text(stringResource(R.string.sc_delete_item_text)) },
+        text = { Text(deleteItemText(viewModel, item.entry.id)) },
         confirmButton = { DeleteButton(onClick = { viewModel.deleteEntry(item); confirmDelete = false; close() }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )

@@ -149,6 +149,9 @@ internal fun CardWalletDetails(
     val expired = group == CardGroup.EXPIRED
     val amex = securityCodeLength(displayNetwork(entry)) == 4
     val kept = entry.id in prefs.kept
+    val pinDesk = LocalPinDesk.current
+    val pins = rememberLinkedPins(viewModel, entry.id)
+    val rows = 5 + if (pinDesk == null) 0 else cardPinRowCount(pins)
 
     var numberShown by remember(entry.id) { mutableStateOf(false) }
     LaunchedEffect(numberShown) { if (numberShown) { delay(SHOWN_MS); numberShown = false } }
@@ -271,7 +274,7 @@ internal fun CardWalletDetails(
         WalletSectionTitle(stringResource(R.string.cw_details_card))
         Column(Modifier.fillMaxWidth()) {
             val digits = entry.primaryValue.filter(Char::isDigit)
-            FieldRow(0, 5, stringResource(R.string.cw_field_number), {
+            FieldRow(0, rows, stringResource(R.string.cw_field_number), {
                 if (digits.isEmpty()) NotSet()
                 else if (numberShown) Text(groupDigits(digits), fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodyLarge)
@@ -294,13 +297,13 @@ internal fun CardWalletDetails(
                     CopyButton(stringResource(R.string.cw_copy_number)) { copy(CARD_NUMBER_COPY_LABEL, entry.primaryValue) }
                 }
             }
-            FieldRow(1, 5, stringResource(R.string.cw_field_holder), {
+            FieldRow(1, rows, stringResource(R.string.cw_field_holder), {
                 if (entry.secondaryValue.isBlank()) NotSet() else Text(entry.secondaryValue, style = MaterialTheme.typography.bodyLarge)
             }) {
                 if (entry.secondaryValue.isNotBlank())
                     CopyButton(stringResource(R.string.cw_copy_holder)) { copy("Name on card", entry.secondaryValue) }
             }
-            FieldRow(2, 5, stringResource(R.string.cw_field_expiry), {
+            FieldRow(2, rows, stringResource(R.string.cw_field_expiry), {
                 if (entry.tertiaryValue.isBlank()) NotSet()
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(displayExpiry(entry.tertiaryValue), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
@@ -314,8 +317,9 @@ internal fun CardWalletDetails(
             }) {
                 if (entry.tertiaryValue.isNotBlank()) CopyButton(stringResource(R.string.cw_copy_expiry)) { copy("Expiry", entry.tertiaryValue) }
             }
-            SecurityCodeRow(entry, moment.step, moment.declined, moment.millisLeft, askForCode, hideCode, copy, authenticate)
-            FieldRow(4, 5, stringResource(R.string.cw_field_type), {
+            SecurityCodeRow(rows, entry, moment.step, moment.declined, moment.millisLeft, askForCode, hideCode, copy, authenticate)
+            if (pinDesk != null) CardPinRows(entry, pins, pinDesk, first = 4, count = rows)
+            FieldRow(rows - 1, rows, stringResource(R.string.cw_field_type), {
                 Text(listOf(stringResource(if (entry.cardKind == CardKind.DEBIT) R.string.cw_kind_debit else R.string.cw_kind_credit),
                     displayNetwork(entry).ifBlank { stringResource(R.string.cw_network_not_set) }).joinToString(", "),
                     style = MaterialTheme.typography.bodyLarge)
@@ -327,7 +331,7 @@ internal fun CardWalletDetails(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.cw_delete_title, entry.title)) },
-        text = { Text(stringResource(R.string.sc_delete_item_text)) },
+        text = { Text(deleteItemText(viewModel, entry.id)) },
         confirmButton = {
             DangerConfirmButton(stringResource(R.string.delete), onClick = { confirmDelete = false; viewModel.deleteEntry(item); close() })
         },
@@ -495,13 +499,13 @@ private fun RenewForm(item: EntryWithDetails, today: LocalDate, viewModel: Vault
 
 /** The security code row: masked, waiting for the fingerprint, shown with its countdown, or copied without showing. */
 @Composable
-private fun SecurityCodeRow(entry: VaultEntry, step: CodeStep, declined: Boolean, millisLeft: Long, ask: (Boolean) -> Unit,
+private fun SecurityCodeRow(rows: Int, entry: VaultEntry, step: CodeStep, declined: Boolean, millisLeft: Long, ask: (Boolean) -> Unit,
     hide: () -> Unit, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val dots = "•".repeat(securityCodeLength(displayNetwork(entry)))
     val label = stringResource(R.string.cw_security_code)
     val hidden = stringResource(R.string.cw_code_hidden_spoken)
-    FieldRow(3, 5, label, {
+    FieldRow(3, rows, label, {
         when {
             entry.fourthValue.isEmpty() -> NotSet()
             step == CodeStep.WAITING -> Row(verticalAlignment = Alignment.CenterVertically) {

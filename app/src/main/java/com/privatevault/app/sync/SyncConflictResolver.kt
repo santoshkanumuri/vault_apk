@@ -242,10 +242,12 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                 val otherEntry = if (other.kind == "delete") null else
                     IncomingEntryChangeApplier(database).decrypt(other.toSyncChange(), key).getJSONObject("entry")
                 val type = it.getString("type")
-                val labels = mapOf("title" to "Title",
+                // A PIN's review names its fields and never shows a value.
+                val pin = type == "PIN"
+                val labels = mapOf("title" to if (pin) "Name" else "Title",
                     "primaryValue" to if (type == "CARD") "Card number" else if (type == "PASSWORD") "Username" else "Primary value",
-                    "secondaryValue" to if (type == "PASSWORD") "Password" else if (type == "QUESTION") "Answer" else if (type == "AUTHENTICATOR") "Code setup key" else "Secondary value",
-                    "tertiaryValue" to "Third value",
+                    "secondaryValue" to if (pin) "PIN" else if (type == "PASSWORD") "Password" else if (type == "QUESTION") "Answer" else if (type == "AUTHENTICATOR") "Code setup key" else "Secondary value",
+                    "tertiaryValue" to if (pin) "Linked item" else "Third value",
                     "fourthValue" to if (type == "NOTE") "Formatting" else "Fourth value",
                     "notes" to if (type == "NOTE") "Note text" else "Notes", "tags" to "Tags", "favorite" to "Favorite",
                     "sortOrder" to "Order", "color" to "Color", "network" to "Network",

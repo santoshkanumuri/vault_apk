@@ -638,6 +638,16 @@ internal class LockedSyncStore(private val context: Context,
 
     @Synchronized fun peerProgress(deviceId: String): SyncProgress? = snapshot()?.peerProgress?.get(deviceId)
 
+    /**
+     * True when this store still holds another group than the vault: starting a new group ([startGroupAfterLostManager]
+     * and the like) stopped after its vault transaction and before [clear]. [publish] then clears it and starts over.
+     */
+    suspend fun holdsAnotherGroup(database: VaultDatabase): Boolean {
+        val held = snapshot()?.vaultId ?: return false
+        val vaultId = database.dao().settings()?.vaultId ?: return false
+        return held != vaultId
+    }
+
     suspend fun hasPendingMembership(database: VaultDatabase): Boolean {
         val mirror = snapshot() ?: return false
         if (database.dao().settings()?.vaultId != mirror.vaultId) return false
@@ -1150,6 +1160,9 @@ internal class LockedSyncStore(private val context: Context,
         retryAfterUpdate()
         missingEpochs = emptySet()
         val mirror = requireNotNull(snapshot())
+        // The vault moved to another group and this store hasn't followed yet ([holdsAnotherGroup]): nothing of the old
+        // group may enter the vault any more.
+        if (database.dao().settings()?.vaultId?.let { it != mirror.vaultId } == true) return 0
         database.withTransaction {
             val dao = database.syncDao()
             val current = dao.membershipEvents(mirror.vaultId)
@@ -1233,7 +1246,8 @@ internal class LockedSyncStore(private val context: Context,
         }
         // The vault's background Wi-Fi schedule, read now that changes and membership events applied, and kept for the
         // window alarm, which runs while the vault is locked. Never stops the pass.
-        runCatching { SyncScheduleSync.refresh(context, database, localKey) }
+        // A new managing device also signs the schedule it inherited here, sent with the publish below.
+        runCatching { SyncScheduleSync.refreshAndConfirm(context, database, AndroidDeviceIdentityStore(context), this, localKey) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         // The lock code too: kept here when it changed, and signed by a new managing device, before the publish below.
         runCatching { LockCodeSync.refresh(context, database, this, localKey) }
@@ -1254,10 +1268,11 @@ internal class LockedSyncStore(private val context: Context,
         val operations = synchronized(this) { readOperations(incoming) + readOperations(rejected) }
             .filter { it.vaultId == mirror.vaultId && runCatching { verifyIncomingOperation(mirror, it) }.isSuccess }
             .distinctBy { it.hash }
-        if (operations.isEmpty()) return RemovalArchive.Summary(0, 0)
+        val unchosen = unchosenVersions(database)
+        if (operations.isEmpty() && unchosen.isEmpty()) return RemovalArchive.Summary(0, 0)
         val contentKey = database.syncKeyring(localKey)
-        val candidates = try {
-            operations.filter { it.entityType == "entry" && it.kind == "upsert" }.mapNotNull { operation ->
+        fun read(from: List<SyncOperationEntity>): List<RemovalArchive.Candidate> =
+            from.filter { it.entityType == "entry" && it.kind == "upsert" }.mapNotNull { operation ->
                 runCatching {
                     val payload = IncomingEntryChangeApplier.decryptBytes(operation.toSyncChange(), contentKey)
                     val json = try { org.json.JSONObject(payload.toString(Charsets.UTF_8)) } finally { payload.fill(0) }
@@ -1267,9 +1282,11 @@ internal class LockedSyncStore(private val context: Context,
                         if (groups == null) emptyList() else (0 until groups.length()).map(groups::getString))
                 }.getOrNull()
             }
-        } finally { contentKey.wipe() }
-        val local = candidates.mapNotNull { database.dao().entryRow(it.operation.entityId) }.associateBy { it.id }
-        val kept = RemovalArchive.pick(candidates, local)
+        val (candidates, others) = try { read(operations) to read(unchosen) } finally { contentKey.wipe() }
+        val local = (candidates + others).mapNotNull { database.dao().entryRow(it.operation.entityId) }.associateBy { it.id }
+        // The newest waiting version of each item, and every version that lost its conflict: they don't replace each other.
+        val kept = (RemovalArchive.pick(candidates, local) + others.flatMap { RemovalArchive.pick(listOf(it), local) })
+            .distinctBy { it.operation.hash }
         database.withTransaction {
             kept.forEach { candidate ->
                 val row = RemovalArchive.trashRow(candidate, now)
@@ -1277,6 +1294,17 @@ internal class LockedSyncStore(private val context: Context,
             }
         }
         return RemovalArchive.Summary(kept.size, RemovalArchive.otherChanges(operations))
+    }
+
+    /** For each item in an open conflict, the version this device doesn't show ([ConflictCopyRules]). */
+    private suspend fun unchosenVersions(database: VaultDatabase): List<SyncOperationEntity> {
+        val sync = database.syncDao()
+        return sync.conflicts().filter { it.resolvedAtUtc.isEmpty() && it.entityType == "entry" }.flatMap { conflict ->
+            val sides = sync.operationsByHashes(listOf(conflict.localChangeHash, conflict.remoteChangeHash))
+            val keep = ConflictCopyRules.unchosen(sides.associate { it.hash to RecordVersion.parse(it.recordVersionJson) },
+                sync.recordState(conflict.entityType, conflict.entityId)?.let { RecordVersion.parse(it.recordVersionJson) })
+            sides.filter { it.hash in keep }
+        }
     }
 
     /** Returns null when the change must wait or was set aside; the loop then moves on. */

@@ -320,6 +320,10 @@ abstract class SyncDao {
     @Query("SELECT * FROM sync_lineage")
     abstract suspend fun lineage(): List<SyncLineageEntity>
 
+    /** The group this device's vault came from ([lineage]), or null. */
+    @Query("SELECT fromVaultId FROM sync_lineage LIMIT 1")
+    abstract suspend fun lineageVaultId(): String?
+
     @Query("DELETE FROM sync_lineage")
     abstract suspend fun clearLineage()
 

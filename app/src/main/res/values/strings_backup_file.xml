@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- After an encrypted backup was exported to a file: what is known about that file (BackupFile.kt). The errors stay under 160 characters. -->
+<resources>
+    <string name="backup_file_unfinished">The backup wasn\'t finished, so that file won\'t open. Export it again.</string>
+    <string name="backup_file_leftover">The older file wasn\'t fully replaced, so this backup won\'t open. Export it again under a new name.</string>
+    <!-- Not an error: the file was written, but a storage app such as Google Drive may show it only later. -->
+    <string name="backup_file_unconfirmed">The backup was written, but Nuvori couldn\'t read it back to check it. The storage app may still be uploading it. To be sure, export one to this phone too.</string>
+</resources>

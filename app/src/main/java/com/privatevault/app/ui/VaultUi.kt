@@ -195,6 +195,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatevault.app.data.EntryType
+import com.privatevault.app.groups.GroupPlace
 import com.privatevault.app.notes.LinkConfirmDialog
 import com.privatevault.app.notes.LocalNoteMentions
 import com.privatevault.app.notes.RichNoteFallbackNotice
@@ -218,6 +219,7 @@ import com.privatevault.app.autofill.AutofillProfile
 import com.privatevault.app.autofill.autofillProfile
 import com.privatevault.app.security.PasswordCrypto
 import com.privatevault.app.security.LoginSource
+import com.privatevault.app.security.SetupLinks
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
@@ -507,6 +509,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val vaultLoaded by viewModel.loaded.collectAsStateWithLifecycle()
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     // Passwords: websites, Android apps or both. Here, so the count beside the title follows it.
     var loginSource by rememberSaveable { mutableStateOf(LoginSource.ALL) }
@@ -523,7 +526,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     var editing by viewModel.editorDrafts.editing
     var addType by viewModel.editorDrafts.adding
     var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var showGroups by remember { mutableStateOf(false) }
+    // The Groups pages: where the user is in them, and the way back. Their scroll places outlive the pages (GroupsUi.kt).
+    val groupNav = rememberGroupNav()
+    val groupPages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val plainGroups = remember(groups) { groups.filter { it.folderType == null } }
+    val membersOfGroups = remember(entries) { lazy { groupMembers(entries) } }
     var initialImportChoice by remember { mutableStateOf(firstRunChoice.takeIf { it != FirstRunChoice.NEW }) }
     var showSettings by remember { mutableStateOf(initialImportChoice != null) }
     var settingsPage by remember { mutableStateOf<String?>(null) }
@@ -580,13 +587,16 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
     BackupHealthEffects { openSettings("Backup and import") }
-    // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it.
-    val setupLinkWaiting by com.privatevault.app.security.SetupLinks.requested.collectAsStateWithLifecycle()
-    LaunchedEffect(setupLinkWaiting) {
-        if (setupLinkWaiting && com.privatevault.app.security.SetupLinks.waiting(android.os.SystemClock.elapsedRealtime()) &&
-            !(addType == EntryType.AUTHENTICATOR && editing == null))
+    // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it. It waits
+    // until a draft kept at the last lock was offered and answered for, and until the PIN editor, which is over it, closes.
+    val setupLink by SetupLinks.requested.collectAsStateWithLifecycle()
+    val draftsSettled = viewModel.editorDrafts.settled
+    val addsPin = pinDesk.editing != null
+    LaunchedEffect(setupLink, draftsSettled, addsPin) {
+        if (setupLink != SetupLinks.NONE && draftsSettled && !addsPin && !(addType == EntryType.AUTHENTICATOR && editing == null) &&
+            SetupLinks.pickUp(android.os.SystemClock.elapsedRealtime()) != null)
             navigate {
-                showSettings = false; searchOpen = false; showGroups = false; showQuickAdd = false; showScanImport = false
+                showSettings = false; searchOpen = false; groupNav.clear(); showQuickAdd = false; showScanImport = false
                 selectedId = null; addType = EntryType.AUTHENTICATOR
             }
     }
@@ -633,12 +643,61 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             openSettings("Android devices")
         } else { SyncRequests.request(); viewModel.syncDevicesNow() }
     }
-    BackHandler(enabled = !showSettings && !showGroups && !editorOpen && (selectedId != null || tab != VaultTab.HOME)) {
-        if (selectedId != null) selectedId = null
+    // Groups can be opened over any destination, and an item opened from one shows in its own destination, where wide
+    // layouts have its list. One step back leads to the group again, and out of groups to where they were opened.
+    val showTab: (Int) -> Unit = { index ->
+        if (index != tabIndex) { tabIndex = index; selectedFolderId = null; selectedTag = null }
+    }
+    val groupsBack: () -> Unit = {
+        groupNav.back { place ->
+            when (place) {
+                GroupPlace.All -> true
+                is GroupPlace.Group -> plainGroups.any { it.id == place.id }
+                is GroupPlace.Item -> entries.any { it.entry.id == place.id }
+            }
+        }?.let(showTab)
+        selectedId = (groupNav.place as? GroupPlace.Item)?.id
+        // Still inside groups, an item shows in its own destination, as when it was opened.
+        if (groupNav.inGroups) entries.firstOrNull { it.entry.id == selectedId }?.let { showTab(tabFor(it.entry.type).ordinal) }
+    }
+    val closeItem: () -> Unit = {
+        if (selectedId != null && (groupNav.place as? GroupPlace.Item)?.id == selectedId) groupsBack() else selectedId = null
+    }
+    val openGroups: () -> Unit = { navigate { groupNav.openAll(selectedId, tabIndex) } }
+    val openGroup: (String) -> Unit = { id -> navigate { groupNav.openGroup(id, selectedId, tabIndex) } }
+    val openGroupItem: (String) -> Unit = { id ->
+        // The page can still be tapped while it slides away: only the first tap counts.
+        if (groupNav.showsGroups) entries.firstOrNull { it.entry.id == id }?.let { item ->
+            groupNav.openItem(id, tabIndex)
+            showTab(tabFor(item.entry.type).ordinal)
+            selectedId = id
+            viewModel.markOpened(id)
+        }
+    }
+    // An item opened from another item's page (a mention): Back still leads to the group.
+    val openFromItem: (String) -> Unit = { id -> navigate { groupNav.switchItem(id); selectedId = id; viewModel.markOpened(id) } }
+    // Another item or destination on screen leaves groups, however it was opened.
+    LaunchedEffect(selectedId, groupNav.trail) {
+        (groupNav.place as? GroupPlace.Item)?.let { if (it.id != selectedId) groupNav.clear() }
+    }
+    // An item opened from a group and then deleted elsewhere: back to the group, not to a list the user never opened.
+    LaunchedEffect(entries, vaultLoaded, groupNav.trail) {
+        val item = groupNav.place as? GroupPlace.Item ?: return@LaunchedEffect
+        if (vaultLoaded && item.id == selectedId && entries.none { it.entry.id == item.id }) groupsBack()
+    }
+    val keptPages = remember { HashSet<String>() }
+    LaunchedEffect(groupNav.trail) {
+        val keys = groupNav.pageKeys
+        (keptPages - keys).forEach(groupPages::removeState)
+        keptPages.clear()
+        keptPages += keys
+    }
+    BackHandler(enabled = !showSettings && !groupNav.showsGroups && !editorOpen && (selectedId != null || tab != VaultTab.HOME)) {
+        if (selectedId != null) closeItem()
         else selectTab(VaultTab.HOME.ordinal)
     }
     val editorContent: @Composable () -> Unit = {
-        if (editorOpen) key(addType, editing?.id) {
+        if (editorOpen) key(addType, editing?.id, viewModel.editorDrafts.restores) {
             val editorType = addType ?: editing!!.type
             val editorGroups = entries.firstOrNull { it.entry.id == editing?.id }?.groups?.map { it.id }?.toSet()
                 ?: setOfNotNull(selectedFolder?.id)
@@ -649,7 +708,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 editing = null; addType = null
             }
             if (editorType == EntryType.AUTHENTICATOR)
-                AuthenticatorEditor(editing, groups.filter { it.folderType == null }, editorGroups, viewModel, dismiss, save)
+                AuthenticatorEditor(editing, plainGroups, editorGroups, viewModel, dismiss, save)
             else if (editorType == EntryType.CARD) CardEditor(editing, groups, editorGroups, viewModel, dismiss, save)
             else EntryEditor(editing, editorType, groups, editorGroups, viewModel, dismiss, save)
         }
@@ -666,7 +725,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val homeContent: @Composable (Modifier) -> Unit = { modifier ->
         HomeScreen(entries, selectEntry, openCategory, modifier,
             passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
-            groupCount = groups.count { it.folderType == null }, openGroups = { showGroups = true },
+            groupCount = plainGroups.size, openGroups = openGroups,
             signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
             pinCount = pins.size, openPins = { openCategory(EntryType.PIN) },
             sync = homeSync, membershipNotice = membershipNotice,
@@ -698,14 +757,20 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         searchOpen = false
         when (target) {
             is SearchTarget.Item -> navigate {
-                val itemTab = tabFor(target.type).ordinal
-                if (itemTab != tabIndex) { tabIndex = itemTab; selectedFolderId = null; selectedTag = null }
+                groupNav.clear()
+                showTab(tabFor(target.type).ordinal)
                 selectedId = target.id
                 viewModel.markOpened(target.id)
+            }
+            is SearchTarget.Group -> navigate {
+                groupNav.clear()
+                groupNav.openGroup(target.id, selectedId, tabIndex)
             }
             is SearchTarget.Folder -> navigate {
                 tabIndex = tabFor(target.type).ordinal
                 selectedId = null; selectedFolderId = target.id; selectedTag = null
+                // Search opened from a tag can lie over a login opened from Password health.
+                showPasswordHealth = false
             }
             is SearchTarget.Passkey, is SearchTarget.SignIn, is SearchTarget.Help -> navigate {
                 SearchReveal.target = target
@@ -724,10 +789,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     }
     val searchGoTo: (SearchGoTo) -> Unit = { place ->
         searchOpen = false
+        val goToTab: (VaultTab) -> Unit = { showPasswordHealth = false; selectTab(it.ordinal) }
         when (place) {
-            SearchGoTo.CARDS -> selectTab(VaultTab.CARDS.ordinal)
-            SearchGoTo.CODES -> selectTab(VaultTab.AUTHENTICATOR.ordinal)
-            SearchGoTo.NOTES -> selectTab(VaultTab.NOTES.ordinal)
+            SearchGoTo.CARDS -> goToTab(VaultTab.CARDS)
+            SearchGoTo.CODES -> goToTab(VaultTab.AUTHENTICATOR)
+            SearchGoTo.NOTES -> goToTab(VaultTab.NOTES)
             SearchGoTo.SIGN_INS -> openSettings("Sign-ins")
             SearchGoTo.PASSKEYS -> openSettings("Passkeys")
             SearchGoTo.SETTINGS -> openSettings(null)
@@ -755,6 +821,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         SearchEverythingPanel(index, searchText, { searchText = it }, searchType, { searchType = it }, searchFrom, atTop,
             onOpen = openSearchTarget, onGoTo = searchGoTo, onClose = closeSearch, modifier = modifier, copy = onCopySecret)
     }
+    // A folder on an item's page opens its list with the folder chosen, as search does.
+    val openFolder: (VaultGroup) -> Unit = { folder -> folder.folderType?.let { openSearchTarget(SearchTarget.Folder(folder.id, it)) } }
     // Leaving Settings, however it closes, drops a passkey, site or answer search was about to show there.
     LaunchedEffect(showSettings) { if (!showSettings) SearchReveal.target = null }
     // A locked vault forgets it too, and the keys stop opening search.
@@ -777,7 +845,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 otherCardsWaiting = remember(entries) { OtherCardRules.waitingLine(viewModel.devicesWithoutOtherCards()) },
                 onAddOther = { navigate { addType = EntryType.PASS } },
             )
-            VaultTab.MORE -> MoreScreen(groups.count { it.folderType == null }, entries, { showGroups = true },
+            VaultTab.MORE -> MoreScreen(plainGroups.size, entries, openGroups,
                 { selectTab(VaultTab.QUESTIONS.ordinal) }, { selectTab(VaultTab.NOTES.ordinal) },
                 { selectTab(VaultTab.AUTOFILL.ordinal) }, { openSettings(null) },
                 devices = { openSettings("Android devices") }, passkeys = { openSettings("Passkeys") },
@@ -832,11 +900,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     }
     CompositionLocalProvider(LocalCoverPhotos provides coverSource, LocalPinDesk provides pinDesk) { BoxWithConstraints(Modifier.fillMaxSize().underPinEditor(pinDesk)) {
         val wide = maxWidth >= 840.dp
-        val covered = !wide && (editorOpen || selected != null || searchOpen) || showPasswordHealth
+        val layers = VaultLayers(wide, item = selected != null, editor = editorOpen, search = searchOpen, health = showPasswordHealth)
+        val covered = layers.listCovered || groupNav.showsGroups
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
-        val searchButton = !wide && !covered && !showSettings && !showGroups
+        val searchButton = !wide && !covered && !showSettings
         SideEffect {
-            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !showGroups
+            SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !groupNav.showsGroups
             SearchShortcut.buttonShown = searchButton
             if (pinDesk.editing != null) SearchShortcut.available = false
         }
@@ -877,8 +946,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                                             transitionSpec = { NuvoriMotion.sharedAxis(this, true, slide, reduceMotion) }) { id ->
                                             val item = entries.firstOrNull { it.entry.id == id }
                                             if (item != null) EntryDetail(item, viewModel, onCopySecret, onBiometricAction,
-                                                { editing = item.entry }, { selectedId = null }, Modifier.fillMaxSize(), widePane = true, openEntry = selectEntry,
-                                                openTag = searchForTag)
+                                                { editing = item.entry }, closeItem, Modifier.fillMaxSize(), widePane = true, openEntry = openFromItem,
+                                                openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
                                             else EmptyDetail(Modifier.fillMaxSize())
                                         }
                                     }
@@ -899,24 +968,23 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
         }
-        SearchEverythingOverlay(searchOpen && !wide) { searchPanel(false, Modifier.fillMaxSize().safeDrawingPadding()) }
         // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
-        PasswordHealthOverlay(showPasswordHealth, covered = !wide && (editorOpen || selected != null), viewModel,
+        PasswordHealthOverlay(showPasswordHealth, covered = layers.healthCovered || groupNav.showsGroups, viewModel,
             openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
-        androidx.compose.animation.AnimatedVisibility(!wide && selected != null && !editorOpen,
+        androidx.compose.animation.AnimatedVisibility(layers.itemShown,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-            androidx.activity.compose.PredictiveBackHandler(enabled = !wide && selected != null && !editorOpen) { progress ->
+            androidx.activity.compose.PredictiveBackHandler(enabled = layers.itemTakesBack && !groupNav.showsGroups) { progress ->
                 try {
                     progress.collect { backProgress = it.progress }
-                    selectedId = null
+                    closeItem()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     backProgress = 0f
                     throw cancelled
                 }
             }
             LaunchedEffect(Unit) { backProgress = 0f }
-            Surface(Modifier.fillMaxSize().graphicsLayer {
+            Surface(Modifier.fillMaxSize().then(if (layers.itemCovered || groupNav.showsGroups) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer {
                 val p = backProgress
                 translationX = p * 48.dp.toPx()
                 scaleX = 1f - p * .06f; scaleY = 1f - p * .06f
@@ -925,39 +993,40 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item
-                        EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, { selectedId = null }, Modifier.fillMaxSize(), openEntry = selectEntry,
-                            openTag = searchForTag)
+                        // Another item opened from this one (a search result, a mention) starts at its top, as in the wide pane.
+                        key(current.entry.id) {
+                            EntryDetail(current, viewModel, onCopySecret, onBiometricAction, { editing = current.entry }, closeItem, Modifier.fillMaxSize(), openEntry = openFromItem,
+                                openTag = searchForTag, openGroup = openGroup, openFolder = openFolder)
+                        }
                     }
                 }
             }
         }
+        // Over the item page: a tag there opens search, and Back returns to the item (VaultLayers).
+        SearchEverythingOverlay(layers.searchShown) { searchPanel(false, Modifier.fillMaxSize().safeDrawingPadding()) }
         androidx.compose.animation.AnimatedVisibility(!wide && editorOpen,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
             movableEditor(editorContent)
         }
+        androidx.compose.animation.AnimatedVisibility(groupNav.showsGroups,
+            enter = NuvoriMotion.enter(!groupNav.steppedBack, slide, reduceMotion),
+            exit = NuvoriMotion.exit(!groupNav.steppedBack, slide, reduceMotion)) {
+            GroupPages(groupNav, tabIndex, plainGroups, entries, membersOfGroups.value, groupPages, viewModel, onCopySecret,
+                onBiometricAction, openGroupItem, groupsBack)
+        }
     } }
     pendingNavigation?.let { action ->
-        AlertDialog(onDismissRequest = { pendingNavigation = null },
+        // Drops a setup link that asked, too: it must not fill a later Add code. Tapping it on the site again asks again.
+        val keepEditing = { pendingNavigation = null; SetupLinks.clear() }
+        AlertDialog(onDismissRequest = keepEditing,
             title = { Text(stringResource(R.string.discard_this_draft)) },
             text = { Text(stringResource(R.string.your_unsaved_changes_will_be_lost)) },
             confirmButton = { DeleteButton(onClick = {
                 editing = null; addType = null; pendingNavigation = null; action()
             }, label = stringResource(R.string.discard)) },
-            dismissButton = { TextButton(onClick = { pendingNavigation = null }) { Text(stringResource(R.string.keep_editing)) } })
+            dismissButton = { TextButton(onClick = keepEditing) { Text(stringResource(R.string.keep_editing)) } })
     }
-    EditorDraftPrompts(viewModel)
-    androidx.compose.animation.AnimatedVisibility(showGroups,
-        enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-        GroupManager(
-            groups = groups.filter { it.folderType == null },
-            entries = entries,
-            viewModel = viewModel,
-            copy = onCopySecret,
-            authenticate = onBiometricAction,
-            openEntry = { id -> showGroups = false; selectEntry(id) },
-            close = { showGroups = false }
-        )
-    }
+    EditorDraftPrompts(viewModel, navigate)
     androidx.compose.animation.AnimatedVisibility(showSettings,
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {
@@ -1564,11 +1633,12 @@ private fun CompactCardAction(label: String, accessibleLabel: String? = null, ac
 
 @Composable
 internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit, edit: () -> Unit, close: () -> Unit, modifier: Modifier, widePane: Boolean = false, openEntry: (String) -> Unit = {},
-    openTag: ((String) -> Unit)? = null) {
+    openTag: ((String) -> Unit)? = null, openGroup: ((String) -> Unit)? = null, openFolder: ((VaultGroup) -> Unit)? = null) {
     val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
     var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var selectedPhoto by remember { mutableStateOf<VaultPhoto?>(null) }
+    // Only the open photo's id: Rotate, Crop, Set as cover and sync change its record, so the viewer gets the current one.
+    var openPhotoId by remember(item.entry.id) { mutableStateOf<String?>(null) }
     var showingPhotos by remember(item.entry.id) { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (viewModel.pickerReturned(PickerAction.PHOTO, uri) && uri != null) viewModel.addPhoto(item.entry.id, uri) else viewModel.touch()
@@ -1601,6 +1671,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
     // Mentions: what a note's chips open, and the notes that mention this item (NoteMentionsDetailUi.kt).
     val mentionLinks = rememberNoteMentionLinks(vaultEntries, viewModel, openEntry)
     val mentionedIn = rememberMentionedIn(item.entry.id, vaultEntries)
+    val itemGroups = remember(item.groups) { groupsByName(item.groups.filter { it.folderType == null }) }
+    var choosingGroups by rememberSaveable(item.entry.id) { mutableStateOf(false) }
     val detailContent: @Composable (PaddingValues) -> Unit = { contentPadding ->
     pendingLink?.let { link -> LinkConfirmDialog(link) { pendingLink = null } }
     Column(Modifier.fillMaxSize().padding(contentPadding).background(MaterialTheme.colorScheme.background)) {
@@ -1662,6 +1734,9 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                     if (item.entry.type != EntryType.AUTHENTICATOR) DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) },
                         onClick = { actionsMenuExpanded = false; viewModel.duplicateEntry(item); close() },
                         leadingIcon = { Icon(NuvoriIcons.Duplicate, null, Modifier.size(18.dp)) })
+                    DropdownMenuItem(text = { Text(stringResource(if (itemGroups.isEmpty()) R.string.groups_add_to_group else R.string.groups_title)) },
+                        onClick = { actionsMenuExpanded = false; choosingGroups = true },
+                        leadingIcon = { Icon(NuvoriIcons.Layers, null, Modifier.size(18.dp)) })
                     // A new note like this one, every box unticked and without its photos; nothing saves until Save.
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
                         onClick = { actionsMenuExpanded = false; viewModel.editorDrafts.addNoteFrom(item.entry.title, note.document.asTemplate()) },
@@ -1777,7 +1852,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                             item.groups.map { it.id }.toSet())
                     },
                     onLink = { pendingLink = it },
-                    photo = { id -> NoteInlinePhoto(item.photos.firstOrNull { it.id == id }, viewModel) { selectedPhoto = it } })
+                    photo = { id -> NoteInlinePhoto(item.photos.firstOrNull { it.id == id }, viewModel) { openPhotoId = it.id } })
             }
             // Photos placed in a note's text show there; the strip keeps the rest.
             val placed = if (note?.source == RichNoteSource.RICH) RichNotes.placedPhotoIds(note.document).toSet() else emptySet()
@@ -1796,7 +1871,7 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(stripPhotos.sortedByDescending { it.isCover }, key = { it.id }) { photo ->
-                            EncryptedPhoto(photo, viewModel) { selectedPhoto = photo }
+                            EncryptedPhoto(photo, viewModel) { openPhotoId = photo.id }
                         }
                     }
                 }
@@ -1806,10 +1881,20 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                 item { SectionTitle(stringResource(R.string.notes)) }
                 item { PlainRow(stringResource(R.string.additional_details), item.entry.notes) }
             }
-            // Folders and groups are labels that open nothing; a tag opens search with the tag typed in.
-            if (item.groups.isNotEmpty()) {
-                item { SectionTitle(if (item.entry.type == EntryType.CARD) "Groups" else "Folders and groups") }
-                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { item.groups.forEach { GroupLabel(it.name) } } }
+            // A group opens its page, a folder its list, and a tag opens search with the tag typed in.
+            if (itemGroups.isNotEmpty()) {
+                item { SectionTitle(stringResource(R.string.groups_title)) }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemGroups.forEach { group -> GroupChip(group.name, openGroup?.let { open -> { open(group.id) } }) }
+                    ChangeGroupsChip { choosingGroups = true }
+                } }
+            }
+            val folders = item.groups.filter { it.folderType != null }
+            if (folders.isNotEmpty()) {
+                item { SectionTitle(stringResource(R.string.groups_folder)) }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    folders.forEach { folder -> FolderChip(folder.name, openFolder?.let { open -> { open(folder) } }) }
+                } }
             }
             val tagLabels = com.privatevault.app.notes.NotebookList.tags(item.entry.tags)
             if (tagLabels.isNotEmpty()) {
@@ -1834,8 +1919,12 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
         confirmButton = { DeleteButton(onClick = { viewModel.deleteEntry(item); confirmDelete = false; close() }) },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
-    selectedPhoto?.let { photo -> PhotoViewer(photo, viewModel, { selectedPhoto = null }) }
+    val openPhoto = com.privatevault.app.photos.ViewerRules.shown(item.photos, openPhotoId) { it.id }
+    if (openPhoto != null) PhotoViewer(openPhoto, viewModel, { openPhotoId = null })
+    // A photo deleted elsewhere closes the viewer for good, so it can't open by itself later.
+    else if (openPhotoId != null) LaunchedEffect(openPhotoId) { openPhotoId = null }
     if (showingPhotos) ShowPhotos(item.photos, viewModel) { showingPhotos = false }
+    if (choosingGroups) ItemGroupsSheet(item, viewModel) { choosingGroups = false }
 }
 
 @Composable
@@ -1855,32 +1944,40 @@ private fun EncryptedPhoto(photo: VaultPhoto, viewModel: VaultViewModel, open: (
 
 @Composable
 internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: () -> Unit) {
-    var revision by remember { mutableIntStateOf(0) }
-    var cropping by remember { mutableStateOf(false) }
+    // A new picture (its file name changes with every Rotate and Crop) starts fitted, with cropping over.
+    var cropping by remember(photo.encryptedFileName) { mutableStateOf(false) }
     var crop by remember { mutableStateOf(com.privatevault.app.security.PhotoCrop()) }
     var edgeControls by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // A cover from before covers in lists, on a note, contact details or a security question: Show in lists.
     val viewerEntries by viewModel.entries.collectAsStateWithLifecycle()
     val viewerContext = LocalContext.current
     val coverType = viewerEntries.firstOrNull { it.entry.id == photo.entryId }?.entry?.type
     val coverWaits = coverType != null && com.privatevault.app.photos.CoverRules.showsCover(coverType.name) &&
         CoverListSetting.waits(viewerContext, photo)
-    val bytes = remember(photo.id, revision) { viewModel.loadPhoto(photo) }
+    val bytes = remember(photo.id, photo.encryptedFileName) { viewModel.loadPhoto(photo) }
     val bitmap = remember(bytes) { bytes?.let { runCatching { decodePhoto(it, 4096) }.getOrNull() } }
     DisposableEffect(bytes) { onDispose { bytes?.fill(0) } }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var scale by remember(photo.encryptedFileName) { mutableFloatStateOf(1f) }
+    var offset by remember(photo.encryptedFileName) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val transformState = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 5f)
         offset += pan
     }
     val scope = rememberCoroutineScope()
-    fun transform(rotation: Float = 0f, region: com.privatevault.app.security.PhotoCrop? = null) {
+    // The photo's record as the vault holds it now, which a tap can see a moment before this screen redraws.
+    fun newest(): VaultPhoto? = viewModel.entries.value.firstOrNull { it.entry.id == photo.entryId }?.photos?.firstOrNull { it.id == photo.id }
+    // One edit at a time, each starting from the picture on screen.
+    fun edit(start: (VaultPhoto) -> kotlinx.coroutines.Job) {
+        val current = newest() ?: return
+        if (!com.privatevault.app.photos.ViewerRules.mayEdit(busy, photo.encryptedFileName, current.encryptedFileName)) return
         busy = true
-        val job = viewModel.transformPhoto(photo, rotation, region)
-        scope.launch { job.join(); revision++; scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero; cropping = false; busy = false }
+        val job = start(current)
+        scope.launch { job.join(); cropping = false; busy = false }
     }
+    fun transform(rotation: Float = 0f, region: com.privatevault.app.security.PhotoCrop? = null) =
+        edit { viewModel.transformPhoto(it, rotation, region) }
     val back: () -> Unit = { if (!busy) { if (cropping) cropping = false else close() } }
     val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
@@ -1919,12 +2016,17 @@ internal fun PhotoViewer(photo: VaultPhoto, viewModel: VaultViewModel, close: ()
                         if (coverWaits) SettingsSecondaryButton(stringResource(R.string.covers_show_in_lists),
                             { viewModel.showCoverInLists(photo) }, enabled = !busy, fill = false)
                         else SettingsSecondaryButton(stringResource(if (photo.isCover) R.string.p2e_cover_photo else R.string.p2e_set_as_cover),
-                            { viewModel.setCoverPhoto(photo) }, enabled = !busy && !photo.isCover, fill = false)
-                        SettingsDangerButton(stringResource(R.string.delete), { viewModel.deletePhoto(photo); close() }, enabled = !busy, fill = false)
+                            { edit { viewModel.setCoverPhoto(it) } }, enabled = !busy && !photo.isCover, fill = false)
+                        SettingsDangerButton(stringResource(R.string.delete), { confirmDelete = true }, enabled = !busy, fill = false)
                     }
                 }
             }
         }
+        if (confirmDelete) PhotoDeleteDialog(photo.id, viewerEntries.firstOrNull { it.entry.id == photo.entryId }?.entry,
+            enabled = !busy, onCancel = { confirmDelete = false }, onDelete = {
+                // Once, even when tapped twice.
+                if (confirmDelete) { confirmDelete = false; newest()?.let { viewModel.deletePhoto(it) }; close() }
+            })
     }
 }
 
@@ -1967,15 +2069,6 @@ private fun PlainRow(label: String, value: String, copy: ((String, String) -> Un
         }
     }
     if (inGroup) row() else HairlineCard(Modifier.fillMaxWidth()) { row() }
-}
-
-/** A group or folder the entry is in: a plain label, since it opens nothing. */
-@Composable
-private fun GroupLabel(name: String) {
-    Surface(shape = NuvoriShapes.Chip, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-        Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-    }
 }
 
 /** A hidden field. Hold or tap the eye to reveal; copy never reveals. [inGroup] draws just the row, for a [FieldGroup]. */
@@ -2045,212 +2138,6 @@ private fun AutofillFormAvailability(refreshCopy: () -> Unit) {
 }
 
 @Composable private fun EmptyDetail(modifier: Modifier) = Box(modifier, contentAlignment = Alignment.Center) { Text(stringResource(R.string.select_an_entry_to_see_its_details), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f)) }
-
-@Composable
-internal fun GroupManager(
-    groups: List<VaultGroup>, entries: List<EntryWithDetails>, viewModel: VaultViewModel,
-    copy: (String, String) -> Unit, authenticate: (() -> Unit) -> Unit,
-    openEntry: (String) -> Unit, close: () -> Unit
-) {
-    var selectedId by remember { mutableStateOf<String?>(null) }
-    var search by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
-    var managingLinks by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var links by remember { mutableStateOf(setOf<String>()) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val selected = groups.firstOrNull { it.id == selectedId }
-    val linked = entries.filter { item -> item.groups.any { it.id == selectedId } }
-    val back: () -> Unit = { if (selectedId != null) selectedId = null else close() }
-    BackHandler { back() }
-    val startNewGroup: () -> Unit = { name = ""; notes = ""; editing = true }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    BackIcon(back)
-                    Text(selected?.name ?: stringResource(R.string.p2s_groups_title), Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    // What a group is for, behind (i) instead of a paragraph above the list.
-                    if (selected == null) InfoButton(SettingsInfo(stringResource(R.string.p2s_groups_info_title),
-                        stringResource(R.string.keep_each_bank_or_service_together_cards)))
-                    IconButton(onClick = { name = selected?.name.orEmpty(); notes = selected?.notes.orEmpty(); editing = true },
-                        modifier = Modifier.size(48.dp)) {
-                        Icon(if (selected == null) NuvoriIcons.Add else NuvoriIcons.Edit,
-                            stringResource(if (selected == null) R.string.p2s_groups_new else R.string.p2s_group_edit))
-                    }
-                }
-                if (selected == null) {
-                    if (groups.isEmpty()) EmptyState(NuvoriIcons.Folder, stringResource(R.string.p2s_groups_empty), null,
-                        Modifier.weight(1f).fillMaxWidth(), actionLabel = stringResource(R.string.p2s_groups_new),
-                        onAction = startNewGroup, tintIndex = 1)
-                    else {
-                        // A search field only once the list is long enough to need one.
-                        if (groups.size > 5) OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.find_a_group)) },
-                            leadingIcon = { Icon(NuvoriIcons.Search, contentDescription = null) },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
-                        val shown = if (groups.size > 5) groups.filter { it.name.contains(search, true) || it.notes.contains(search, true) } else groups
-                        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp)) {
-                            itemsIndexed(shown, key = { _, group -> group.id }) { index, group ->
-                                val members = entries.filter { item -> item.groups.any { it.id == group.id } }
-                                GroupListRow(group, members, index, shown.size) { selectedId = group.id }
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (selected.notes.isNotBlank()) item { Text(selected.notes) }
-                        // Linked entries as one row that opens the checklist; with none linked, the row is the hint.
-                        item {
-                            SettingsGroup(null) {
-                                SettingsRow(stringResource(R.string.linked_entries, linked.size.toString()),
-                                    onClick = { links = linked.map { it.entry.id }.toSet(); managingLinks = true },
-                                    icon = NuvoriIcons.Folder)
-                            }
-                        }
-                        EntryType.entries.forEach { type ->
-                            val matching = linked.filter { it.entry.type == type }
-                            if (matching.isNotEmpty()) {
-                                item { SectionTitle(type.label() + " · " + matching.size) }
-                                items(matching, key = { it.entry.id }) { item -> GroupEntryDetails(item, copy, authenticate) { openEntry(item.entry.id) } }
-                            }
-                        }
-                        // Destructive last: a red row at the end of the page, with the same confirmation.
-                        item(key = "delete-group") {
-                            SettingsGroup(null, Modifier.padding(top = 8.dp)) {
-                                SettingsRow(stringResource(R.string.delete_group), { confirmDelete = true }, icon = NuvoriIcons.Delete,
-                                    end = RowEnd.Action, danger = true)
-                            }
-                        }
-                    }
-            }
-        }
-    }
-    if (editing) AlertDialog(properties = wideDialogProperties, onDismissRequest = { editing = false },
-        title = { Text(if (selected == null) "New group" else "Edit group") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.group_notes)) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        } },
-        confirmButton = { Button(enabled = name.isNotBlank(), onClick = {
-            if (selected == null) viewModel.addGroup(name, notes) else viewModel.editGroup(selected, name, notes)
-            editing = false
-        }) { Text(stringResource(R.string.save)) } }, dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) } })
-    if (managingLinks && selected != null) AlertDialog(properties = wideDialogProperties, onDismissRequest = { managingLinks = false },
-        title = { Text(stringResource(R.string.link_entries)) },
-        text = { LazyColumn {
-            items(entries, key = { it.entry.id }) { item ->
-                Row(Modifier.fillMaxWidth().clickable { links = toggle(links, item.entry.id) }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(item.entry.id in links, null)
-                    Column { Text(item.entry.title); Text(item.entry.type.label(), style = MaterialTheme.typography.labelSmall) }
-                }
-            }
-        } },
-        confirmButton = { Button(onClick = { viewModel.setGroupEntries(selected, links); managingLinks = false }) { Text(stringResource(R.string.save_links)) } },
-        dismissButton = { TextButton(onClick = { managingLinks = false }) { Text(stringResource(R.string.cancel)) } })
-    if (confirmDelete && selected != null) AlertDialog(properties = wideDialogProperties, onDismissRequest = { confirmDelete = false },
-        title = { Text(stringResource(R.string.delete_2, selected.name.toString())) }, text = { Text(stringResource(R.string.sc_group_delete_text)) },
-        confirmButton = { DeleteButton(onClick = { viewModel.deleteGroup(selected); selectedId = null; confirmDelete = false }) },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } })
-}
-
-/** One group in the list: icon, name, what it holds ("2 passwords · 1 card") and a chevron. 56 dp, or 72 dp with the line. */
-@Composable
-private fun GroupListRow(group: VaultGroup, members: List<EntryWithDetails>, index: Int, count: Int, open: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val holds = EntryType.entries.mapNotNull { type ->
-        val n = members.count { it.entry.type == type }
-        if (n == 0) null else if (type == EntryType.CARD) quantityText(R.plurals.cw_card_count, n, n)
-            else quantityText(countPlurals(type).first, n, n)
-    }.joinToString(" · ")
-    Row(Modifier.fillMaxWidth().groupedSegment(index, count, scheme.raised, scheme.hairline, dividerInset = 62.dp)
-        .clip(segmentShape(index, count)).tappable(pressedScale = .985f, onClick = open)
-        .heightIn(min = if (holds.isEmpty()) 56.dp else 72.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        TintedIcon(NuvoriIcons.Folder, tint(1), size = 34.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(group.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (holds.isNotEmpty()) Text(holds, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(NuvoriIcons.ChevronRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun GroupEntryDetails(
-    item: EntryWithDetails,
-    copy: (String, String) -> Unit,
-    authenticate: (() -> Unit) -> Unit,
-    open: () -> Unit
-) {
-    var revealed by remember(item.entry.id) { mutableStateOf(setOf<String>()) }
-    val entry = item.entry
-
-    if (entry.type == EntryType.CARD) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CardFace(
-                    entry,
-                    Modifier.widthIn(max = 560.dp).fillMaxWidth().aspectRatio(CARD_ASPECT_RATIO),
-                    copy,
-                    authenticate
-                ) { open() }
-            }
-            if (entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
-            if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
-            // The face itself opens the card's details, so no extra button under it.
-        }
-        return
-    }
-
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The title row opens the full details (a chevron, not a text button at the end of the card).
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = open, modifier = Modifier.size(48.dp)) {
-                    Icon(NuvoriIcons.ChevronRight, contentDescription = stringResource(R.string.open_full_details), modifier = Modifier.size(20.dp))
-                }
-            }
-            when (entry.type) {
-                EntryType.PASSWORD -> {
-                    PlainRow(stringResource(R.string.username), entry.primaryValue, copy)
-                    SecretRow(stringResource(R.string.password), entry.secondaryValue, "password" in revealed, { revealed = toggle(revealed, "password") }, copy)
-                }
-                EntryType.QUESTION -> {
-                    PlainRow(stringResource(R.string.question), entry.primaryValue)
-                    SecretRow(stringResource(R.string.answer), entry.secondaryValue, "answer" in revealed, { revealed = toggle(revealed, "answer") }, copy)
-                }
-                EntryType.NOTE -> PlainRow(stringResource(R.string.contents), entry.notes)
-                EntryType.AUTOFILL -> entry.autofillProfile()?.let { profile ->
-                    listOf("Name" to profile.name, "Email" to profile.email, "Mobile number" to profile.phone,
-                        "Birth date" to com.privatevault.app.autofill.birthDateLabel(profile.birthDate), "Address line 1" to profile.address1, "Address line 2" to profile.address2,
-                        "Flat or unit" to profile.unit, "City" to profile.city, "State" to profile.state,
-                        "PIN or postal code" to profile.postalCode, "Country" to profile.country)
-                        .filter { it.second.isNotBlank() }.forEach { (label, value) -> PlainRow(label, value, copy) }
-                }
-                EntryType.AUTHENTICATOR -> CodeTile(entry, copy, open = null)
-                EntryType.CARD -> Unit
-                // Other cards: issuer and member name; the number stays on the card's own page.
-                EntryType.PASS -> {
-                    PlainRow(stringResource(R.string.oc_field_issuer), entry.network)
-                    PlainRow(stringResource(R.string.oc_field_member), entry.secondaryValue, copy)
-                }
-                // PINs aren't in groups, and show only in their own sheet (ui/pins).
-                EntryType.PIN -> Unit
-            }
-            if (entry.type != EntryType.NOTE && entry.notes.isNotBlank()) PlainRow(stringResource(R.string.notes), entry.notes)
-            if (entry.tags.isNotBlank()) PlainRow(stringResource(R.string.tags), entry.tags)
-            if (item.photos.isNotEmpty()) Text("${item.photos.size} ${if (item.photos.size == 1) "photo" else "photos"}", color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
 
 @Composable
 internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: FirstRunChoice? = null,
@@ -3007,7 +2894,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 pendingBackupPassword = password.toCharArray(); password = ""
                 pendingBackupKit = withKit
                 viewModel.externalFlowActive = true
-                if (action == "export") export.launch("nuvori.pvault") else restore.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+                if (action == "export") export.launch(com.privatevault.app.backup.backupFileName(java.time.LocalDate.now())) else restore.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
             }
             action = null
         }, enabled = if (action == "restore" && restoreWithKit) recoveryKitTypingReady(password) else password.isNotEmpty()) { Text(when {
@@ -3157,8 +3044,8 @@ private fun settingsPageTitle(page: String?): String = when (page) {
 
 private fun EntryType.label() = when (this) { EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"; EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"; EntryType.PASS -> "other card"; EntryType.PIN -> "PIN" }
 private fun CardKind.label() = when (this) { CardKind.CREDIT -> "Credit"; CardKind.DEBIT -> "Debit" }
-private val wideDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)
-private val wideDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+internal val wideDialogModifier = Modifier.imePadding().widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)
+internal val wideDialogProperties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
 internal data class CardColor(val name: String, val value: Long)
 // Selected from https://colorhunt.co/palettes/retro, with pure white added.
 internal val cardColors = listOf(
@@ -3255,14 +3142,6 @@ internal fun searchableText(item: EntryWithDetails): String = buildString {
         EntryType.PIN -> Unit
     }
     item.groups.forEach { append(' '); append(it.name) }
-}
-
-private fun groupSummary(entries: List<EntryWithDetails>): String {
-    val cards = entries.count { it.entry.type == EntryType.CARD }
-    val questions = entries.count { it.entry.type == EntryType.QUESTION }
-    val passwords = entries.count { it.entry.type == EntryType.PASSWORD }
-    val notes = entries.count { it.entry.type == EntryType.NOTE }
-    return "$cards ${if (cards == 1) "card" else "cards"} · $questions ${if (questions == 1) "question" else "questions"} · $passwords ${if (passwords == 1) "password" else "passwords"} · $notes ${if (notes == 1) "note" else "notes"}"
 }
 
 /** How often every synced device used this login, and how many of those uses were on this phone. Nothing when 0. */

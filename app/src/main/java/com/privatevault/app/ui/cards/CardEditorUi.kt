@@ -453,7 +453,7 @@ internal fun CardEditor(
                     OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags)) },
                         placeholder = { Text(stringResource(R.string.travel_business_banking)) },
                         shape = NuvoriShapes.Control, modifier = Modifier.fillMaxWidth())
-                    GroupChecks(groups.filter { it.folderType == null }, selectedGroups) { selectedGroups = it }
+                    GroupsField(groups, selectedGroups, title, viewModel) { selectedGroups = it }
                 }
             }
         }

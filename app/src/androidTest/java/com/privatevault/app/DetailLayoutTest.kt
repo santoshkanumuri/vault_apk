@@ -280,26 +280,55 @@ class DetailLayoutTest {
             compose.onNodeWithText("Delete").isDisplayed() && delete.bottom <= safeWindow.bottom)
     }
 
-    @Test fun groupDeleteActionStaysAboveTheBottomEdge() {
+    @Test fun deletingAPhotoAsksFirst() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
         val model = VaultViewModel(app)
+        val closed = mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme { PhotoViewer(VaultPhoto(entryId = "example", encryptedFileName = "missing"), model) { closed.value = true } }
+        }
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete this photo?").assertIsDisplayed()
+        compose.runOnIdle { assertTrue("Delete must wait for the answer", !closed.value) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Delete this photo?").assertDoesNotExist()
+        compose.runOnIdle { assertTrue("Cancel must keep the photo open", !closed.value) }
+        compose.onNodeWithText("Delete").performClick()
+        // The question's own Delete: the viewer behind it is a window of its own, in no fixed order.
+        compose.onNode(hasText("Delete") and hasAnyAncestor(hasAnyDescendant(hasText("Delete this photo?")))).performClick()
+        compose.runOnIdle { assertTrue(closed.value) }
+    }
+
+    @Test fun groupPageKeepsItsActionsOnScreenWithALargeFont() {
+        val group = VaultGroup(name = "Example group")
+        val login = EntryWithDetails(VaultEntry(type = EntryType.PASSWORD, title = "Example login", primaryValue = "someone",
+            secondaryValue = "example"), emptyList(), listOf(group))
+        val adding = mutableStateOf(false)
+        val deleted = mutableStateOf(false)
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, 1.8f)) {
                 MaterialTheme {
                     Box(Modifier.requiredSize(320.dp, 420.dp).testTag("groupViewport")) {
-                        GroupManager(listOf(VaultGroup(name = "Example group")), emptyList(), model,
-                            { _, _ -> }, { it() }, {}, {})
+                        GroupPageScreen(group, listOf(login), { _, _ -> }, { it() }, back = {}, openItem = {},
+                            addItems = { adding.value = true }, remove = {}, edit = { _, _ -> }, delete = { deleted.value = true })
                     }
                 }
             }
         }
-        compose.onNodeWithText("Example group").performClick()
         val viewport = compose.onNodeWithTag("groupViewport").fetchSemanticsNode().boundsInRoot
-        // Delete group is the red row at the end of the group's page: scroll to it, then it must sit inside the screen.
-        val delete = compose.onNodeWithText("Delete group").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Delete group $delete must stay inside the group screen $viewport",
-            delete.top >= viewport.top && delete.bottom <= viewport.bottom)
+        val add = compose.onNodeWithText("Add items").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Add items $add must stay inside the group's page $viewport",
+            add.left >= viewport.left && add.right <= viewport.right && add.bottom <= viewport.bottom)
+        compose.onNodeWithText("Add items").performClick()
+        compose.runOnIdle { assertTrue(adding.value) }
+        // Delete group is in the page's menu, and asks first.
+        compose.onNodeWithContentDescription("Group actions").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Delete group").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(!deleted.value) }
+        compose.onNodeWithText("Delete Example group?").assertIsDisplayed()
+        compose.onNodeWithText("Delete group").performClick()
+        compose.runOnIdle { assertTrue(deleted.value) }
     }
 
     @Test fun settingsCanScrollToItsLastTileAndPrivacyPolicy() {

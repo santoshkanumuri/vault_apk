@@ -555,6 +555,10 @@ interface VaultDao {
     @Query("SELECT * FROM vault_groups ORDER BY name COLLATE NOCASE")
     fun observeGroups(): Flow<List<VaultGroup>>
 
+    /** The groups and folders alone, without reading what is in them. */
+    @Query("SELECT * FROM vault_groups ORDER BY name COLLATE NOCASE")
+    suspend fun allGroups(): List<VaultGroup>
+
     @Transaction
     @Query("SELECT * FROM vault_groups ORDER BY name COLLATE NOCASE")
     suspend fun allGroupsWithEntries(): List<GroupWithEntries>
@@ -720,7 +724,7 @@ interface VaultDao {
     suspend fun saveEntryChecked(entry: VaultEntry, groupIds: Set<String>, receivedAt: Long?) {
         require(entry.linkedAuthenticatorId.isBlank() || (entry.type == EntryType.PASSWORD &&
             this.entry(entry.linkedAuthenticatorId)?.entry?.type == EntryType.AUTHENTICATOR)) { "Choose an existing authenticator." }
-        val selectedGroups = allGroupsWithEntries().map { it.group }.filter { it.id in groupIds }
+        val selectedGroups = allGroups().filter { it.id in groupIds }
         require(selectedGroups.size == groupIds.size && selectedGroups.all { it.folderType == null || it.folderType == entry.type } &&
             selectedGroups.count { it.folderType != null } <= 1) { "Choose one folder for this entry type." }
         if (receivedAt == null) insertEntry(entry)

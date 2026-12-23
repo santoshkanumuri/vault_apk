@@ -695,6 +695,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     internal val passkeyPage = _passkeyPage.asStateFlow()
     private val _groups = MutableStateFlow<List<VaultGroup>>(emptyList())
     val groups = _groups.asStateFlow()
+    /** The open vault's items and groups are here. Until then an empty list doesn't mean that something was deleted. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded = _loaded.asStateFlow()
     private val _notice = MutableStateFlow<UserNotice?>(null)
     val notice = _notice.asStateFlow()
 
@@ -1131,7 +1134,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _securitySettings.value = options
         _status.value = VaultStatus.Unlocked
         refresh()
-        editorDrafts.unlocked(key)
+        // Only while this unlock is still the open one: a lock during refresh() wiped the key, and a kept draft that
+        // doesn't open is deleted. After the items have loaded, because Restore looks up the item that was edited.
+        if (sessionKey === key) editorDrafts.unlocked(key)
         // Website icons other devices shared: in memory only while unlocked. Icons of sites without a login or
         // passkey are deleted first.
         viewModelScope.launch {
@@ -1352,6 +1357,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
         // Cover pictures in lists are decoded photos: they never outlive the open vault.
         CoverThumbnails.clear()
+        _loaded.value = false
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
         _localSyncDevice.value = null
@@ -1367,6 +1373,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _rejectedSyncChanges.value = 0
         // Unsaved editor changes are sealed under the vault key before it is wiped; a restored backup drops them.
         editorDrafts.lock(sessionKey, keep = reason != LockReason.RESTORED)
+        com.privatevault.app.security.SetupLinks.vaultLocked()
         sessionKey?.fill(0)
         sessionKey = null
         _requestDailyBiometric.value = false
@@ -1668,11 +1675,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("${item.entry.type.noticeName()} deleted", StatusKind.SUCCESS)
     }
 
-    fun addGroup(name: String, notes: String = "") = securedLaunch("Couldn't save that group.") {
-        require(name.isNotBlank()) { "Enter a group name." }
-        saveLocalGroup(VaultGroup(name = name.trim(), notes = notes.trim()))
+    /**
+     * Saves a new group. The caller makes it, so it knows the id: once this job ends, the group is in [groups], or an
+     * error was shown and it isn't. No notice when it worked: the group's page, or its row in the chooser, shows it.
+     */
+    fun addGroup(group: VaultGroup): Job = securedLaunch("Couldn't save that group.") {
+        require(group.name.isNotBlank() && group.folderType == null) { "Enter a group name." }
+        saveLocalGroup(group.copy(name = group.name.trim(), notes = group.notes.trim()))
         refresh()
-        notify("Group created", StatusKind.SUCCESS)
     }
 
     fun addFolder(name: String, type: com.privatevault.app.data.EntryType) = securedLaunch("Couldn't save that folder.") {
@@ -1704,21 +1714,54 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         notify("Group updated", StatusKind.SUCCESS)
     }
 
-    fun setGroupEntries(group: VaultGroup, ids: Set<String>) = securedLaunch("Couldn't save that group.") {
-        val db = requireNotNull(database)
-        val key = requireNotNull(sessionKey)
-        db.withTransaction {
-            val entries = db.dao().allEntries()
-            require(ids.all { id -> entries.any { it.entry.id == id } }) { "An entry is missing" }
-            val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
-            entries.forEach { item ->
-                val current = item.groups.map { it.id }.toSet()
-                val next = if (item.entry.id in ids) current + group.id else current - group.id
-                if (next != current) writer.save(item.entry, next, key)
+    /** Puts the items [add] in the group and takes [remove] out of it. Only these change: see [changeMemberships]. */
+    fun changeGroupItems(groupId: String, add: Set<String>, remove: Set<String>): Job = securedLaunch("Couldn't save that group.") {
+        require(_groups.value.any { it.id == groupId }) { getApplication<Application>().getString(R.string.groups_gone) }
+        changeMemberships(add + remove) { id -> if (id in add) setOf(groupId) to emptySet<String>() else emptySet<String>() to setOf(groupId) }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_saved_group), StatusKind.SUCCESS)
+    }
+
+    /** Puts one item in the groups [add] and takes it out of [remove], from its page. */
+    fun changeItemGroups(entryId: String, add: Set<String>, remove: Set<String>): Job = securedLaunch("Couldn't save its groups.") {
+        changeMemberships(setOf(entryId)) { add to remove }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_saved_item), StatusKind.SUCCESS)
+    }
+
+    /** "Remove from group" on a group's page, with Undo. The item itself stays as it is. */
+    fun removeFromGroup(entryId: String, group: VaultGroup): Job = securedLaunch("Couldn't save that group.") {
+        changeMemberships(setOf(entryId)) { emptySet<String>() to setOf(group.id) }
+        refresh()
+        notify(getApplication<Application>().getString(R.string.groups_removed, group.name), StatusKind.SUCCESS, "Undo") {
+            if (_status.value is VaultStatus.Unlocked) securedLaunch("Couldn't save that group.") {
+                changeMemberships(setOf(entryId)) { setOf(group.id) to emptySet<String>() }
+                refresh()
             }
         }
-        refresh()
-        notify("Group updated", StatusKind.SUCCESS)
+    }
+
+    /**
+     * Writes each item's groups as its own signed change, in one transaction: [change] gives the groups to add an item to
+     * and to take it out of. Read from the vault now, not from the screen, so memberships and edits that arrived by sync
+     * meanwhile stay, and items or groups deleted meanwhile are skipped. The items keep their dates (saveMembership).
+     */
+    private suspend fun changeMemberships(entryIds: Set<String>, change: (String) -> Pair<Set<String>, Set<String>>) {
+        val db = requireNotNull(database) { "Vault is locked" }
+        val key = requireNotNull(sessionKey)
+        db.withTransaction {
+            val known = db.dao().allGroups().mapTo(HashSet()) { it.id }
+            val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
+            entryIds.forEach { id ->
+                val item = db.dao().entry(id) ?: return@forEach
+                // A PIN is in no group.
+                if (item.entry.type == EntryType.PIN) return@forEach
+                val current = item.groups.map { it.id }.toSet()
+                val (add, remove) = change(id)
+                val next = com.privatevault.app.groups.GroupTicks.apply(current, add, remove, known)
+                if (next != current) writer.saveMembership(item.entry, next, key)
+            }
+        }
     }
 
     fun addPhoto(entryId: String, uri: Uri) = securedLaunch("Couldn't add that photo.") {
@@ -2880,11 +2923,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         try {
             // Authenticate before opening/truncating the chosen destination.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { keyManager.unlock(password).fill(0) }
-            val output = requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "w"))
-            val vaultKey = requireNotNull(sessionKey)
-            // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
-            val kit = sealingKit(vaultKey)
-            output.use { VaultBackupManager(getApplication(), dao(), photoStore).export(it, password, vaultKey, kit) }
+            val resolver = getApplication<Application>().contentResolver
+            // A copy, so a lock while the file is written can't leave parts of the vault out of it.
+            val vaultKey = requireNotNull(sessionKey).copyOf()
+            val (kit, output) = try {
+                // With a kit, the file opens with it too (SPEC 4.7): only from a record that checks out right now.
+                val deviceKit = sealingKit(vaultKey)
+                val backup = VaultBackupManager(getApplication(), dao(), photoStore)
+                // The chosen file may be an older, larger backup: nothing of it may stay behind the new one.
+                val file = com.privatevault.app.backup.MeasuredOutput(
+                    com.privatevault.app.backup.openEmptied { mode -> resolver.openOutputStream(uri, mode) })
+                try {
+                    file.use { backup.export(it, password, vaultKey, deviceKit) }
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException || failure is IllegalArgumentException) throw failure
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_unfinished))
+                }
+                deviceKit to file
+            } finally {
+                // Neither is needed to check the file, which can take a while.
+                vaultKey.fill(0)
+                password.fill('\u0000')
+            }
+            // Only a file that reads back whole counts as a backup (Home's backup reminder and Ways back in).
+            val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.backup.checkBackupFile(output.length, output.sha256()) { resolver.openInputStream(uri) }
+            }
+            when (state) {
+                com.privatevault.app.backup.BackupFileState.WHOLE -> Unit
+                com.privatevault.app.backup.BackupFileState.LEFTOVER ->
+                    throw IllegalStateException(getApplication<Application>().getString(R.string.backup_file_leftover))
+                com.privatevault.app.backup.BackupFileState.UNCONFIRMED -> {
+                    notify(getApplication<Application>().getString(R.string.backup_file_unconfirmed), StatusKind.WARNING)
+                    return@securedLaunch
+                }
+            }
             com.privatevault.app.backup.BackupNudgeStore.exported(getApplication())
             notify(kit?.let { kitText(R.string.recovery_kit_backup_created, kitIdText(it.id)) } ?: "Encrypted backup created.", StatusKind.SUCCESS)
         } finally {
@@ -3612,6 +3685,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } }
             .onFailure { notify("Autofill details could not be updated on this device.", StatusKind.WARNING) }
         _groups.value = groups
+        _loaded.value = true
         _pairedDevices.value = paired
         _localSyncDevice.value = members.firstOrNull { it.deviceId == self }
         _canRemoveOnlyPeer.value = canRemoveOnlyPeer

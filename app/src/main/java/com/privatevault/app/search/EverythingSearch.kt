@@ -1,13 +1,13 @@
 package com.privatevault.app.search
 
 /*
- * Search everything (search design A): one search over items of every type, folders, passkeys, sign-in methods,
- * Settings pages and help answers, grouped by kind with the kind of the screen it was opened from first. Pure Kotlin,
+ * Search everything (search design A): one search over items of every type, groups, folders, passkeys, sign-in
+ * methods, Settings pages and help answers, grouped by kind with the kind of the screen it was opened from first. Pure Kotlin,
  * so plain JVM tests run it; the app builds the documents in ui/SearchEverythingIndex.kt.
  */
 
 /** What Search everything finds. Groups show in this order, except that the screen search came from goes first. */
-internal enum class SearchKind { PASSWORDS, CARDS, CODES, PINS, NOTES, QUESTIONS, AUTOFILL, FOLDERS, PASSKEYS, SIGN_INS, SETTINGS, HELP }
+internal enum class SearchKind { PASSWORDS, CARDS, CODES, PINS, NOTES, QUESTIONS, AUTOFILL, GROUPS, FOLDERS, PASSKEYS, SIGN_INS, SETTINGS, HELP }
 
 /**
  * One thing search can find. [fields] are what it matches on, and [title] and [subtitle] are what its row shows. Build

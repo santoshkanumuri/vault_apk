@@ -95,6 +95,7 @@ internal fun GroupPages(nav: GroupNav, tab: Int, groups: List<VaultGroup>, entri
     val reduceMotion = rememberReduceMotion()
     val slide = slideDistancePx()
     val gone = stringResource(R.string.groups_gone)
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     BackHandler(enabled = nav.showsGroups, onBack = back)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         AnimatedContent(shown, if (nav.picking) Modifier.clearAndSetSemantics { } else Modifier, label = "groups",
@@ -108,8 +109,8 @@ internal fun GroupPages(nav: GroupNav, tab: Int, groups: List<VaultGroup>, entri
                         edit = { name, notes -> viewModel.editGroup(group, name, notes) },
                         delete = { viewModel.deleteGroup(group); back() })
                     // Deleted on another device while it was open. A group just made here may still be on its way to [groups].
-                    else LaunchedEffect(nav.page) {
-                        if (nav.page == page && viewModel.groups.value.none { it.id == place.id }) {
+                    else LaunchedEffect(nav.page, loaded) {
+                        if (loaded && nav.page == page && viewModel.groups.value.none { it.id == place.id }) {
                             viewModel.notify(gone, StatusKind.INFO)
                             back()
                         }
@@ -247,7 +248,6 @@ private fun NewGroupDialog(viewModel: VaultViewModel, onDismiss: () -> Unit, cre
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val next: () -> Unit = {
         if (name.isNotBlank() && !saving) scope.launch {
             saving = true
@@ -259,8 +259,12 @@ private fun NewGroupDialog(viewModel: VaultViewModel, onDismiss: () -> Unit, cre
     }
     AlertDialog(modifier = wideDialogModifier, properties = wideDialogProperties, onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.groups_new)) },
-        text = { GroupNameField(name, { name = it; failed = false }, stringResource(R.string.groups_name), focus = focus,
-            failed = failed, onDone = next) },
+        text = {
+            // In the dialog's own content: outside it this would run before the field exists.
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            GroupNameField(name, { name = it; failed = false }, stringResource(R.string.groups_name), focus = focus,
+                failed = failed, onDone = next)
+        },
         confirmButton = { Button(onClick = next, enabled = name.isNotBlank() && !saving) { Text(stringResource(R.string.groups_next)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }

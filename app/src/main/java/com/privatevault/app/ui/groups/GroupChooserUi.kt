@@ -20,14 +20,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -238,6 +239,9 @@ private fun NewGroupField(name: String, onName: (String) -> Unit, saving: Boolea
 private fun GroupSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val reduceMotion = rememberReduceMotion()
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    // Read outside the dialog's window, as PhotoViewer does: inside it the bars can read as zero, which would put Done
+    // under the navigation bar.
+    val bars = WindowInsets.systemBars.asPaddingValues()
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         // The scrim below is the only dimming.
@@ -247,9 +251,10 @@ private fun GroupSheet(title: String, onDismiss: () -> Unit, content: @Composabl
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .32f)).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
             AnimatedVisibility(shown, enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(NuvoriMotion.SCREEN_MS)) +
                 slideInVertically(tween(NuvoriMotion.SCREEN_MS, easing = NuvoriMotion.EaseOut)) { it / 3 }) {
-                Surface(Modifier.statusBarsPadding().padding(top = 48.dp).widthIn(max = 640.dp).fillMaxWidth().semantics { paneTitle = title },
+                Surface(Modifier.padding(top = bars.calculateTopPadding() + 48.dp).widthIn(max = 640.dp).fillMaxWidth().semantics { paneTitle = title },
                     shape = NuvoriShapes.Sheet, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding(), content = content)
+                    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    Column(Modifier.fillMaxWidth().padding(bottom = maxOf(bars.calculateBottomPadding(), keyboard)), content = content)
                 }
             }
         }

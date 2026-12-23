@@ -508,6 +508,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val passkeys by viewModel.passkeys.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val vaultLoaded by viewModel.loaded.collectAsStateWithLifecycle()
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     // Passwords: websites, Android apps or both. Here, so the count beside the title follows it.
     var loginSource by rememberSaveable { mutableStateOf(LoginSource.ALL) }
@@ -651,6 +652,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
         }?.let(showTab)
         selectedId = (groupNav.place as? GroupPlace.Item)?.id
+        // Still inside groups, an item shows in its own destination, as when it was opened.
+        if (groupNav.inGroups) entries.firstOrNull { it.entry.id == selectedId }?.let { showTab(tabFor(it.entry.type).ordinal) }
     }
     val closeItem: () -> Unit = {
         if (selectedId != null && (groupNav.place as? GroupPlace.Item)?.id == selectedId) groupsBack() else selectedId = null
@@ -658,7 +661,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val openGroups: () -> Unit = { navigate { groupNav.openAll(selectedId, tabIndex) } }
     val openGroup: (String) -> Unit = { id -> navigate { groupNav.openGroup(id, selectedId, tabIndex) } }
     val openGroupItem: (String) -> Unit = { id ->
-        entries.firstOrNull { it.entry.id == id }?.let { item ->
+        // The page can still be tapped while it slides away: only the first tap counts.
+        if (groupNav.showsGroups) entries.firstOrNull { it.entry.id == id }?.let { item ->
             groupNav.openItem(id, tabIndex)
             showTab(tabFor(item.entry.type).ordinal)
             selectedId = id
@@ -670,6 +674,11 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     // Another item or destination on screen leaves groups, however it was opened.
     LaunchedEffect(selectedId, groupNav.trail) {
         (groupNav.place as? GroupPlace.Item)?.let { if (it.id != selectedId) groupNav.clear() }
+    }
+    // An item opened from a group and then deleted elsewhere: back to the group, not to a list the user never opened.
+    LaunchedEffect(entries, vaultLoaded, groupNav.trail) {
+        val item = groupNav.place as? GroupPlace.Item ?: return@LaunchedEffect
+        if (vaultLoaded && item.id == selectedId && entries.none { it.entry.id == item.id }) groupsBack()
     }
     val keptPages = remember { HashSet<String>() }
     LaunchedEffect(groupNav.trail) {
@@ -946,7 +955,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             }
         }
         // Password health opens over the list; a login opened from it slides in on top (in the pane when wide).
-        PasswordHealthOverlay(showPasswordHealth, covered = layers.healthCovered, viewModel,
+        PasswordHealthOverlay(showPasswordHealth, covered = layers.healthCovered || groupNav.showsGroups, viewModel,
             openLogin = { id -> selectEntry(id); if (wide) showPasswordHealth = false }, close = { showPasswordHealth = false })
         // Item details slide in over the list; the list underneath keeps its scroll position.
         androidx.compose.animation.AnimatedVisibility(layers.itemShown,

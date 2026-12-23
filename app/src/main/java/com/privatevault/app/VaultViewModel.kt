@@ -686,6 +686,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     internal val passkeyPage = _passkeyPage.asStateFlow()
     private val _groups = MutableStateFlow<List<VaultGroup>>(emptyList())
     val groups = _groups.asStateFlow()
+    /** The open vault's items and groups are here. Until then an empty list doesn't mean that something was deleted. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded = _loaded.asStateFlow()
     private val _notice = MutableStateFlow<UserNotice?>(null)
     val notice = _notice.asStateFlow()
 
@@ -1342,6 +1345,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.sync.SyncedSiteIconCache.close(SITE_ICON_CACHE_OWNER)
         // Cover pictures in lists are decoded photos: they never outlive the open vault.
         CoverThumbnails.clear()
+        _loaded.value = false
         _groups.value = emptyList()
         _pairedDevices.value = emptyList()
         _localSyncDevice.value = null
@@ -1730,7 +1734,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val db = requireNotNull(database) { "Vault is locked" }
         val key = requireNotNull(sessionKey)
         db.withTransaction {
-            val known = db.dao().allGroupsWithEntries().mapTo(HashSet()) { it.group.id }
+            val known = db.dao().allGroups().mapTo(HashSet()) { it.id }
             val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
             entryIds.forEach { id ->
                 val item = db.dao().entry(id) ?: return@forEach
@@ -3507,6 +3511,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } }
             .onFailure { notify("Autofill details could not be updated on this device.", StatusKind.WARNING) }
         _groups.value = groups
+        _loaded.value = true
         _pairedDevices.value = paired
         _localSyncDevice.value = members.firstOrNull { it.deviceId == self }
         _canRemoveOnlyPeer.value = canRemoveOnlyPeer

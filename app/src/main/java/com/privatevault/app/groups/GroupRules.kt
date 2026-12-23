@@ -120,7 +120,10 @@ internal object GroupTrail {
         return (start + group).takeLast(LIMIT)
     }
 
-    fun openItem(trail: List<GroupPlace>, id: String): List<GroupPlace> = (trail + GroupPlace.Item(id)).takeLast(LIMIT)
+    fun openItem(trail: List<GroupPlace>, id: String): List<GroupPlace> {
+        val item = GroupPlace.Item(id)
+        return if (trail.lastOrNull() == item) trail else (trail + item).takeLast(LIMIT)
+    }
 
     /** An item opened from another item's page (a mention): Back goes where it went from the first one. */
     fun switchItem(trail: List<GroupPlace>, id: String): List<GroupPlace> =

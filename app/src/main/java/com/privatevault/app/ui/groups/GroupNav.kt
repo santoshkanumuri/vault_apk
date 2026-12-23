@@ -37,6 +37,8 @@ internal class GroupNav(trail: List<GroupPlace> = emptyList(), picking: Boolean 
     /** The groups page on screen, or null while there is none. */
     val page: GroupPage? get() = place?.takeIf { it !is GroupPlace.Item }?.let { GroupPage(trail.size, it) }
     val showsGroups: Boolean get() = page != null
+    /** On a groups page, or on an item whose way back leads to one. */
+    val inGroups: Boolean get() = GroupTrail.inGroups(trail)
     /** The pages Back can still return to, whose scroll places are kept. */
     val pageKeys: Set<String> get() = trail.mapIndexedTo(HashSet()) { index, place -> GroupPage(index + 1, place).key }
 
@@ -59,7 +61,7 @@ internal class GroupNav(trail: List<GroupPlace> = emptyList(), picking: Boolean 
         steppedBack = true
         picking = false
         trail = GroupTrail.back(trail, exists)
-        if (GroupTrail.inGroups(trail)) return null
+        if (inGroups) return null
         return homeTab.also { homeTab = null }
     }
 
@@ -71,7 +73,7 @@ internal class GroupNav(trail: List<GroupPlace> = emptyList(), picking: Boolean 
     }
 
     private fun go(next: List<GroupPlace>, tab: Int) {
-        if (!GroupTrail.inGroups(trail)) homeTab = tab
+        if (!inGroups) homeTab = tab
         steppedBack = false
         picking = false
         trail = next

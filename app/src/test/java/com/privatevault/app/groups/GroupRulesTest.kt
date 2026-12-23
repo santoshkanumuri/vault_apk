@@ -67,6 +67,7 @@ class GroupRulesTest {
         trail = GroupTrail.openGroup(trail, "g", null)
         trail = GroupTrail.openItem(trail, "x")
         assertEquals(listOf(all, group("g"), item("x")), trail)
+        assertEquals("a double tap opens it once", trail, GroupTrail.openItem(trail, "x"))
         trail = GroupTrail.back(trail, exists)
         assertEquals(group("g"), trail.last())
         trail = GroupTrail.back(trail, exists)

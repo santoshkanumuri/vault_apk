@@ -31,6 +31,7 @@
     <string name="search_kind_passwords">Passwords</string>
     <string name="search_kind_cards">Cards</string>
     <string name="search_kind_codes">Codes</string>
+    <string name="search_kind_pins">PINs</string>
     <string name="search_kind_notes">Notes</string>
     <string name="search_kind_questions">Security questions</string>
     <string name="search_kind_autofill">Autofill details</string>

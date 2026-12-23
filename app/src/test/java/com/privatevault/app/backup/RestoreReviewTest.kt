@@ -46,6 +46,8 @@ class RestoreReviewTest {
         val text = RestoreReview.contents(12, 3, 0, 0, 0)
         assertEquals("The backup has 12 items, including 3 authenticators. It also has 0 groups, 0 photos and 0 passkeys.", text)
         assertEquals("The backup has 1 item. It also has 1 group, 1 photo and 1 passkey.", RestoreReview.contents(1, 0, 1, 1, 1))
+        assertEquals("The backup has 9 items, including 1 authenticator and 2 PINs. It also has 0 groups, 0 photos and 0 passkeys.",
+            RestoreReview.contents(9, 1, 0, 0, 0, pins = 2))
     }
 
     @Test fun theReviewNamesTheSyncGroupOnlyWhenTheDeviceIsInOne() {

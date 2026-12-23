@@ -66,7 +66,8 @@ class AuthenticatorBackupTest {
             val folder = VaultGroup(name = "Private notes", folderType = EntryType.NOTE)
             source.dao().insertGroup(folder)
             val authenticator = VaultEntry(type = EntryType.AUTHENTICATOR, title = "Example", primaryValue = "account", secondaryValue = "JBSWY3DPEHPK3PXP", totpAlgorithm = "SHA256", totpDigits = 8, totpPeriod = 60, favorite = true, notes = "Keep recovery separately", tags = "finance", sortOrder = 4, lastOpenedAt = 123)
-            val records = listOf(authenticator.copy(linkedApps = "com.example.bank\ncom.example.other")) + listOf(EntryType.CARD, EntryType.PASSWORD, EntryType.QUESTION, EntryType.NOTE).map {
+            val records = listOf(authenticator.copy(linkedApps = "com.example.bank\ncom.example.other")) + listOf(EntryType.CARD, EntryType.PASSWORD, EntryType.QUESTION, EntryType.AUTOFILL,
+                EntryType.PASS, EntryType.PIN, EntryType.NOTE).map {
                 VaultEntry(type = it, title = it.name, primaryValue = "sample", secondaryValue = "private", tertiaryValue = "12/30", fourthValue = "123", network = "RuPay", color = 0xFF202020, notes = "Notes",
                     linkedAuthenticatorId = if (it == EntryType.PASSWORD) authenticator.id else "",
                     autofillSignatures = if (it == EntryType.PASSWORD) "com.example.bank=dummy-certificate" else "")

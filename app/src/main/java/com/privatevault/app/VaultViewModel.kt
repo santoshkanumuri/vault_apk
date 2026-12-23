@@ -404,9 +404,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val db = requireNotNull(database)
         val deleted = db.withTransaction {
             val entries = selectedIds.map { id -> requireNotNull(db.dao().entry(id)) { "Passwords changed after review" }.entry }
+            val keepers = com.privatevault.app.security.exactPasswordDuplicateGroups(db.dao().allEntries())
+                .flatMap { group -> group.duplicates.map { it.entry.id to group.keeper.entry.id } }.toMap()
             val count = db.dao().deleteExactPasswordDuplicates(selectedIds)
             val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
             entries.forEach { writer.recordDeletedEntry(it, requireNotNull(sessionKey)) }
+            // The PINs of a removed duplicate move to the login that stays.
+            val pinStore = com.privatevault.app.pins.PinStore(db, deviceIdentityStore, requireNotNull(sessionKey))
+            selectedIds.forEach { id -> keepers[id]?.let { pinStore.moveLinks(id, it) } }
             count
         }
         cancelPasswordDuplicateReview()
@@ -678,7 +683,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     )
     val status = _status.asStateFlow()
     private val _entries = MutableStateFlow<List<EntryWithDetails>>(emptyList())
+    /** Every item but PINs: those are listed by name only, in [pins]. */
     val entries = _entries.asStateFlow()
+    private val _pins = MutableStateFlow<List<com.privatevault.app.pins.PinItem>>(emptyList())
+    /** PINs by name and link, never the PIN itself ([readPin]). */
+    internal val pins = _pins.asStateFlow()
     private val _passkeys = MutableStateFlow<List<com.privatevault.app.data.PasskeySummary>>(emptyList())
     val passkeys = _passkeys.asStateFlow()
     /** The passkeys page: public details, creating apps, the ledger and this device's use counts. */
@@ -1011,6 +1020,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
             .onSuccess {
                 open(it)
+                preparePinKey()
                 setNfcEnabled(enableNfc)
                 if (keepForJoin) holdJoinSetupPassword(password.copyOf())
                 _requestDailyBiometric.value = _securitySettings.value.masterPasswordIntervalMs > 0
@@ -1039,6 +1049,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 // An earlier wrong-password error must not stay on screen inside the unlocked vault.
                 _notice.value?.takeIf { n -> n.text == wrongMasterPassword }?.let(::clearNotice)
                 open(it)
+                preparePinKey()
                 _requestDailyBiometric.value = _securitySettings.value.masterPasswordIntervalMs > 0
                 strengthenDriveBackupKey(password.copyOf(), it.copyOf())
                 settleMasterPassword(password.copyOf())
@@ -1337,6 +1348,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         database?.close()
         database = null
         _entries.value = emptyList()
+        _pins.value = emptyList()
         lastWatchAccounts = null
         _passkeys.value = emptyList()
         _passkeyPage.value = PasskeyPageData()
@@ -1445,7 +1457,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val activeDatabase = database
         if (activeDatabase != null && _status.value is VaultStatus.Unlocked) viewModelScope.launch {
             // Autofill's separate authenticated activity can save while this screen is away.
-            runCatching { activeDatabase.dao().allEntries() }.onSuccess { current ->
+            runCatching { activeDatabase.dao().screenEntries() }.onSuccess { current ->
                 if (database === activeDatabase && _status.value is VaultStatus.Unlocked) _entries.value = current
             }
         }
@@ -1453,6 +1465,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Saves [entry]; [notice] replaces the usual "Note updated" (Untick all says "All unticked", as on Windows). */
     fun saveEntry(entry: VaultEntry, groupIds: Set<String>, notice: String? = null) = securedLaunch("Couldn't save that entry.") {
+        refusePin(entry.type)
         if (entry.type == com.privatevault.app.data.EntryType.AUTHENTICATOR) {
             com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod)
         }
@@ -1468,6 +1481,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         var existed = false
         var photosFailed = false
         try {
+            refusePin(entry.type)
             if (entry.type == com.privatevault.app.data.EntryType.AUTHENTICATOR) {
                 com.privatevault.app.security.Totp.validate(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod)
             }
@@ -1597,6 +1611,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(entry: VaultEntry): Job = securedLaunch("Couldn't update favorites.") {
         val current = requireNotNull(dao().entry(entry.id)) { "Entry is missing" }
+        refusePin(current.entry.type)
         val favorite = !current.entry.favorite
         saveLocalEntry(current.entry.copy(favorite = favorite), current.groups.map { it.id }.toSet())
         refresh()
@@ -1628,6 +1643,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun duplicateEntry(item: EntryWithDetails) = securedLaunch("Couldn't create a copy.") {
         val source = item.entry
+        refusePin(source.type)
         require(source.type != com.privatevault.app.data.EntryType.AUTHENTICATOR) { "Add each authenticator using its own setup key." }
         val duplicate = source.copy(
             id = UUID.randomUUID().toString(),
@@ -1738,6 +1754,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val writer = com.privatevault.app.sync.LocalEntryChangeWriter(db, deviceIdentityStore)
             entryIds.forEach { id ->
                 val item = db.dao().entry(id) ?: return@forEach
+                // A PIN is in no group.
+                if (item.entry.type == EntryType.PIN) return@forEach
                 val current = item.groups.map { it.id }.toSet()
                 val (add, remove) = change(id)
                 val next = com.privatevault.app.groups.GroupTicks.apply(current, add, remove, known)
@@ -3075,7 +3093,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             managingRoleCandidates(_pairedDevices.value).any { it.deviceId != localId }
         _restoreSummary.value = (com.privatevault.app.backup.RestoreReview.contents(data.entries.size,
             data.entries.count { it.type == com.privatevault.app.data.EntryType.AUTHENTICATOR },
-            data.groups.size, data.photos.size, data.passkeys.size) + " " +
+            data.groups.size, data.photos.size, data.passkeys.size,
+            pins = data.entries.count { it.type == EntryType.PIN }) + " " +
             com.privatevault.app.backup.RestoreReview.setAsideNote(data.setAsideItems) + " " +
             com.privatevault.app.backup.RestoreReview.syncNote(impact)).replace("  ", " ").trim()
     }
@@ -3306,9 +3325,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      * WALL-1: the paired devices that must update before other cards can be added (they would set them aside); empty
      * when every device reads them, or with no sync group. Unreadable sync state keeps adding closed.
      */
-    fun devicesWithoutOtherCards(): List<String> =
-        runCatching { lockedSyncStore.devicesWithoutItemType(com.privatevault.app.cards.OtherCardRules.TYPE) }
-            .getOrDefault(listOf("your other devices"))
+    fun devicesWithoutOtherCards(): List<String> = devicesWithoutType(EntryType.PASS)
+
+    /** The same for PINs. */
+    internal fun devicesWithoutPins(): List<String> = devicesWithoutType(EntryType.PIN)
+
+    private fun devicesWithoutType(type: EntryType): List<String> =
+        runCatching { lockedSyncStore.devicesWithoutItemType(type.name) }.getOrDefault(listOf("your other devices"))
+
+    /** Why adding an item of [type] waits, or null: every paired device reads it, or it is one every version reads. */
+    private fun addingWaits(type: EntryType): String? = when (type) {
+        EntryType.PASS -> com.privatevault.app.cards.OtherCardRules.waitingLine(devicesWithoutOtherCards())
+        EntryType.PIN -> com.privatevault.app.pins.PinRules.waitingLine(devicesWithoutPins())
+        EntryType.CARD, EntryType.QUESTION, EntryType.PASSWORD, EntryType.NOTE, EntryType.AUTHENTICATOR, EntryType.AUTOFILL -> null
+    }
 
     private fun EntryType.noticeName() = when (this) {
         EntryType.CARD -> "Card"
@@ -3318,18 +3348,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         EntryType.AUTHENTICATOR -> "Authenticator"
         EntryType.AUTOFILL -> "Autofill details"
         EntryType.PASS -> "Other card"
+        EntryType.PIN -> "PIN"
     }
 
     private fun quantity(amount: Int, noun: String) = "$amount ${if (amount == 1) noun else noun + "s"}"
 
     private suspend fun saveLocalEntry(entry: VaultEntry, groupIds: Set<String>) {
         val activeDatabase = requireNotNull(database) { "Vault is locked" }
-        // WALL-1: a new other card waits until every paired device reads them, whatever screen saves it (the add row
-        // says so too). A device that doesn't would keep it aside and not show it. Editing one already here goes on.
-        if (entry.type == com.privatevault.app.data.EntryType.PASS && activeDatabase.dao().entryRow(entry.id) == null) {
-            val waiting = devicesWithoutOtherCards()
-            require(waiting.isEmpty()) { com.privatevault.app.cards.OtherCardRules.waitingLine(waiting).orEmpty() }
-        }
+        // WALL-1: a new other card or PIN waits until every paired device reads them, whatever screen saves it (the add
+        // rows say so too). A device that doesn't would keep it aside and not show it. Editing one already here goes on.
+        if (activeDatabase.dao().entryRow(entry.id) == null) addingWaits(entry.type)?.let { throw IllegalArgumentException(it) }
         com.privatevault.app.sync.LocalEntryChangeWriter(activeDatabase, deviceIdentityStore)
             .save(entry, groupIds, requireNotNull(sessionKey))
         // A replaced password joins the login's previous passwords, which sync on their own.
@@ -3361,9 +3389,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadTrash() = securedLaunch("Couldn't open Recently deleted.") {
-        _trash.value = dao().trash()
+        _trash.value = screenTrash(dao())
         _passkeyTrash.value = requireNotNull(database).passkeyTrash().summaries()
     }
+
+    /** Recently deleted as its page holds it: a PIN by name, without the PIN. */
+    private suspend fun screenTrash(dao: com.privatevault.app.data.VaultDao) =
+        dao.trash().map { if (it.type == EntryType.PIN) it.copy(entryJson = "") else it }
 
     /**
      * Saves a deleted passkey again with its own credential ID, as this device's next signed change of it, so every
@@ -3403,7 +3435,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun restoreTrashed(item: com.privatevault.app.data.TrashedEntry) = securedLaunch("Couldn't restore that item.") {
         val db = requireNotNull(database) { "Vault is locked" }
-        val stored = com.privatevault.app.sync.SyncEntryCodec.parseTrash(item.entryJson)
+        // Read again: the page's copy of a PIN has no PIN in it (screenTrash).
+        val kept = requireNotNull(db.dao().trashed(item.id)) { "That item isn't in Recently deleted anymore." }
+        val stored = com.privatevault.app.sync.SyncEntryCodec.parseTrash(kept.entryJson)
         val authenticator = stored.linkedAuthenticatorId.takeIf { id ->
             id.isNotBlank() && stored.type == com.privatevault.app.data.EntryType.PASSWORD &&
                 db.dao().entry(id)?.entry?.type == com.privatevault.app.data.EntryType.AUTHENTICATOR
@@ -3419,9 +3453,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         db.withTransaction {
             db.dao().moveHistory(item.entryId, restored.id)
             db.dao().deleteTrashRow(item.id)
+            // A card or login comes back with a new ID: the PINs linked to the old one follow it.
+            if (restored.type.name in com.privatevault.app.pins.PinRules.LINK_TYPES && db.dao().entryRow(item.entryId) == null)
+                com.privatevault.app.pins.PinStore(db, deviceIdentityStore, requireNotNull(sessionKey)).moveLinks(item.entryId, restored.id)
         }
         publishPasswordHistory()
-        _trash.value = db.dao().trash()
+        _trash.value = screenTrash(db.dao())
         refresh()
         notify("${restored.type.noticeName()} restored", StatusKind.SUCCESS)
     }
@@ -3430,7 +3467,142 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         dao().forgetTrashed(item.id)
         // Paired devices drop the previous passwords of a login deleted for good.
         publishPasswordHistory()
-        _trash.value = dao().trash()
+        _trash.value = screenTrash(dao())
+    }
+
+    // PINs (pins/). The screens hold names and links; a PIN is read one at a time with the proof of its own check.
+
+    private val pinMisses = com.privatevault.app.pins.PinCheckRules.Misses()
+
+    /** Starts the check for one PIN: a fingerprint or face, or why it is the master password. Null while locked. */
+    internal fun startPinCheck(id: String): com.privatevault.app.pins.PinStart? {
+        touch()
+        val session = sessionKey ?: return null
+        if (_status.value !is VaultStatus.Unlocked) return null
+        return com.privatevault.app.pins.PinStart.of(getApplication(), id, session)
+    }
+
+    /**
+     * The master password check for one PIN. Wrong passwords count with the lock screen's, so its wait applies here and
+     * there; [com.privatevault.app.pins.PinCheckRules.WRONG_PASSWORDS] in a row lock the vault. A right one also makes
+     * the fingerprint key when there is none. Clears [password].
+     */
+    internal suspend fun checkPinPassword(id: String, password: CharArray): com.privatevault.app.pins.PinPasswordResult {
+        val app = getApplication<Application>()
+        val session = sessionKey
+        if (session == null || _status.value !is VaultStatus.Unlocked || _checkingPassword.value) {
+            password.fill('\u0000')
+            return com.privatevault.app.pins.PinPasswordResult.NotChecked
+        }
+        touch()
+        val failures = preferences.getInt(UNLOCK_FAILURES, 0)
+        val wait = com.privatevault.app.security.UnlockThrottle.waitMillis(failures,
+            preferences.getLong(UNLOCK_FAILED_AT, 0L), System.currentTimeMillis())
+        if (wait > 0) {
+            password.fill('\u0000')
+            return com.privatevault.app.pins.PinPasswordResult.Wait(com.privatevault.app.security.UnlockThrottle.describe(wait))
+        }
+        _checkingPassword.value = true
+        try {
+            val proof = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.privatevault.app.pins.PinProof.fromMasterPassword(id, session, password, keyManager)
+            }
+            if (proof == null) {
+                preferences.edit().putInt(UNLOCK_FAILURES, (failures + 1).coerceAtMost(1000))
+                    .putLong(UNLOCK_FAILED_AT, System.currentTimeMillis()).commit()
+                val left = pinMisses.wrong()
+                if (left > 0) return com.privatevault.app.pins.PinPasswordResult.Wrong(left)
+                if (sessionKey === session) {
+                    notify(app.getString(R.string.pins_locked_notice), StatusKind.WARNING)
+                    lock(LockReason.MANUAL)
+                }
+                return com.privatevault.app.pins.PinPasswordResult.Locked
+            }
+            pinMisses.right()
+            preferences.edit().remove(UNLOCK_FAILURES).remove(UNLOCK_FAILED_AT).apply()
+            if (sessionKey !== session || _status.value !is VaultStatus.Unlocked)
+                return com.privatevault.app.pins.PinPasswordResult.NotChecked
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(app, inPinCheck = true)
+            }
+            return com.privatevault.app.pins.PinPasswordResult.Passed(proof)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return com.privatevault.app.pins.PinPasswordResult.NotChecked
+        } finally {
+            password.fill('\u0000')
+            _checkingPassword.value = false
+        }
+    }
+
+    /** One PIN, for the check in [proof], once. Null when the proof doesn't open it, the vault locked or the PIN is gone. */
+    internal suspend fun readPin(id: String, proof: com.privatevault.app.pins.PinProof): com.privatevault.app.pins.ShownPin? {
+        val db = database ?: return null
+        val session = sessionKey ?: return null
+        if (_status.value !is VaultStatus.Unlocked || !proof.open(id, session)) return null
+        val entry = runCatching { db.dao().entryRow(id) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            null
+        }
+        if (sessionKey !== session || _status.value !is VaultStatus.Unlocked) return null
+        return entry?.takeIf { it.type == EntryType.PIN }?.let { com.privatevault.app.pins.ShownPin(it.secondaryValue) }
+    }
+
+    /** Copies a PIN that was just read, as a sensitive clip that clears by itself. False when Android refused it. */
+    internal fun copyPin(pin: com.privatevault.app.pins.ShownPin): Boolean {
+        touch()
+        val app = getApplication<Application>()
+        val copied = runCatching { com.privatevault.app.security.ClipboardGuard.copy(app, "PIN", pin.text) }.isSuccess
+        notify(app.getString(if (copied) R.string.pins_copied else R.string.pins_copy_failed),
+            if (copied) StatusKind.SUCCESS else StatusKind.ERROR)
+        return copied
+    }
+
+    /** Why a PIN wasn't copied ([text]), where no PIN sheet says it. */
+    internal fun notifyPinNotRead(@androidx.annotation.StringRes text: Int) =
+        notify(getApplication<Application>().getString(text), StatusKind.WARNING)
+
+    /** Adds a PIN ([id] null) or saves an edit; [pin] null keeps the saved one. [done] runs once it is saved. */
+    internal fun savePin(id: String?, name: String, linkedId: String, pin: String?, done: () -> Unit) = securedLaunch("Couldn't save that PIN.") {
+        val rules = com.privatevault.app.pins.PinRules
+        // An edit may leave a longer name from another device as it is (PinStore.update).
+        require(id != null || rules.nameFits(name)) { "Enter a name of up to ${rules.NAME_MAX} characters." }
+        val value = pin?.let { requireNotNull(rules.normalize(it)) { "A PIN is ${rules.PIN_MIN} to ${rules.PIN_MAX} digits or letters." } }
+        if (id == null) saveLocalEntry(VaultEntry(type = EntryType.PIN, title = name.trim(),
+            secondaryValue = requireNotNull(value) { "Enter the PIN." }, tertiaryValue = linkedId), emptySet())
+        else com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
+            requireNotNull(sessionKey)).update(id, name.trim(), linkedId, value)
+        done()
+        refresh()
+        notify("PIN saved", StatusKind.SUCCESS)
+    }
+
+    internal fun deletePin(id: String) = securedLaunch("Couldn't delete that PIN.") {
+        com.privatevault.app.pins.PinStore(requireNotNull(database) { "Vault is locked" }, deviceIdentityStore,
+            requireNotNull(sessionKey)).delete(id)
+        refresh()
+        notify("PIN deleted", StatusKind.SUCCESS)
+    }
+
+    /** PINs have their own screens and their own check: the ways other items are saved, copied and starred refuse them. */
+    private fun refusePin(type: EntryType) = require(type != EntryType.PIN) { "PINs are changed on the PINs page." }
+
+    /** Why the fingerprint or face can't show PINs yet; null when it can, or when there is none. */
+    internal suspend fun pinFingerprintWaits(): com.privatevault.app.pins.PinPasswordReason? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.privatevault.app.pins.PinKey.waitsForPassword(getApplication()) }.getOrNull()
+        }
+
+    /**
+     * Right after the master password opened the vault: the PIN check's first fingerprint key is ready before it is
+     * needed. One that a changed fingerprint or face ended isn't replaced here: the PIN check asks and says why.
+     */
+    private fun preparePinKey() {
+        pinMisses.right()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(getApplication(), inPinCheck = false)
+        }
     }
 
     fun emptyTrash() = securedLaunch("Couldn't empty Recently deleted.") {
@@ -3465,7 +3637,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val passkeys = syncDao.passkeySummaries()
         // PK-1: the passkey sheet's site index follows every unlock and every change; it re-reads inside its own lock.
         com.privatevault.app.passkeys.PasskeySiteIndexStore.refresh(getApplication()) { syncDao.passkeySummaries().map { it.rpId } }
-        val entries = syncDao.allEntries()
+        val entries = syncDao.screenEntries()
+        val pinItems = syncDao.pinItems()
         val groups = syncDao.allGroupsWithEntries().map { it.group }
         val vaultId = syncDao.settings()?.vaultId.orEmpty()
         val self = deviceIdentityStore.getOrCreate().deviceId
@@ -3506,6 +3679,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _lostManager.value = lostManager
         _passkeys.value = passkeys
         _entries.value = entries
+        _pins.value = pinItems
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.privatevault.app.autofill.UnlockedProfileStore(getApplication()).publish(vaultId, entries.map { it.entry })
         } }

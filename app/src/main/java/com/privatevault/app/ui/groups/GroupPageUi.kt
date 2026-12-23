@@ -107,6 +107,8 @@ internal fun GroupPageScreen(group: VaultGroup, members: List<EntryWithDetails>,
                                     onLongClickLabel = stringResource(R.string.groups_item_options), action = rowCopyButton(item.entry, copy))
                             }
                         }
+                    // PINs are in no group (ui/pins).
+                    EntryType.PIN -> Unit
                 }
             }
         }

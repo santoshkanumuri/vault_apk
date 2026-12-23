@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PINs: the page, the PIN sheet, adding and editing, and the check. -->
+<resources>
+    <string name="pins_title">PINs</string>
+    <string name="pins_pin">PIN</string>
+    <string name="pins_add">Add PIN</string>
+    <string name="pins_edit">Edit PIN</string>
+    <string name="pins_delete">Delete PIN</string>
+    <string name="pins_add_hint">For a card, an app or a door</string>
+    <string name="pins_info">Each PIN is encrypted in your vault and syncs to your own devices. Showing or copying one always asks for your fingerprint or face, or your master password.\n\nPINs never fill, never go to the browser extension, and aren\'t in CSV exports.</string>
+    <string name="pins_group_cards">Cards</string>
+    <string name="pins_group_more">Apps and more</string>
+    <string name="pins_search">Search PINs</string>
+    <string name="pins_no_match">No PINs match</string>
+    <string name="pins_empty_title">No PINs yet</string>
+    <string name="pins_empty_text">Keep the PINs for your cards, apps and doors here.</string>
+    <string name="pins_tile_spoken">%1$s, PIN hidden. Show PIN</string>
+    <string name="pins_tile_spoken_linked">%1$s, for %2$s, PIN hidden. Show PIN</string>
+    <string name="pins_wait_title">Add PIN</string>
+    <string name="pins_wait_info">PINs sync to every device, and older versions of Nuvori can\'t show them. Adding one waits until each paired device has the update. Nothing in your vault changes.</string>
+    <string name="pins_ok">OK</string>
+    <plurals name="pins_count">
+        <item quantity="one">%1$d PIN</item>
+        <item quantity="other">%1$d PINs</item>
+    </plurals>
+    <plurals name="pins_count_of">
+        <item quantity="one">%1$d of %2$d PIN</item>
+        <item quantity="other">%1$d of %2$d PINs</item>
+    </plurals>
+
+    <!-- The PIN sheet -->
+    <string name="pins_show">Show PIN</string>
+    <string name="pins_hide">Hide PIN</string>
+    <string name="pins_copy">Copy PIN</string>
+    <string name="pins_show_named">Show %1$s</string>
+    <string name="pins_copy_named">Copy %1$s</string>
+    <string name="pins_close">Close</string>
+    <string name="pins_more_actions">More actions</string>
+    <string name="pins_open_card">Open card</string>
+    <string name="pins_open_login">Open login</string>
+    <string name="pins_hidden">Hidden</string>
+    <string name="pins_hidden_spoken">PIN hidden</string>
+    <string name="pins_asking">Confirm it\'s you to see it</string>
+    <string name="pins_asking_copy">Confirm it\'s you to copy it</string>
+    <plurals name="pins_hides_in">
+        <item quantity="one">Hides in %1$d second</item>
+        <item quantity="other">Hides in %1$d seconds</item>
+    </plurals>
+    <string name="pins_shown_spoken">PIN shown. Hides in 15 seconds.</string>
+    <string name="pins_empty_value">Nothing is saved in this PIN. Edit it to add one.</string>
+    <string name="pins_not_read">Couldn\'t read this PIN. Try again.</string>
+    <string name="pins_copied">PIN copied. Clears in 30 seconds.</string>
+    <string name="pins_copied_short">Copied</string>
+    <string name="pins_copy_failed">Couldn\'t copy the PIN.</string>
+    <string name="pins_for_card">Card: %1$s</string>
+    <string name="pins_delete_text">It stays in Recently deleted on this device for 30 days.</string>
+    <plurals name="pins_item_deleted">
+        <item quantity="one">Its PIN stays in PINs.</item>
+        <item quantity="other">Its %1$d PINs stay in PINs.</item>
+    </plurals>
+
+    <!-- The check -->
+    <string name="pins_check_title">Confirm it\'s you</string>
+    <string name="pins_check_show">To see a PIN in Nuvori</string>
+    <string name="pins_check_copy">To copy a PIN in Nuvori</string>
+    <string name="pins_password_no_biometric">Enter your master password. PINs don\'t open with your phone\'s screen lock.</string>
+    <string name="pins_password_first">Enter your master password this once. After that, your fingerprint or face shows PINs.</string>
+    <string name="pins_password_changed">A fingerprint or face was added or removed on this phone. Enter your master password once to go on using it for PINs. If you didn\'t do this, check your phone\'s fingerprints first.</string>
+    <string name="pins_password_not_read">Your fingerprint or face couldn\'t be checked. Enter your master password.</string>
+    <string name="pins_password_chosen">Enter your master password.</string>
+    <plurals name="pins_password_wrong">
+        <item quantity="one">That password didn\'t work. The vault locks after %1$d more try.</item>
+        <item quantity="other">That password didn\'t work. The vault locks after %1$d more tries.</item>
+    </plurals>
+    <string name="pins_password_wait">Too many wrong passwords. Try again in %1$s.</string>
+    <string name="pins_password_failed">Couldn\'t check the master password. Try again.</string>
+    <string name="pins_turn_on">Turn on</string>
+    <string name="pins_password_checking">Checking…</string>
+    <string name="pins_locked_notice">Too many wrong master passwords. Vault locked.</string>
+
+    <!-- Add and edit -->
+    <string name="pins_save">Save PIN</string>
+    <string name="pins_name">Name</string>
+    <string name="pins_name_placeholder">Bank app, front door</string>
+    <string name="pins_type_hint">3 to 16 digits or letters</string>
+    <string name="pins_saved_hint">Saved. Type a new PIN to replace it.</string>
+    <string name="pins_problem_short">Use at least 3 characters.</string>
+    <string name="pins_problem_long">Use 16 characters at most.</string>
+    <string name="pins_problem_character">Use digits, letters, * and # only.</string>
+    <string name="pins_show_digits">Show digits</string>
+    <string name="pins_hide_digits">Hide digits</string>
+    <string name="pins_number_pad">Number pad</string>
+    <string name="pins_letters">abc</string>
+    <string name="pins_letters_spoken">Letters</string>
+    <string name="pins_delete_last">Delete last</string>
+    <string name="pins_type_label">Type the PIN</string>
+    <plurals name="pins_typed_spoken">
+        <item quantity="one">PIN, %1$d character typed</item>
+        <item quantity="other">PIN, %1$d characters typed</item>
+    </plurals>
+    <string name="pins_link">Link to a card or login</string>
+    <string name="pins_linked_to">Linked to</string>
+    <string name="pins_unlink">Unlink</string>
+    <string name="pins_not_linked">Not linked</string>
+    <string name="pins_not_linked_hint">Saved with only its name</string>
+    <string name="pins_link_search">Search cards and logins</string>
+    <string name="pins_link_none">No cards or logins match</string>
+    <string name="pins_link_logins">Logins</string>
+    <string name="pins_discard_title">Discard changes?</string>
+    <string name="pins_discard_text">What you typed isn\'t saved.</string>
+</resources>

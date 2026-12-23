@@ -11,6 +11,7 @@ import com.privatevault.app.data.PasskeySummary
 import com.privatevault.app.data.SignInMethod
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.data.VaultGroup
+import com.privatevault.app.pins.PinItem
 import com.privatevault.app.search.EverythingSearch
 import com.privatevault.app.search.SearchDoc
 import com.privatevault.app.search.SearchKind
@@ -40,6 +41,8 @@ internal sealed interface SearchTarget {
     data class Page(val page: String) : SearchTarget
     /** A help answer by its place in the Help page's list: the page opens with it open and in view. */
     data class Help(val index: Int) : SearchTarget
+    /** A PIN: its sheet opens and asks first. */
+    data class Pin(val id: String) : SearchTarget
 }
 
 /** Password health opens over the vault, not inside Settings. */
@@ -50,6 +53,9 @@ internal class SearchHit(
     val doc: SearchDoc,
     val target: SearchTarget,
     val entry: VaultEntry? = null,
+    /** A PIN by name, and the card or login it is linked to; never the PIN itself. */
+    val pin: PinItem? = null,
+    val pinLink: VaultEntry? = null,
     val icon: ImageVector? = null,
     val tintIndex: Int = 0,
     val site: String? = null,
@@ -75,6 +81,7 @@ internal val EntryType.searchKind: SearchKind get() = when (this) {
     EntryType.AUTOFILL -> SearchKind.AUTOFILL
     // Other cards are found with the cards, in the wallet.
     EntryType.PASS -> SearchKind.CARDS
+    EntryType.PIN -> SearchKind.PINS
 }
 
 /** The group a destination's search puts first; Home and More keep the fixed order. */
@@ -84,6 +91,7 @@ internal val SearchKind.labelRes: Int get() = when (this) {
     SearchKind.PASSWORDS -> R.string.search_kind_passwords
     SearchKind.CARDS -> R.string.search_kind_cards
     SearchKind.CODES -> R.string.search_kind_codes
+    SearchKind.PINS -> R.string.search_kind_pins
     SearchKind.NOTES -> R.string.search_kind_notes
     SearchKind.QUESTIONS -> R.string.search_kind_questions
     SearchKind.AUTOFILL -> R.string.search_kind_autofill
@@ -139,6 +147,7 @@ internal fun buildSearchIndex(
     help: List<Triple<Int, String, String>>,
     mostUsed: Set<String> = emptySet(),
     passkeyLogins: Set<String> = emptySet(),
+    pins: List<PinItem> = emptyList(),
 ): SearchIndex {
     val hits = ArrayList<SearchHit>(entries.size + groups.size + passkeys.size + signIns.size + help.size + 16)
     entries.forEach { item ->
@@ -169,6 +178,7 @@ internal fun buildSearchIndex(
                 listOfNotNull(WordSearch.field(folder.name, SearchWeights.TITLE), WordSearch.field(folder.notes, SearchWeights.NOTES))),
             SearchTarget.Folder(folder.id, type), icon = NuvoriIcons.Folder, tintIndex = type.tintIndex)
     }
+    hits += pinHits(pins, entries)
     passkeys.forEach { passkey ->
         val subtitle = if (passkey.username.isBlank()) resources.getString(R.string.search_passkey)
             else resources.getString(R.string.search_passkey_for, passkey.username)

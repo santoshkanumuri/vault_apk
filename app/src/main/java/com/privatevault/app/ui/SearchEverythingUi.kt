@@ -255,12 +255,14 @@ internal fun FilterToggleChip(text: String, icon: ImageVector, state: String, on
 
 /** The places "Go to" offers before anything is typed. */
 internal enum class SearchGoTo(val label: Int) {
-    CARDS(R.string.search_kind_cards), CODES(R.string.search_kind_codes), NOTES(R.string.search_kind_notes),
+    CARDS(R.string.search_kind_cards), CODES(R.string.search_kind_codes), PINS(R.string.search_kind_pins),
+    NOTES(R.string.search_kind_notes),
     SIGN_INS(R.string.search_kind_sign_ins), PASSKEYS(R.string.search_kind_passkeys), SETTINGS(R.string.search_kind_settings);
 
     val icon: ImageVector get() = when (this) {
         CARDS -> NuvoriIcons.Card
         CODES -> NuvoriIcons.Code
+        PINS -> PinGlyphs.Keypad
         NOTES -> NuvoriIcons.Note
         SIGN_INS -> NuvoriIcons.LogIn
         PASSKEYS -> NuvoriIcons.Passkey
@@ -507,6 +509,7 @@ private fun SearchLeading(hit: SearchHit) {
         members != null -> GroupMark(members, size = 36.dp)
         provider != null -> ProviderMark(provider, size = 36.dp)
         site != null -> NuvoriAvatar(site, size = 36.dp, icon = NuvoriIcons.Passkey, site = site)
+        hit.pin != null -> PinLeading(hit.pin, hit.pinLink)
         else -> TintedIcon(hit.icon ?: NuvoriIcons.Search, tint(hit.tintIndex), size = 36.dp)
     }
 }
@@ -540,6 +543,8 @@ private fun GoToGrid(onGoTo: (SearchGoTo) -> Unit) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
+                // The last row keeps the columns of the others.
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

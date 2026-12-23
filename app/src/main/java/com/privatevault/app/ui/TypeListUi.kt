@@ -282,6 +282,7 @@ internal fun countPlurals(type: EntryType): Pair<Int, Int> = when (type) {
     EntryType.QUESTION -> R.plurals.lists_count_questions to R.plurals.lists_count_questions_of
     EntryType.AUTOFILL -> R.plurals.lists_count_profiles to R.plurals.lists_count_profiles_of
     EntryType.CARD, EntryType.PASS -> R.plurals.lists_count_items to R.plurals.lists_count_items_of
+    EntryType.PIN -> R.plurals.pins_count to R.plurals.pins_count_of
 }
 
 /** A plural from the resources, read like [stringResource] so it follows a language change. */

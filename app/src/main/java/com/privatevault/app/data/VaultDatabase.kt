@@ -23,8 +23,11 @@ import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.UUID
 
-/** PASS: an other card (library, gym, loyalty, transit), with the barcode on the back (WALL-1, cards/OtherCardRules.kt). */
-enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL, PASS }
+/**
+ * PASS: an other card (library, gym, loyalty, transit), with the barcode on the back (WALL-1, cards/OtherCardRules.kt).
+ * PIN: a PIN, kept out of every list the screens hold and read one at a time after a check (pins/).
+ */
+enum class EntryType { CARD, QUESTION, PASSWORD, NOTE, AUTHENTICATOR, AUTOFILL, PASS, PIN }
 enum class CardKind { CREDIT, DEBIT }
 
 @Entity(tableName = "vault_settings")
@@ -65,7 +68,10 @@ data class VaultEntry(
     val sortOrder: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
-)
+) {
+    /** Never what the item holds, should it end up in a message or a log. */
+    override fun toString() = "VaultEntry(id=$id, type=$type)"
+}
 
 /**
  * A login's earlier password. Newest first, up to [PasswordHistoryEntry.LIMIT] per login. The lists sync with the
@@ -113,6 +119,10 @@ data class TrashedEntry(
     val deletedElsewhere: Boolean,
 ) {
     val expiresAt: Long get() = deletedAt + DAYS * 86_400_000L
+
+    /** Never what the item holds, as [VaultEntry]. */
+    override fun toString() = "TrashedEntry(id=$id, type=$type)"
+
     companion object { const val DAYS = 30 }
 }
 
@@ -210,6 +220,18 @@ interface VaultDao {
     @Transaction
     @Query("SELECT * FROM entries ORDER BY updatedAt DESC")
     suspend fun allEntries(): List<EntryWithDetails>
+
+    /** What the screens hold: every item but PINs, which they list by name only ([pinItems]). */
+    @Transaction
+    @Query("SELECT * FROM entries WHERE type != 'PIN' ORDER BY updatedAt DESC")
+    suspend fun screenEntries(): List<EntryWithDetails>
+
+    /** Every PIN by name and link. The PIN itself isn't read. */
+    @Query("SELECT id, title, tertiaryValue AS linkedId, updatedAt FROM entries WHERE type = 'PIN' ORDER BY title COLLATE NOCASE")
+    suspend fun pinItems(): List<com.privatevault.app.pins.PinItem>
+
+    @Query("SELECT * FROM entries WHERE type = 'PIN' AND tertiaryValue = :linkedId")
+    suspend fun pinsLinkedTo(linkedId: String): List<VaultEntry>
 
     @Transaction
     suspend fun importAuthenticatorAccounts(accounts: List<com.privatevault.app.security.TotpSetup>): AuthenticatorImportResult {
@@ -414,6 +436,8 @@ interface VaultDao {
 
     @Query("SELECT * FROM trash ORDER BY deletedAt DESC") suspend fun trash(): List<TrashedEntry>
     @Query("SELECT * FROM trash WHERE id = :id") suspend fun trashed(id: String): TrashedEntry?
+    @Query("SELECT * FROM trash WHERE type = 'PIN'") suspend fun trashedPins(): List<TrashedEntry>
+    @Query("UPDATE trash SET entryJson = :json WHERE id = :id") suspend fun setTrashJson(id: String, json: String)
     @Query("DELETE FROM trash WHERE id = :id") suspend fun deleteTrashRow(id: String)
 
     /** Deletes one trashed entry for good, with its previous passwords. */

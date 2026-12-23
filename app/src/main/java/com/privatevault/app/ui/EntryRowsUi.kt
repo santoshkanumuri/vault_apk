@@ -63,6 +63,7 @@ internal fun entrySubtitle(item: EntryWithDetails, includeType: Boolean = false,
         // Never the whole number: the issuer and the last four, as a card's row shows.
         EntryType.PASS -> listOf(entry.network, com.privatevault.app.cards.OtherCardRules.lastFour(entry.primaryValue)
             .takeIf { it.isNotEmpty() }?.let { "ending $it" }.orEmpty())
+        EntryType.PIN -> emptyList()
     }
     val folder = if (includeFolder) item.groups.firstOrNull { it.folderType != null }?.name.orEmpty() else ""
     return (listOfNotNull(if (includeType) entry.type.itemLabel else null) + detail + folder)
@@ -99,6 +100,8 @@ internal fun copyActions(entry: VaultEntry, copy: (String, String) -> Unit, auth
                 if (entry.primaryValue.isNotBlank()) add("Copy number" to { copy("Card number", entry.primaryValue.trim()) })
                 if (entry.secondaryValue.isNotBlank()) add("Copy member name" to { copy("Member name", entry.secondaryValue) })
             }
+            // A PIN is copied only after its own check (ui/pins).
+            EntryType.PIN -> Unit
         }
     }
 
@@ -236,4 +239,5 @@ internal fun EntryType.legacyLabel(): String = when (this) {
     EntryType.CARD -> "card"; EntryType.QUESTION -> "security question"; EntryType.PASSWORD -> "password"
     EntryType.NOTE -> "note"; EntryType.AUTHENTICATOR -> "authenticator"; EntryType.AUTOFILL -> "autofill profile"
     EntryType.PASS -> "other card"
+    EntryType.PIN -> "PIN"
 }

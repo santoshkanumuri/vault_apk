@@ -5,6 +5,8 @@ import androidx.room.withTransaction
 import com.privatevault.app.data.SyncOperationEntity
 import com.privatevault.app.data.VaultDatabase
 import com.privatevault.app.notes.RichNoteMerge
+import com.privatevault.app.pins.PinRules
+import com.privatevault.app.pins.keepOldPin
 import com.privatevault.app.security.EncryptedPhotoStore
 import java.security.SecureRandom
 import java.time.Instant
@@ -139,10 +141,26 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                     other.optString("notes"), other.optString("fourthValue"))
                 entry.put("notes", plain).put("fourthValue", json).put("updatedAt", System.currentTimeMillis())
             }
+            val notChosen = if (useIncoming) operations.first { RecordVersion.parse(it.recordVersionJson) == local }
+                else operations.first { it.hash == conflict.remoteChangeHash }
+            keepOtherPin(chosen, notChosen, key)
             chosen
         } finally { key.wipe() }
         writeChange(selected, state, resolution, chosen, if (selected.kind == "delete") ChangeKind.DELETE else ChangeKind.UPSERT,
             localKey, announce = false)
+    }
+
+    /**
+     * The review of a PIN never shows the two PINs, so the one that wasn't chosen stays on this device, in Recently
+     * deleted as "… (old)". A chosen delete needs nothing here: every device keeps the copy it deletes.
+     */
+    private suspend fun keepOtherPin(chosen: org.json.JSONObject, other: SyncOperationEntity, key: SyncKeyring) {
+        if (other.entityType != "entry" || other.kind == "delete") return
+        val kept = chosen.optJSONObject("entry") ?: return
+        if (kept.optString("type") != PinRules.TYPE) return
+        val lost = IncomingEntryChangeApplier(database).decrypt(other.toSyncChange(), key).optJSONObject("entry") ?: return
+        if (!PinRules.keepsOther(kept.optString("secondaryValue"), lost.optString("secondaryValue"))) return
+        database.dao().keepOldPin(SyncEntryCodec.parseEntry(lost.toString(), other.entityId))
     }
 
     /**
@@ -242,10 +260,12 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                 val otherEntry = if (other.kind == "delete") null else
                     IncomingEntryChangeApplier(database).decrypt(other.toSyncChange(), key).getJSONObject("entry")
                 val type = it.getString("type")
-                val labels = mapOf("title" to "Title",
+                // A PIN's review names its fields and never shows a value.
+                val pin = type == "PIN"
+                val labels = mapOf("title" to if (pin) "Name" else "Title",
                     "primaryValue" to if (type == "CARD") "Card number" else if (type == "PASSWORD") "Username" else "Primary value",
-                    "secondaryValue" to if (type == "PASSWORD") "Password" else if (type == "QUESTION") "Answer" else if (type == "AUTHENTICATOR") "Code setup key" else "Secondary value",
-                    "tertiaryValue" to "Third value",
+                    "secondaryValue" to if (pin) "PIN" else if (type == "PASSWORD") "Password" else if (type == "QUESTION") "Answer" else if (type == "AUTHENTICATOR") "Code setup key" else "Secondary value",
+                    "tertiaryValue" to if (pin) "Linked item" else "Third value",
                     "fourthValue" to if (type == "NOTE") "Formatting" else "Fourth value",
                     "notes" to if (type == "NOTE") "Note text" else "Notes", "tags" to "Tags", "favorite" to "Favorite",
                     "sortOrder" to "Order", "color" to "Color", "network" to "Network",

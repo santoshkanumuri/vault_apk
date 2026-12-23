@@ -7,7 +7,7 @@ package com.privatevault.app.lock
  */
 
 /** Whether the lock code guards the marked items. */
-internal enum class LockState {
+enum class LockState {
     ON,
     /** Turned off: marked items open like any other. */
     OFF,

@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import com.privatevault.app.controls.Button
 import com.privatevault.app.controls.TextButton
 import com.privatevault.app.data.EntryType
@@ -55,6 +56,7 @@ import com.privatevault.app.pins.askPinFingerprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * The one way every screen reaches PINs: the page, a card's or login's page, search and Home open the PIN sheet, copy a
@@ -63,6 +65,9 @@ import kotlinx.coroutines.launch
  */
 
 internal enum class PinStep { HIDDEN, ASKING, SHOWN }
+
+/** How long a PIN that was just read waits for the app to be in front again. */
+private const val FRONT_WAIT_MILLIS = 1_500L
 
 /** The master password is asked for: for one PIN, or, with [turnOn], only to let the fingerprint or face show PINs. */
 internal class PinPasswordAsk(val pinId: String, val copy: Boolean, val reason: PinPasswordReason, val turn: Int, val turnOn: Boolean = false)
@@ -75,11 +80,15 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
     /** The PIN whose sheet is open. */
     var openId by mutableStateOf<String?>(null); private set
     var step by mutableStateOf(PinStep.HIDDEN); private set
+    /** The check that runs is for copying, not for showing. */
+    var asksToCopy by mutableStateOf(false); private set
     var shown by mutableStateOf<ShownPin?>(null); private set
     /** Counts the reveals, so each one gets its own countdown. */
     var shows by mutableIntStateOf(0); private set
     /** What the sheet says under a hidden PIN (a string resource), besides "Hidden". */
     var note by mutableStateOf<Int?>(null); private set
+    /** Counts the copies of the PIN on screen, so the button can say so each time. */
+    var copies by mutableIntStateOf(0); private set
     var password by mutableStateOf<PinPasswordAsk?>(null); private set
     var editing by mutableStateOf<PinEditing?>(null)
     var deleting by mutableStateOf<PinItem?>(null)
@@ -96,11 +105,16 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         ask(id, copy = false)
     }
 
-    fun close() {
+    /** The PIN and its check go at once; the sheet itself may still slide away. */
+    fun conceal() {
         stopAsking()
         shown = null
         step = PinStep.HIDDEN
         note = null
+    }
+
+    fun close() {
+        conceal()
         openId = null
     }
 
@@ -121,6 +135,7 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
         val start = viewModel.startPinCheck(id)
         if (start == null) { step = PinStep.HIDDEN; return }
         step = PinStep.ASKING
+        asksToCopy = copy
         val fingerprint = start.fingerprint
         val host = activity
         if (fingerprint == null || host == null) {
@@ -145,7 +160,10 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
     }
 
     /** Copies the PIN on screen: no second check while it is shown. */
-    fun copyShown() { shown?.let(viewModel::copyPin)?.let { copied -> if (copied) note = R.string.pins_copied } }
+    fun copyShown() {
+        val value = shown ?: return
+        if (viewModel.copyPin(value)) { note = null; copies++ } else note = R.string.pins_copy_failed
+    }
 
     fun passwordPassed(ask: PinPasswordAsk, proof: PinProof) {
         if (password !== ask) return
@@ -177,20 +195,34 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
             when {
                 // The app left the screen while the check ran: nothing is shown or copied behind the person's back.
                 activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false -> step = PinStep.HIDDEN
-                value == null -> {
+                value == null || value.text.isEmpty() -> {
                     step = PinStep.HIDDEN
-                    note = R.string.pins_not_read
-                    if (openId == null) viewModel.notifyPinNotRead()
+                    val why = if (value == null) R.string.pins_not_read else R.string.pins_empty_value
+                    note = why
+                    if (openId == null) viewModel.notifyPinNotRead(why)
                 }
                 copy -> {
                     step = PinStep.HIDDEN
                     note = if (viewModel.copyPin(value)) R.string.pins_copied else R.string.pins_copy_failed
                 }
-                // The sheet closed or shows another PIN: there is nowhere to show it.
-                openId != id -> step = PinStep.HIDDEN
-                else -> { shown = value; step = PinStep.SHOWN; shows++ }
+                else -> show(id, value, mine)
             }
         }
+    }
+
+    /**
+     * Shows [value] only while Nuvori is in front. The system's own prompt can leave the app paused for a moment, so this
+     * waits a little for it; if something else came in front, the PIN stays hidden.
+     */
+    private suspend fun show(id: String, value: ShownPin, mine: Int) {
+        val reveal = {
+            // Not when the sheet closed, or shows another PIN: there is nowhere to show it.
+            if (mine == turn && openId == id) { shown = value; step = PinStep.SHOWN; shows++ }
+        }
+        val lifecycle = activity?.lifecycle
+        if (lifecycle == null) reveal()
+        else withTimeoutOrNull(FRONT_WAIT_MILLIS) { lifecycle.withResumed { reveal() } }
+        if (mine == turn && step == PinStep.ASKING) step = PinStep.HIDDEN
     }
 
     private fun stopAsking() {

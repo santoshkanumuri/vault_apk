@@ -1,10 +1,16 @@
 package com.privatevault.app
 
+import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -142,6 +148,8 @@ private const val PEEK_MS = 700L
 internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, viewModel: VaultViewModel, desk: PinDesk) {
     val adding = editing.id == null
     var name by remember(editing) { mutableStateOf(editing.name) }
+    // The name this page wrote itself: another link may replace it, a name someone typed stays.
+    var ownName by remember(editing) { mutableStateOf(if (adding) editing.name else "") }
     var typed by remember(editing) { mutableStateOf("") }
     var linkedId by remember(editing) { mutableStateOf(editing.linkedId) }
     var input by remember(editing) { mutableStateOf(if (adding && editing.name.isBlank()) PinInput.NAME else PinInput.KEYPAD) }
@@ -200,6 +208,13 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); typed = "" }
+    }
+
+    // Android 14+: what is typed here reaches only services that are declared accessibility tools (TalkBack), as in the sheet.
+    val page = LocalView.current
+    DisposableEffect(page) {
+        if (Build.VERSION.SDK_INT >= 34) page.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+        onDispose { if (Build.VERSION.SDK_INT >= 34) page.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_AUTO) }
     }
 
     // Side by side where the screen is wide but not tall (a phone on its side). From the screen's own size, so that the
@@ -261,7 +276,7 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
                 } else Column(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().weight(1f)) { fields() }
-                    if (keypad) PinKeypad(if (screen.screenHeightDp < 640) 52.dp else 64.dp, press, erase, { input = PinInput.LETTERS },
+                    if (keypad) PinKeypad(if (screen.screenHeightDp < 720) 52.dp else 64.dp, press, erase, { input = PinInput.LETTERS },
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp))
                 }
             }
@@ -270,7 +285,10 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
 
     if (picking) PinLinkPicker(entries, linkedItem(linkedId, entries)?.id, onClose = { picking = false; input = PinInput.KEYPAD }) { item ->
         linkedId = item?.id.orEmpty()
-        if (item != null && name.isBlank()) name = PinRules.nameFor(item.title)
+        if (item != null && (name.isBlank() || name == ownName)) {
+            ownName = PinRules.nameFor(item.title)
+            name = ownName
+        }
         input = if (name.isBlank()) PinInput.NAME else PinInput.KEYPAD
         picking = false
     }
@@ -278,7 +296,7 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
     if (discarding) AlertDialog(modifier = pinDialogModifier.countsAsUse(viewModel), properties = pinDialogProperties,
         onDismissRequest = { discarding = false },
         title = { Text(stringResource(R.string.pins_discard_title)) },
-        text = { Text(stringResource(R.string.your_unsaved_changes_will_be_lost)) },
+        text = { Text(stringResource(R.string.pins_discard_text)) },
         confirmButton = { DangerConfirmButton(stringResource(R.string.discard), onClick = { discarding = false; desk.editing = null }) },
         dismissButton = { TextButton(onClick = { discarding = false }) { Text(stringResource(R.string.keep_editing)) } })
 }
@@ -315,6 +333,7 @@ private fun PinEntry(typed: String, showTyped: Boolean, peek: Int, input: PinInp
     }
     val problem = if (typed.isEmpty()) null else PinRules.problem(typed)
     val tapped by rememberUpdatedState(onFocus)
+    val reduceMotion = rememberReduceMotion()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().focusRequester(pinFocus).focusable()
             .pointerInput(Unit) { detectTapGestures { tapped() } }
@@ -342,10 +361,13 @@ private fun PinEntry(typed: String, showTyped: Boolean, peek: Int, input: PinInp
         val wrong = problem == PinProblem.CHARACTER || problem == PinProblem.LONG
         Text(hint, Modifier.semantics { if (wrong) liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        if (typed.isNotEmpty() || input == PinInput.LETTERS) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (typed.isNotEmpty()) TextButton(onClick = { onShow(!showTyped) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(if (showTyped) NuvoriIcons.EyeOff else NuvoriIcons.Eye, null, Modifier.size(18.dp))
-                Text(stringResource(if (showTyped) R.string.pins_hide_digits else R.string.pins_show_digits), Modifier.padding(start = 8.dp))
+        // Its height is always there, so typing doesn't move what is below.
+        Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnimatedVisibility(typed.isNotEmpty(), enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(120)), exit = ExitTransition.None) {
+                TextButton(onClick = { onShow(!showTyped) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(if (showTyped) NuvoriIcons.EyeOff else NuvoriIcons.Eye, null, Modifier.size(18.dp))
+                    Text(stringResource(if (showTyped) R.string.pins_hide_digits else R.string.pins_show_digits), Modifier.padding(start = 8.dp))
+                }
             }
             if (input == PinInput.LETTERS) TextButton(onClick = onKeypad, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(PinGlyphs.Keypad, null, Modifier.size(18.dp))

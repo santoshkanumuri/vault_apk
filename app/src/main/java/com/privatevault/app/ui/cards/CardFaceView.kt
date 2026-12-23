@@ -131,7 +131,7 @@ private fun facePalette(color: Long, muted: Boolean): FacePalette {
 }
 
 /** One card-width unit: 1% of the face's width, like the design's cqw. */
-private class FaceScale(val unit: Dp, private val textScale: Float) {
+internal class FaceScale(val unit: Dp, private val textScale: Float) {
     /** A text size of [percent] of the card's width, kept between [min] and [max] (in dp) and then the font scale. */
     fun text(percent: Float, min: Float, max: Float): TextUnit = ((unit.value * percent).coerceIn(min, max) * textScale).sp
 }
@@ -353,16 +353,17 @@ internal fun WalletMiniFace(face: FaceInfo, modifier: Modifier = Modifier, muted
 
 /**
  * A card's color, light and texture with nothing printed on it, for the PINs of that card (ui/pins). [content] gets the
- * ink that reads on it and 1% of its width; it is a picture only, hidden from screen readers.
+ * ink that reads on it and the face's own sizes; it is a picture only, hidden from screen readers.
  */
 @Composable
 internal fun WalletBlankFace(face: FaceInfo, modifier: Modifier = Modifier, corner: Dp? = null,
-    content: @Composable (ink: Color, unit: Dp) -> Unit) {
+    content: @Composable (ink: Color, scale: FaceScale) -> Unit) {
     BoxWithConstraints(modifier.aspectRatio(WALLET_CARD_RATIO)) {
-        val unit = maxWidth / 100f
+        val scale = faceScale(maxWidth)
+        val unit = scale.unit
         val palette = facePalette(face.color, muted = false)
         CardSurface(palette, cardNetworkOf(face.network), unit, false, false, null, null, corner = corner ?: (unit * 4.4f)) {
-            content(palette.ink, unit)
+            content(palette.ink, scale)
         }
     }
 }

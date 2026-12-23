@@ -254,17 +254,21 @@ internal fun MiniPinSlots(ink: Color, modifier: Modifier = Modifier, slot: Dp = 
 internal fun PinPlate(pin: PinItem, linked: VaultEntry?, modifier: Modifier = Modifier) {
     if (linked != null && linked.type == com.privatevault.app.data.EntryType.CARD) {
         val face = remember(linked) { linked.faceInfo() }
-        WalletBlankFace(face, modifier, corner = NuvoriShapes.CardRadius) { ink, unit ->
+        WalletBlankFace(face, modifier, corner = NuvoriShapes.CardRadius) { ink, scale ->
+            val unit = scale.unit
             Box(Modifier.fillMaxSize().padding(horizontal = unit * 8f, vertical = unit * 7.5f)) {
                 Row(Modifier.fillMaxWidth().align(Alignment.TopCenter), verticalAlignment = Alignment.CenterVertically) {
+                    // Sized by the card, like its other print, not by the phone's font size: nothing is cut off.
+                    val digitSize = scale.text(7f, 12f, 16f)
+                    val wordSize = scale.text(6.5f, 11f, 14f)
                     val digits = face.number.filter(Char::isDigit).takeLast(4)
                     Text(if (digits.isEmpty()) "" else "•• $digits", Modifier.weight(1f), color = ink,
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
+                        fontSize = digitSize, lineHeight = digitSize * 1.3f, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
                         maxLines = 1, softWrap = false)
                     val network = com.privatevault.app.cards.cardNetworkOf(face.network)
                     val logo = networkLogoResource(network, ink)
                     if (logo != null) NetworkMark(logo, ink, unit * 12f, unit * 30f)
-                    else Text(com.privatevault.app.cards.networkWord(face.network), color = ink, style = MaterialTheme.typography.labelMedium,
+                    else Text(com.privatevault.app.cards.networkWord(face.network), color = ink, fontSize = wordSize, lineHeight = wordSize * 1.3f,
                         fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
                 MiniPinSlots(ink, Modifier.align(Alignment.BottomCenter), slot = (unit * 14.5f).coerceIn(16.dp, 28.dp))

@@ -16,8 +16,8 @@
     <string name="pins_empty_text">Keep the PINs for your cards, apps and doors here.</string>
     <string name="pins_tile_spoken">%1$s, PIN hidden. Show PIN</string>
     <string name="pins_tile_spoken_linked">%1$s, for %2$s, PIN hidden. Show PIN</string>
-    <string name="pins_wait_title">Adding PINs waits</string>
-    <string name="pins_wait_info">PINs sync to every device, and older versions of Nuvori can\'t show them. Adding one waits until each paired device has the update. Nothing you have changes.</string>
+    <string name="pins_wait_title">Add PIN</string>
+    <string name="pins_wait_info">PINs sync to every device, and older versions of Nuvori can\'t show them. Adding one waits until each paired device has the update. Nothing in your vault changes.</string>
     <string name="pins_ok">OK</string>
     <plurals name="pins_count">
         <item quantity="one">%1$d PIN</item>
@@ -30,7 +30,7 @@
 
     <!-- The PIN sheet -->
     <string name="pins_show">Show PIN</string>
-    <string name="pins_hide">Hide</string>
+    <string name="pins_hide">Hide PIN</string>
     <string name="pins_copy">Copy PIN</string>
     <string name="pins_show_named">Show %1$s</string>
     <string name="pins_copy_named">Copy %1$s</string>
@@ -41,11 +41,16 @@
     <string name="pins_hidden">Hidden</string>
     <string name="pins_hidden_spoken">PIN hidden</string>
     <string name="pins_asking">Confirm it\'s you to see it</string>
-    <string name="pins_hides_itself">Hides by itself</string>
+    <string name="pins_asking_copy">Confirm it\'s you to copy it</string>
+    <plurals name="pins_hides_in">
+        <item quantity="one">Hides in %1$d second</item>
+        <item quantity="other">Hides in %1$d seconds</item>
+    </plurals>
     <string name="pins_shown_spoken">PIN shown. Hides in 15 seconds.</string>
-    <string name="pins_empty_value">This PIN is empty.</string>
+    <string name="pins_empty_value">Nothing is saved in this PIN. Edit it to add one.</string>
     <string name="pins_not_read">Couldn\'t read this PIN. Try again.</string>
     <string name="pins_copied">PIN copied. Clears in 30 seconds.</string>
+    <string name="pins_copied_short">Copied</string>
     <string name="pins_copy_failed">Couldn\'t copy the PIN.</string>
     <string name="pins_for_card">Card: %1$s</string>
     <string name="pins_delete_text">It stays in Recently deleted on this device for 30 days.</string>
@@ -76,12 +81,12 @@
     <!-- Add and edit -->
     <string name="pins_save">Save PIN</string>
     <string name="pins_name">Name</string>
-    <string name="pins_name_placeholder">Bank app</string>
+    <string name="pins_name_placeholder">Bank app, front door</string>
     <string name="pins_type_hint">3 to 16 digits or letters</string>
     <string name="pins_saved_hint">Saved. Type a new PIN to replace it.</string>
-    <string name="pins_problem_short">At least 3 digits or letters</string>
-    <string name="pins_problem_long">At most 16 digits or letters</string>
-    <string name="pins_problem_character">Only digits, letters, * and #</string>
+    <string name="pins_problem_short">Use at least 3 characters.</string>
+    <string name="pins_problem_long">Use 16 characters at most.</string>
+    <string name="pins_problem_character">Use digits, letters, * and # only.</string>
     <string name="pins_show_digits">Show digits</string>
     <string name="pins_hide_digits">Hide digits</string>
     <string name="pins_number_pad">Number pad</string>
@@ -102,4 +107,5 @@
     <string name="pins_link_none">No cards or logins match</string>
     <string name="pins_link_logins">Logins</string>
     <string name="pins_discard_title">Discard changes?</string>
+    <string name="pins_discard_text">What you typed isn\'t saved.</string>
 </resources>

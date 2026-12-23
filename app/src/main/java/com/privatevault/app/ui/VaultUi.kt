@@ -786,8 +786,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 signIns = { openSettings("Sign-ins") }, signInCount = signInMethods.size,
                 devicesSubtitle = devicesSubtitle(homeSync),
                 pins = { selectTab(VaultTab.PINS.ordinal) }, pinCount = pins.size)
-            VaultTab.PINS -> PinsPage(pins, entries, pinDesk,
-                remember(entries, pins) { com.privatevault.app.pins.PinRules.waitingLine(viewModel.devicesWithoutPins()) }, Modifier.fillMaxSize())
+            VaultTab.PINS -> PinsPage(pins, entries, pinDesk, rememberPinsWaiting(viewModel),
+                { id, type -> openSearchTarget(SearchTarget.Item(id, type)) }, Modifier.fillMaxSize())
             else -> {
                 // Each tab computes its own list (TypeListUi.kt) so an outgoing tab never shows the incoming tab's items.
                 val tabFolders = if (shownTab == VaultTab.CARDS) emptyList() else groups.filter { it.folderType == shownTab.type }

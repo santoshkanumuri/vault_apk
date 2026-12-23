@@ -1,6 +1,7 @@
 package com.privatevault.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +53,7 @@ import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.pins.PinItem
+import com.privatevault.app.pins.PinRules
 import com.privatevault.app.search.ListOrder
 import com.privatevault.app.search.ListSort
 import com.privatevault.app.search.OrderKeys
@@ -58,6 +61,9 @@ import com.privatevault.app.search.SearchDoc
 import com.privatevault.app.search.SearchKind
 import com.privatevault.app.search.SearchWeights
 import com.privatevault.app.search.WordSearch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /*
  * More > PINs: every PIN as a tile, sorted by name. A tile never holds the PIN: it opens the PIN sheet, which asks first.
@@ -65,6 +71,8 @@ import com.privatevault.app.search.WordSearch
 
 /** With more PINs than this, a search field stands above them. */
 private const val SEARCH_ABOVE = 8
+
+private const val WAITING_CHECK_MILLIS = 5_000L
 
 @Immutable
 internal class PinTile(val pin: PinItem, val linked: VaultEntry?) {
@@ -94,9 +102,26 @@ internal fun pinHits(pins: List<PinItem>, entries: List<EntryWithDetails>): List
         SearchTarget.Pin(pin.id), pin = pin, pinLink = tile.linked)
 }
 
-/** [waiting] is why adding waits (a device still needs the update), or null. */
+/**
+ * Why adding a PIN waits (a device still needs the update), or null. While it waits this looks again every few seconds: the
+ * other device's update changes nothing else on this page.
+ */
 @Composable
-internal fun PinsPage(pins: List<PinItem>, entries: List<EntryWithDetails>, desk: PinDesk, waiting: String?, modifier: Modifier = Modifier) {
+internal fun rememberPinsWaiting(viewModel: VaultViewModel): String? {
+    var line by remember(viewModel) { mutableStateOf(PinRules.waitingLine(viewModel.devicesWithoutPins())) }
+    LaunchedEffect(viewModel, line == null) {
+        while (line != null) {
+            delay(WAITING_CHECK_MILLIS)
+            line = PinRules.waitingLine(withContext(Dispatchers.IO) { viewModel.devicesWithoutPins() })
+        }
+    }
+    return line
+}
+
+/** [waiting] is why adding waits ([rememberPinsWaiting]). [openItem] shows a linked card or login on its own page. */
+@Composable
+internal fun PinsPage(pins: List<PinItem>, entries: List<EntryWithDetails>, desk: PinDesk, waiting: String?, openItem: (String, EntryType) -> Unit,
+    modifier: Modifier = Modifier) {
     if (pins.isEmpty()) { PinsEmpty(desk, waiting, modifier); return }
     // Only names are searched here, so the words may stay with the screen.
     var query by rememberSaveable { mutableStateOf("") }
@@ -123,36 +148,41 @@ internal fun PinsPage(pins: List<PinItem>, entries: List<EntryWithDetails>, desk
                 Text(stringResource(R.string.pins_no_match), Modifier.fillMaxWidth().padding(vertical = 32.dp), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            pinGroup("cards", cardsTitle.takeIf { headed }, cards, desk)
-            pinGroup("others", othersTitle.takeIf { headed }, others, desk)
+            pinGroup("cards", cardsTitle.takeIf { headed }, cards, desk, openItem)
+            pinGroup("others", othersTitle.takeIf { headed }, others, desk, openItem)
         }
     }
 }
 
-private fun LazyGridScope.pinGroup(key: String, title: String?, tiles: List<PinTile>, desk: PinDesk) {
+private fun LazyGridScope.pinGroup(key: String, title: String?, tiles: List<PinTile>, desk: PinDesk, openItem: (String, EntryType) -> Unit) {
     if (title != null) item(key = "$key-head", span = { GridItemSpan(maxLineSpan) }) {
         Text(title, Modifier.padding(top = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    items(tiles, key = { it.pin.id }) { tile -> PinTileButton(tile) { desk.open(tile.pin.id) } }
+    items(tiles, key = { it.pin.id }) { tile -> PinTileButton(tile, desk, openItem) }
 }
 
-/** One tile: the plate, the name and what it is for. All of it is one button. */
+/** One tile: the plate, the name and what it is for. All of it is one button; a long press opens the PIN's menu. */
 @Composable
-private fun PinTileButton(tile: PinTile, onOpen: () -> Unit) {
+private fun PinTileButton(tile: PinTile, desk: PinDesk, openItem: (String, EntryType) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     val name = tile.pin.title.ifBlank { stringResource(R.string.pins_pin) }
     val linked = tile.linked?.title?.takeIf { it.isNotBlank() }
     val spoken = if (linked == null) stringResource(R.string.pins_tile_spoken, name)
         else stringResource(R.string.pins_tile_spoken_linked, name, linked)
-    Column(Modifier.fillMaxWidth().clip(PinTileShape).tappable(onClick = onOpen).semantics { contentDescription = spoken }) {
-        Column(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
-            PinPlate(tile.pin, tile.linked, Modifier.fillMaxWidth().aspectRatio(WALLET_CARD_RATIO))
-            Text(name, Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Its line is always there, so the tiles of a row end together.
-            Text(linked.orEmpty(), Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().clip(PinTileShape).tappable(onLongClickLabel = stringResource(R.string.pins_more_actions),
+            onLongClick = { menu = true }, onClick = { desk.open(tile.pin.id) }).semantics { contentDescription = spoken }) {
+            Column(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
+                PinPlate(tile.pin, tile.linked, Modifier.fillMaxWidth().aspectRatio(WALLET_CARD_RATIO))
+                Text(name, Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Its line is always there, so the tiles of a row end together.
+                Text(linked.orEmpty(), Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
+        PinMenu(menu, { menu = false }, tile.pin, tile.linked, desk, openItem)
     }
 }
 

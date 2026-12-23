@@ -3486,7 +3486,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         return copied
     }
 
-    internal fun notifyPinNotRead() = notify(getApplication<Application>().getString(R.string.pins_not_read), StatusKind.WARNING)
+    /** Why a PIN wasn't copied ([text]), where no PIN sheet says it. */
+    internal fun notifyPinNotRead(@androidx.annotation.StringRes text: Int) =
+        notify(getApplication<Application>().getString(text), StatusKind.WARNING)
 
     /** Adds a PIN ([id] null) or saves an edit; [pin] null keeps the saved one. [done] runs once it is saved. */
     internal fun savePin(id: String?, name: String, linkedId: String, pin: String?, done: () -> Unit) = securedLaunch("Couldn't save that PIN.") {

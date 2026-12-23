@@ -122,14 +122,16 @@ internal fun ItemOrLock(item: EntryWithDetails, viewModel: VaultViewModel, activ
     }
     when {
         !covered -> content(item)
-        opened != null -> content(opened)
+        // Not under another app's window, a permission question or the way to the recent apps either.
+        opened != null -> Box(Modifier.fillMaxSize().drawnWhile(rememberAppInFront())) { content(opened) }
         else -> Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BackIcon(close)
                 Text(item.entry.title, Modifier.weight(1f).padding(start = 4.dp, end = 12.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            LockedBody(viewModel, stringResource(R.string.lock_page_text), Modifier.weight(1f)) { desk?.open(id, item.entry.title) }
+            // Not on the way out: an item that was just left closes at once, and its page slides away empty.
+            if (active) LockedBody(viewModel, stringResource(R.string.lock_page_text), Modifier.weight(1f)) { desk?.open(id, item.entry.title) }
         }
     }
 }
@@ -208,14 +210,14 @@ internal fun LockMenuItem(entry: VaultEntry, viewModel: VaultViewModel, closeMen
         EntryType.NOTE -> R.string.lock_this_note
         EntryType.QUESTION -> R.string.lock_this_question
         else -> R.string.lock_action
-    }, closeMenu, lock = { desk.lock(entry) }, unlock = { title -> desk.unlock(setOf(entry.id), title) })
+    }, closeMenu, lock = { desk.lock(setOf(entry.id)) }, unlock = { title -> desk.unlock(setOf(entry.id), title) })
 }
 
 @Composable
 internal fun LockMenuItem(pin: PinItem, viewModel: VaultViewModel, closeMenu: () -> Unit) {
     val desk = LocalLockDesk.current ?: return
     if (!LockRules.canLock(EntryType.PIN.name)) return
-    LockMenuChoice(viewModel, pin.locked, R.string.lock_this_pin, closeMenu, lock = { viewModel.lockItems(setOf(pin.id)) },
+    LockMenuChoice(viewModel, pin.locked, R.string.lock_this_pin, closeMenu, lock = { desk.lock(setOf(pin.id)) },
         unlock = { title -> desk.unlock(setOf(pin.id), title) })
 }
 
@@ -284,7 +286,7 @@ internal fun LockSelectActions(selection: LockSelection, marks: Map<String, Bool
         Column(Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.hairline)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { viewModel.lockItems(lock) { done() } }, enabled = lock.isNotEmpty(),
+                Button(onClick = { desk.lock(lock, done) }, enabled = lock.isNotEmpty(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Icon(PinGlyphs.Padlock, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

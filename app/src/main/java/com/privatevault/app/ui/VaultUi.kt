@@ -923,7 +923,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         val layers = VaultLayers(wide, item = selected != null, editor = editorOpen, search = searchOpen, health = showPasswordHealth)
         val covered = layers.listCovered || groupNav.showsGroups
         // The round search button shows on the narrow layout's screens; wide layouts have search in the rail.
-        val searchButton = !wide && !covered && !showSettings
+        val searchButton = !wide && !covered && !showSettings && selecting == null
         SideEffect {
             SearchShortcut.available = (wide || !editorOpen && selected == null) && !showPasswordHealth && !showSettings && !groupNav.showsGroups
             SearchShortcut.buttonShown = searchButton
@@ -1058,7 +1058,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             dismissButton = { TextButton(onClick = keepEditing) { Text(stringResource(R.string.keep_editing)) } })
     }
     EditorDraftPrompts(viewModel, lockDesk, navigate)
-    androidx.compose.animation.AnimatedVisibility(showSettings,
+    androidx.compose.animation.AnimatedVisibility(showSettings, Modifier.underLockItems(lockDesk),
         enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
         key(settingsOpenToken) {
             SettingsDialog(viewModel, initialImportChoice, lockDesk = lockDesk,
@@ -1780,7 +1780,8 @@ internal fun EntryDetail(item: EntryWithDetails, viewModel: VaultViewModel, copy
                         leadingIcon = { Icon(NuvoriIcons.Layers, null, Modifier.size(18.dp)) })
                     // A new note like this one, every box unticked and without its photos; nothing saves until Save.
                     if (note != null) DropdownMenuItem(text = { Text(stringResource(R.string.nt_use_as_template)) },
-                        onClick = { actionsMenuExpanded = false; 
+                        onClick = {
+                            actionsMenuExpanded = false
                             // The copy of a locked note is locked, and open with it.
                             val locked = viewModel.locks.guards(item.entry.id, item.entry.type, item.entry.network)
                             if (locked) viewModel.locks.copyOpened(item.entry.id)

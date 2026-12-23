@@ -67,6 +67,15 @@
     <string name="lock_name_label">Name</string>
     <string name="lock_name_placeholder">Bank, insurance or website</string>
     <string name="lock_name_skip">Lock without a name</string>
+    <string name="lock_unnamed_go">Lock them</string>
+    <plurals name="lock_unnamed_title">
+        <item quantity="one">%1$d question has no name</item>
+        <item quantity="other">%1$d questions have no name</item>
+    </plurals>
+    <plurals name="lock_unnamed_text">
+        <item quantity="one">Lists show a locked item\'s name only, so it will show as \"Security question\". To tell it apart, open it first and give it a name.</item>
+        <item quantity="other">Lists show a locked item\'s name only, so they will all show as \"Security question\". To tell them apart, open them first and give each a name.</item>
+    </plurals>
     <string name="lock_toggle">Lock chosen items</string>
     <string name="lock_toggle_on">A code opens your locked notes, questions and PINs</string>
     <string name="lock_toggle_off">Off. Turn it on and set a code</string>

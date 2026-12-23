@@ -80,7 +80,7 @@ private fun LockCodeStep(ask: LockAsk, view: LockView, viewModel: VaultViewModel
     var bad by remember(ask) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     DisposableEffect(typed) { onDispose { typed.clear() } }
-    OnAppLeft { typed.clear() }
+    OnAppLeft(paused = true) { typed.clear() }
     val check = {
         checking = true
         val code = typed.take()
@@ -174,7 +174,7 @@ internal fun LockChangeSheet(change: LockChange, viewModel: VaultViewModel, clos
     var misses by remember(change) { mutableIntStateOf(0) }
     DisposableEffect(change) { onDispose { first.wipe(); pass?.let(viewModel.locks::done) } }
     // The master password counts for this one sitting.
-    OnAppLeft(close)
+    OnAppLeft(leave = close)
     PinSheetWindow({ first.wipe() }, close, viewModel, reduceMotion) { dismiss ->
         LockSheetClose(dismiss)
         when (step) {

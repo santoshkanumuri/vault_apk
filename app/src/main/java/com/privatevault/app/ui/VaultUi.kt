@@ -951,7 +951,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         // Item details slide in over the list; the list underneath keeps its scroll position.
         androidx.compose.animation.AnimatedVisibility(layers.itemShown,
             enter = NuvoriMotion.enter(true, slide, reduceMotion), exit = NuvoriMotion.exit(false, slide, reduceMotion)) {
-            androidx.activity.compose.PredictiveBackHandler(enabled = layers.itemTakesBack) { progress ->
+            androidx.activity.compose.PredictiveBackHandler(enabled = layers.itemTakesBack && !groupNav.showsGroups) { progress ->
                 try {
                     progress.collect { backProgress = it.progress }
                     closeItem()
@@ -961,12 +961,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 }
             }
             LaunchedEffect(Unit) { backProgress = 0f }
-            Surface(Modifier.fillMaxSize().then(if (layers.itemCovered) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer {
+            Surface(Modifier.fillMaxSize().then(if (layers.itemCovered || groupNav.showsGroups) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer {
                 val p = backProgress
                 translationX = p * 48.dp.toPx()
                 scaleX = 1f - p * .06f; scaleY = 1f - p * .06f
                 if (p > 0f) { clip = true; shape = RoundedCornerShape(16.dp * p) }
-            }.then(if (groupNav.showsGroups) Modifier.clearAndSetSemantics { } else Modifier), color = MaterialTheme.colorScheme.background) {
+            }, color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     lastSelected?.let { item ->
                         val current = entries.firstOrNull { it.entry.id == item.entry.id } ?: item

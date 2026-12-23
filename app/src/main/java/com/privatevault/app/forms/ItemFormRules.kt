@@ -23,6 +23,19 @@ internal fun siteName(website: String): String {
 /** The name to save: what was typed, or else [fallback] (a login's site, a question's text), cut to 120 characters. */
 internal fun nameToSave(typed: String, fallback: String): String = typed.trim().ifEmpty { fallback.trim().take(120) }
 
+/** The most characters an item's name can have, as in the editors. Released PCs refuse a much longer one, and then hold back this phone's later changes. */
+private const val MAX_NAME_CHARS = 300
+
+/** [name] cut to [max] characters, never inside a character that takes two (an emoji). */
+internal fun shortName(name: String, max: Int = MAX_NAME_CHARS): String {
+    if (name.length <= max) return name
+    val end = if (name[max - 1].isHighSurrogate()) max - 1 else max
+    return name.substring(0, end).trimEnd()
+}
+
+/** What Duplicate calls the copy of [title]. */
+internal fun copyName(title: String): String = shortName(title, MAX_NAME_CHARS - " copy".length) + " copy"
+
 /** A code's digits that can't be used: not a number from 6 to 8. */
 internal fun digitsUnusable(digits: String): Boolean = digits.trim().toIntOrNull()?.let { it !in 6..8 } ?: true
 

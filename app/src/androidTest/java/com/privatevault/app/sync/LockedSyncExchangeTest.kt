@@ -511,6 +511,26 @@ class LockedSyncExchangeTest {
             assertEquals(1, storeB.applyQueued(dbB, keyB))
             assertEquals("Retry after key repair", dbB.dao().entry("retryable")?.entry?.title)
 
+            // After an app update, what was set aside is tried again by itself, once.
+            LocalEntryChangeWriter(dbA, idA).save(VaultEntry(id = "after-update", type = EntryType.NOTE,
+                title = "Read after an update"), emptySet(), keyA)
+            storeA.publish(dbA)
+            exchange()
+            dbB.syncDao().saveVaultState(originalState.copy(contentKey = Base64.getUrlEncoder()
+                .withoutPadding().encodeToString(ByteArray(32) { 99 })))
+            assertEquals(0, storeB.applyQueued(dbB, keyB))
+            assertEquals(1, storeB.rejectedCount())
+            assertFalse(storeB.retryDue())
+            dbB.syncDao().saveVaultState(originalState)
+            assertEquals("the same version doesn't try again", 0, storeB.applyQueued(dbB, keyB))
+            File(root, "b/set-aside-retried").writeText("1")
+            storeB = LockedSyncStore(b, File(root, "b"))
+            assertTrue(storeB.retryDue())
+            assertEquals(1, storeB.applyQueued(dbB, keyB))
+            assertFalse(storeB.retryDue())
+            assertEquals(0, storeB.rejectedCount())
+            assertEquals("Read after an update", dbB.dao().entry("after-update")?.entry?.title)
+
             val password = VaultEntry(id = "password-conflict", type = EntryType.PASSWORD,
                 title = "Login", primaryValue = "user", secondaryValue = "initial")
             LocalEntryChangeWriter(dbA, idA).save(password, emptySet(), keyA)

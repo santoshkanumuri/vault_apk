@@ -24,7 +24,7 @@ internal object UnlockedSyncApply {
     suspend fun applyWaiting(context: Context, database: VaultDatabase, vaultKey: ByteArray, budgetMs: Long = 4_000): Int {
         val app = context.applicationContext
         val store = LanSyncService.store(app)
-        if (runCatching { store.queuedCount() }.getOrDefault(0) == 0) return 0
+        if (runCatching { store.queuedCount() == 0 && !store.retryDue() }.getOrDefault(true)) return 0
         val applied = try { withTimeoutOrNull(budgetMs) { store.applyQueued(database, vaultKey) } ?: 0 }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { 0 }

@@ -56,7 +56,10 @@ class LocalPasskeyChangeWriter(
     private suspend fun write(passkey: VaultPasskey, vaultKey: ByteArray, kind: ChangeKind,
         alreadySaved: Boolean = false, origin: PasskeyOrigin? = null, source: String = "", restored: Boolean = false) {
         require(vaultKey.size == 32) { "Invalid vault key" }
-        if (kind == ChangeKind.UPSERT) PasskeyCrypto.validateStored(passkey)
+        // One restored from Recently deleted was taken from another device before, so it is checked as it was then.
+        if (kind == ChangeKind.UPSERT) {
+            if (restored) PasskeyCrypto.validateReceived(passkey) else PasskeyCrypto.validateStored(passkey)
+        }
         val identity = identityStore.getOrCreate()
         database.withTransaction {
             val vaultId = requireNotNull(database.dao().settings()?.vaultId?.takeIf(String::isNotBlank)) {

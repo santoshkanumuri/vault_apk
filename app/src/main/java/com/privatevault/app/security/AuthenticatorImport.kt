@@ -9,7 +9,7 @@ internal enum class AuthenticatorImportStatus { NEW, ALREADY_SAVED, CONFLICT }
 internal fun authenticatorImportStatuses(saved: List<VaultEntry>, incoming: List<TotpSetup>): List<AuthenticatorImportStatus> {
     data class Known(val title: String, val account: String, val secret: String, val algorithm: String, val digits: Int, val period: Int)
     fun normalized(value: String) = value.trim().lowercase(Locale.ROOT)
-    fun secret(value: String) = value.filterNot(Char::isWhitespace).uppercase(Locale.ROOT).trimEnd('=')
+    fun secret(value: String) = SetupKey.comparable(value)
     val known = saved.filter { it.type == EntryType.AUTHENTICATOR }.mapTo(mutableListOf()) {
         Known(normalized(it.title), normalized(it.primaryValue), secret(it.secondaryValue), it.totpAlgorithm.uppercase(Locale.ROOT), it.totpDigits, it.totpPeriod)
     }

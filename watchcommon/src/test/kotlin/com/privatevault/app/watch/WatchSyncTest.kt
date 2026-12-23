@@ -19,6 +19,17 @@ class WatchSyncTest {
         assertEquals("94287082", Totp.code(account.secret, account.algorithm, account.digits, account.period, 59))
     }
 
+    @Test fun aCodeReleasedWatchesCantReadIsSentInTheirSpellingOrLeftOut() {
+        assertEquals(account, WatchSync.readable(account))
+        assertEquals("JBSWY3DPEHPK3PXPPA", WatchSync.readable(account.copy(secret = "jbsw y3dp ehpk 3pxp pb"))?.secret)
+        for (secret in listOf("JBSWY3DP", "JBSWY3DPEHPK3PX", "JBSWY3DPEHPK3PXPA")) assertEquals(null, WatchSync.readable(account.copy(secret = secret)))
+        // A name may be longer than a watch takes (300 characters here, 4,000 bytes on the PC), or hold a line break.
+        val long = WatchSync.readable(account.copy(name = "n".repeat(4_000), account = "a\nb"))!!
+        assertEquals("n".repeat(200), long.name)
+        assertEquals("a b", long.account)
+        assertEquals(long, WatchSync.decode(WatchSync.encode(WatchSnapshot("vault", listOf(long)))).accounts.single())
+    }
+
     @Test fun appearancePathAndParser() {
         assertEquals("/nuvori/watch-appearance/v1", WatchSync.APPEARANCE_PATH)
         assertEquals("rose", parseWatchAppearance("""{"accent":"rose"}""".toByteArray()))

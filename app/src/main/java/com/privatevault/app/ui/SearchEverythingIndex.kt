@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 /*
  * What Search everything (search design A) finds, built from what the app already holds in memory: items of every type,
- * folders, passkeys, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
+ * groups, folders, passkeys, sign-in methods, the Settings pages and the help answers. Matching, grouping and ranking are in
  * search/EverythingSearch.kt. Rows show only what list rows show: never a password, answer, code, setup key, security
  * code, full card number, or more of a note than its first line.
  */
@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 /** Where a search result leads. */
 internal sealed interface SearchTarget {
     data class Item(val id: String, val type: EntryType) : SearchTarget
+    data class Group(val id: String) : SearchTarget
     data class Folder(val id: String, val type: EntryType) : SearchTarget
     /** A saved passkey: the Passkeys page opens with it in view and its details open. */
     data class Passkey(val id: String) : SearchTarget
@@ -53,6 +54,8 @@ internal class SearchHit(
     val tintIndex: Int = 0,
     val site: String? = null,
     val provider: String? = null,
+    /** A group's items, for its mark. */
+    val members: List<EntryWithDetails>? = null,
 )
 
 internal class SearchIndex(val hits: List<SearchHit>) {
@@ -84,6 +87,7 @@ internal val SearchKind.labelRes: Int get() = when (this) {
     SearchKind.NOTES -> R.string.search_kind_notes
     SearchKind.QUESTIONS -> R.string.search_kind_questions
     SearchKind.AUTOFILL -> R.string.search_kind_autofill
+    SearchKind.GROUPS -> R.string.groups_title
     SearchKind.FOLDERS -> R.string.search_kind_folders
     SearchKind.PASSKEYS -> R.string.search_kind_passkeys
     SearchKind.SIGN_INS -> R.string.search_kind_sign_ins
@@ -129,14 +133,14 @@ private val searchablePages: List<SearchablePage> by lazy {
 internal fun buildSearchIndex(
     resources: Resources,
     entries: List<EntryWithDetails>,
-    folders: List<VaultGroup>,
+    groups: List<VaultGroup>,
     passkeys: List<PasskeySummary>,
     signIns: List<SignInMethod>,
     help: List<Triple<Int, String, String>>,
     mostUsed: Set<String> = emptySet(),
     passkeyLogins: Set<String> = emptySet(),
 ): SearchIndex {
-    val hits = ArrayList<SearchHit>(entries.size + folders.size + passkeys.size + signIns.size + help.size + 16)
+    val hits = ArrayList<SearchHit>(entries.size + groups.size + passkeys.size + signIns.size + help.size + 16)
     entries.forEach { item ->
         val entry = item.entry
         hits += SearchHit(
@@ -146,8 +150,17 @@ internal fun buildSearchIndex(
                 passkey = entry.type == EntryType.PASSWORD && entry.id in passkeyLogins),
             SearchTarget.Item(entry.id, entry.type), entry = entry)
     }
+    val plainGroups = groups.filter { it.folderType == null }
+    val members = if (plainGroups.isEmpty()) emptyMap() else groupMembers(entries)
+    plainGroups.forEach { group ->
+        val items = members[group.id].orEmpty()
+        hits += SearchHit(
+            SearchDoc(SearchKind.GROUPS, group.id, group.name, groupCountLine(resources, items),
+                listOfNotNull(WordSearch.field(group.name, SearchWeights.TITLE), WordSearch.field(group.notes, SearchWeights.NOTES))),
+            SearchTarget.Group(group.id), members = items)
+    }
     // Folders the lists filter by. Card folders have no list to open, so they stay out.
-    folders.forEach { folder ->
+    groups.forEach { folder ->
         val type = folder.folderType ?: return@forEach
         if (type == EntryType.CARD) return@forEach
         hits += SearchHit(

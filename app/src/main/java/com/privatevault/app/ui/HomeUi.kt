@@ -363,7 +363,7 @@ internal fun HomeScreen(
                         CategoryTile("Questions", counts[EntryType.QUESTION] ?: 0, EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex)) { openCategory(EntryType.QUESTION) },
                         CategoryTile("Autofill", counts[EntryType.AUTOFILL] ?: 0, EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex)) { openCategory(EntryType.AUTOFILL) },
                         CategoryTile("Passkeys", passkeyCount, NuvoriIcons.Passkey, neutralTint(), openPasskeys),
-                        CategoryTile("Groups", groupCount, NuvoriIcons.Folder, neutralTint(), openGroups),
+                        CategoryTile("Groups", groupCount, NuvoriIcons.Layers, neutralTint(), openGroups),
                     ) + listOfNotNull(
                         // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
                         CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },

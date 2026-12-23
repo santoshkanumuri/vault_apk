@@ -102,7 +102,6 @@
     <!-- Delete confirmations (what is lost) -->
     <string name="sc_delete_item_text">It\'s removed from this phone and your paired devices. This phone keeps it in Recently deleted for 30 days. Its photos are deleted for good.</string>
     <string name="sc_folder_delete_text">Its items stay in your vault.</string>
-    <string name="sc_group_delete_text">Only the group and its notes are deleted. Linked entries stay in your vault.</string>
 
     <!-- Password import review -->
     <string name="sc_import_changed">Changed passwords keep the saved one unless you choose otherwise.</string>

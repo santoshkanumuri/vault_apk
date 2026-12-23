@@ -47,10 +47,11 @@ import kotlinx.coroutines.delay
  * clipboard like every copied secret, through [copy]), with a haptic tick, and counts one use on this phone for
  * the Most used order. In its last [CodeWindow.NEXT_CODE_SECONDS] seconds the tile shows the next code too.
  * [open] opens the item: the chevron, a long press, and TalkBack's actions all offer it. Without [open] the tile
- * only copies.
+ * only copies. A group's page gives the long press a menu instead ([onLongClick], [onLongClickLabel]).
  */
 @Composable
-internal fun CodeTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun CodeTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (() -> Unit)?, modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = open, onLongClickLabel: String? = null) {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -95,7 +96,7 @@ internal fun CodeTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
     val openLabel = stringResource(R.string.codes_tile_open, entry.title.ifBlank { stringResource(R.string.codes_tile_untitled) })
     Surface(modifier.fillMaxWidth().clip(NuvoriShapes.Card)
         .tappable(onClickLabel = stringResource(R.string.codes_tile_copy_action), pressedScale = .985f,
-            onLongClick = open, onLongClickLabel = if (open != null) openLabel else null, onClick = copyCurrent),
+            onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) onLongClickLabel ?: openLabel else null, onClick = copyCurrent),
         shape = NuvoriShapes.Card, color = scheme.raised, border = BorderStroke(1.dp, scheme.hairline)) {
         Row(Modifier.padding(start = 14.dp, end = if (open != null) 2.dp else 10.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {

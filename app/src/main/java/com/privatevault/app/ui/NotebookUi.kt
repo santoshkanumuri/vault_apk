@@ -110,7 +110,8 @@ private fun NoteRowWithActions(item: EntryWithDetails, index: Int, count: Int, s
  */
 @Composable
 internal fun NoteListRow(item: EntryWithDetails, index: Int, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier,
-    selected: Boolean = false, now: Long = System.currentTimeMillis(), onLongClick: (() -> Unit)? = null) {
+    selected: Boolean = false, now: Long = System.currentTimeMillis(), onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String = "Copy options") {
     val scheme = MaterialTheme.colorScheme
     val entry = item.entry
     val preview = remember(entry.notes) { NotebookList.preview(entry.notes) }
@@ -131,7 +132,7 @@ internal fun NoteListRow(item: EntryWithDetails, index: Int, count: Int, onClick
         modifier.fillMaxWidth()
             .groupedSegment(index, count, container, scheme.hairline)
             .clip(segmentShape(index, count))
-            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Copy options" else null,
+            .tappable(onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
                 pressedScale = .985f, onClick = onClick)
             .semantics { contentDescription = description }
             .heightIn(min = 60.dp)

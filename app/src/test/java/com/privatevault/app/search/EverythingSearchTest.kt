@@ -56,6 +56,15 @@ class EverythingSearchTest {
         assertEquals(0, fromPasswords.count(SearchKind.CARDS))
     }
 
+    @Test fun `the user's groups come after the kinds of items and before folders and passkeys`() {
+        val order = EverythingSearch.order(null)
+        assertEquals(listOf(SearchKind.AUTOFILL, SearchKind.GROUPS, SearchKind.FOLDERS, SearchKind.PASSKEYS),
+            order.subList(order.indexOf(SearchKind.AUTOFILL), order.indexOf(SearchKind.PASSKEYS) + 1))
+        val bank = doc(SearchKind.GROUPS, "g", "Tidewater")
+        assertEquals(listOf(SearchKind.PASSWORDS, SearchKind.CODES, SearchKind.GROUPS, SearchKind.PASSKEYS),
+            EverythingSearch.search(docs + bank, "tidewater", null).groups.map { it.kind })
+    }
+
     @Test fun withNoScreenTheGroupsKeepTheirFixedOrder() {
         assertEquals(SearchKind.entries, EverythingSearch.order(null))
         val order = EverythingSearch.order(SearchKind.HELP)

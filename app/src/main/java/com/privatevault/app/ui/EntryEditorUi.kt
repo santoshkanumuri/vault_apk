@@ -338,7 +338,7 @@ internal fun EntryEditor(existing: VaultEntry?, type: EntryType, groups: List<Va
                                 placeholder = { Text(stringResource(R.string.travel_business_banking)) }, singleLine = true, shape = fieldShape,
                                 modifier = Modifier.fillMaxWidth())
                             FolderChoice(groups.filter { it.folderType == type }, groups, selectedGroups) { selectedGroups = it }
-                            GroupChecks(groups.filter { it.folderType == null }, selectedGroups) { selectedGroups = it }
+                            GroupsField(groups, selectedGroups, name, viewModel) { selectedGroups = it }
                         }
                     }
                 }

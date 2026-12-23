@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContactPage
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Settings
@@ -159,7 +158,7 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
         MoreRow("Autofill details", null, count(EntryType.AUTOFILL), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),
         MoreRow("Passkeys", null, passkeyCount.toString(), NuvoriIcons.Passkey, tint(0), passkeys),
         MoreRow("Sign-ins", null, signInCount.toString(), NuvoriIcons.LogIn, tint(0), signIns),
-        MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Folder, tint(1), groups),
+        MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Layers, tint(1), groups),
     )
     val manage = listOfNotNull(
         MoreRow("Devices & sync", devicesSubtitle ?: stringResource(R.string.p2s_more_not_paired), null, NuvoriIcons.Devices, tint(0), devices),
@@ -415,7 +414,7 @@ internal fun AuthenticatorEditor(existing: VaultEntry?, groups: List<VaultGroup>
                         OutlinedButton(onClick = { linkApps = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.linked_apps_2, (com.privatevault.app.security.linkedAppPackages(linkedApps).size).toString()))
                         }
-                        GroupChecks(groups, selectedGroups) { selectedGroups = it }
+                        GroupsField(groups, selectedGroups, issuer, viewModel) { selectedGroups = it }
                     }
                 }
             }

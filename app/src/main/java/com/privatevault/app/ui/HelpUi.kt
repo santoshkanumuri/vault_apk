@@ -47,7 +47,7 @@ private val allHelpAnswers = listOf(
             "2. Pair the new phone from the managing device, as in How do I pair a new phone or tablet?\n\n" +
             "If it was the managing device and you still have a phone or tablet:\n" +
             "1. On that phone or tablet, open Devices & sync, tap Mark [phone] as lost, then confirm.\n" +
-            "2. Tap Make this the managing device, then Start new group. It keeps its items. Pair your other devices again before you change the master password.\n" +
+            "2. Tap Make this the managing device, then Start new group. It keeps its items, their locks and your lock code. Pair your other devices again before you change the master password.\n" +
             "3. To bring in another phone or tablet, first tap Mark [phone] as lost on it. Then open Add a device and tap Create QR on the new managing device, and within 2 minutes tap Scan QR on the other one.\n" +
             "4. To bring in a Windows PC, first choose Mark as lost next to Lost [phone]? in its Devices & sync. Then pair it as in How do I sync with a Windows PC?\n" +
             "5. To add a new phone, choose Join an existing vault when you set it up and use the same master password. Then open Add a device on the new managing device, tap Create QR and scan it.\n" +
@@ -110,7 +110,7 @@ private val allHelpAnswers = listOf(
         "Yes. Pairing stays with the devices. If both join another Wi-Fi that allows devices to reach each other, they can discover and sync again without pairing.",
         "Android devices", "Check device status"),
     HelpAnswer("Does the managing device need to be online for normal sync?",
-        "No. Every device can keep editing locally while the managing device is offline. Devices can exchange changes when they can connect on Wi-Fi. The managing role controls invitations and supported device removal.",
+        "No. Every device can keep editing locally while the managing device is offline. Devices can exchange changes when they can connect on Wi-Fi. The managing role controls invitations, removing devices and the lock code.",
         "Android devices", "Open Devices & sync", "Managing devices"),
     HelpAnswer("How do I transfer management to another device?",
         "Keep both devices syncing and finish any waiting changes. On the current managing device, open Devices & sync and tap Offer to and the other device's name, under Managing role. On the other device, tap Accept managing role. Sync both again, then tap Complete transfer on the old managing device. It can still edit and sync afterward. Only an Android phone or tablet can manage the group.",
@@ -196,6 +196,8 @@ private val allHelpAnswers = listOf(
         questionId = R.string.recovery_kit_help_question, answerId = R.string.recovery_kit_help_answer),
     HelpAnswer("", "", SettingsPages.RECOVERY_KIT, "Open Recovery Kit",
         questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
+    HelpAnswer("", "", SettingsPages.LOCK_CODE, "Open Lock code",
+        questionId = R.string.lock_help_question, answerId = R.string.lock_help_answer),
     HelpAnswer("How do I restore or import data?",
         "Open Backup & restore for encrypted Nuvori backups, or Import for a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
         SettingsPages.BACKUP, "Open Backup & restore"),

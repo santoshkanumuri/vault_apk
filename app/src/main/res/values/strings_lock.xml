@@ -107,6 +107,11 @@
     <string name="lock_kind_notes">Notes</string>
     <string name="lock_kind_questions">Security questions</string>
     <string name="lock_kind_pins">PINs</string>
+    <string name="lock_help_question">What is the lock code?</string>
+    <string name="lock_help_answer">A code of 4 or 6 digits in front of the notes, security questions and PINs you choose. Turn it on in Settings &gt; Security &gt; Lock code. Then tap Select in a list, or press and hold an item, to lock it. The code is asked for each time you open a locked item, and it\'s the same on every device.\n\nIf you forget it, or after five wrong codes, your master password opens locked items. The managing device can set a new code with the master password.\n\nIf you lose the managing device, your code keeps working on your other devices. In Devices &amp; sync, mark it as lost and tap Make this the managing device. Then you can change the code there.\n\nLogins, passkeys, cards and sign-in codes can\'t be locked this way, because autofill and the browser extension use them.</string>
+    <string name="lock_lost_marked">%1$s is marked as lost</string>
+    <string name="lock_lost_marked_unnamed">Your managing device is marked as lost</string>
+    <string name="lock_lost_marked_text">Your code keeps working. Make this the managing device to change it.</string>
     <string name="lock_search">A code for chosen notes, questions and PINs</string>
     <string name="lock_search_words">lock code pin private hide note question keypad scramble digits</string>
     <plurals name="lock_wrong">

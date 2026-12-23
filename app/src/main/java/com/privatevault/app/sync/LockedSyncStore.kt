@@ -1289,7 +1289,7 @@ internal class LockedSyncStore(private val context: Context,
             .distinctBy { it.operation.hash }
         database.withTransaction {
             kept.forEach { candidate ->
-                val row = RemovalArchive.trashRow(candidate, now)
+                val row = RemovalArchive.trashRow(candidate, now, local[candidate.operation.entityId])
                 if (database.dao().trashed(row.id) == null) database.dao().insertTrash(row)
             }
         }
@@ -1455,12 +1455,13 @@ internal class LockedSyncStore(private val context: Context,
 
     /**
      * The other active members that did not announce [SyncFeatures.LOCK_CODE], by name: the lock code is set and items
-     * are locked only when none is left, because an older build would show them open. Null when this phone has no sync
-     * mirror to tell.
+     * are locked only when none is left, because an older build would show them open. A managing device marked as lost
+     * here isn't waited for: it won't be updated anymore. Null when this phone has no sync mirror to tell.
      */
     @Synchronized fun devicesWithoutLockCode(): List<String>? {
         val mirror = snapshot() ?: return null
-        val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
+        val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId &&
+            it.deviceId != mirror.lostManager?.deviceId }
         val missing = LockCodeRules.devicesWithoutFeature(others.map { it.deviceId }, mirror.peerFeatures)
         return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "a paired device" } }
     }

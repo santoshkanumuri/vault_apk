@@ -99,7 +99,7 @@ internal fun LockCodePage(viewModel: VaultViewModel, desk: LockDesk?, openDevice
             SettingsToggleRow(stringResource(R.string.lock_scramble), view.scramble, { viewModel.setLockScramble(it) }, icon = LockGlyphs.Shuffle,
                 supporting = stringResource(R.string.lock_scramble_text))
         }
-    } else ManagedElsewhere(view, devices.firstOrNull { it.deviceId == view.managerDeviceId }?.displayName, info, openDevices)
+    } else ManagedElsewhere(view, devices.firstOrNull { it.deviceId == view.managerDeviceId }?.displayName, managerMarkedLost(viewModel), info, openDevices)
 
     if (on) SettingsGroup(stringResource(R.string.lock_items_title)) {
         SettingsRow(if (locked == 0) stringResource(R.string.lock_items_none) else quantityText(R.plurals.lock_items_count, locked, locked),
@@ -119,7 +119,7 @@ internal fun LockCodePage(viewModel: VaultViewModel, desk: LockDesk?, openDevice
 
 /** On a device that doesn't manage: what is set, which device changes it, and what to do when that one is lost. */
 @Composable
-private fun ManagedElsewhere(view: LockView, manager: String?, info: SettingsInfo, openDevices: () -> Unit) {
+private fun ManagedElsewhere(view: LockView, manager: String?, markedLost: Boolean, info: SettingsInfo, openDevices: () -> Unit) {
     val name = manager?.takeIf { it.isNotBlank() } ?: stringResource(R.string.lock_managing_device)
     val state = when (view.state) {
         LockState.ON -> stringResource(R.string.lock_readonly_on)
@@ -134,8 +134,12 @@ private fun ManagedElsewhere(view: LockView, manager: String?, info: SettingsInf
     SettingsGroup(null) {
         SettingsRow(state, onClick = null, icon = PinGlyphs.Padlock, supporting = line, end = RowEnd.Action, info = info)
         SettingsRowDivider()
-        SettingsRow(stringResource(R.string.lock_lost, name), openDevices, icon = NuvoriIcons.Devices,
-            supporting = stringResource(R.string.lock_lost_text))
+        SettingsRow(when {
+            !markedLost -> stringResource(R.string.lock_lost, name)
+            manager.isNullOrBlank() -> stringResource(R.string.lock_lost_marked_unnamed)
+            else -> stringResource(R.string.lock_lost_marked, name)
+        }, openDevices, icon = NuvoriIcons.Devices,
+            supporting = stringResource(if (markedLost) R.string.lock_lost_marked_text else R.string.lock_lost_text))
     }
 }
 

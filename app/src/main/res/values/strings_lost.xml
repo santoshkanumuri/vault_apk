@@ -15,7 +15,7 @@
     <string name="lost_add_start_from">To add a device, start pairing from %1$s. If you lost it, mark it as lost first, then scan the QR of the new managing device here.</string>
 
     <!-- Start a new group here? and the notice after it -->
-    <string name="lost_take_over_body">This device keeps its items and manages a new group. %1$s can\'t read anything you add after that.\n\nThen mark %1$s as lost on each of your other devices and pair them with this one, before you change the master password. They keep their items too, with no duplicates.</string>
+    <string name="lost_take_over_body">This device keeps its items, their locks and your lock code, and manages a new group. %1$s can\'t read anything you add after that.\n\nThen mark %1$s as lost on each of your other devices and pair them with this one, before you change the master password. They keep their items too, with no duplicates.</string>
     <string name="lost_take_over_done">This device now manages a new group and keeps its items. On each other device, mark %1$s as lost, then pair it with this one. Do that before you change the master password.</string>
     <string name="lost_take_over_done_unnamed">This device now manages a new group and keeps its items. On each other device, mark the lost one as lost, then pair it with this one. Do that before you change the master password.</string>
 
@@ -40,9 +40,9 @@
     <string name="lost_kit_no_longer_unnamed">I no longer have my managing device</string>
     <string name="lost_kit_only_this">Use only this phone</string>
     <string name="lost_kit_title">Set up this phone on its own?</string>
-    <string name="lost_kit_body">This phone keeps its items and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark %1$s as lost on each, then pair it with this phone.\n\nIf you still have %1$s, set the new password there instead.</string>
-    <string name="lost_kit_body_unnamed">This phone keeps its items and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark your managing device as lost on each, then pair it with this phone.\n\nIf you still have your managing device, set the new password there instead.</string>
-    <string name="lost_kit_body_only_this">This phone keeps its items and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark this phone as lost on each, then pair it with this phone.</string>
+    <string name="lost_kit_body">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark %1$s as lost on each, then pair it with this phone.\n\nIf you still have %1$s, set the new password there instead.</string>
+    <string name="lost_kit_body_unnamed">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark your managing device as lost on each, then pair it with this phone.\n\nIf you still have your managing device, set the new password there instead.</string>
+    <string name="lost_kit_body_only_this">This phone keeps its items and your lock code, and starts a new group that it manages. Your other devices stay as they are. To sync with them again, mark this phone as lost on each, then pair it with this phone.</string>
     <string name="lost_kit_continue">Continue</string>
     <string name="lost_kit_working">Setting up this phone…</string>
     <string name="lost_kit_done">This phone keeps its items and now manages a group of its own. Set its new master password.</string>

@@ -3,6 +3,7 @@ package com.privatevault.app.sync
 import com.privatevault.app.data.SyncOperationEntity
 import com.privatevault.app.data.TrashedEntry
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.lock.hasLockMark
 
 /**
  * What a forced leave (this device learned it was removed) does with changes it received but could
@@ -56,9 +57,13 @@ internal object RemovalArchive {
 
     private fun trashJson(entry: VaultEntry): String = with(SyncEntryCodec) { entry.toTrashJson() }
 
-    /** The Recently deleted row for [candidate]. Its ID comes from the change, so a retry adds no copy. */
-    fun trashRow(candidate: Candidate, now: Long) = TrashedEntry(id = TRASH_ID_PREFIX + candidate.operation.hash,
+    /**
+     * The Recently deleted row for [candidate]. Its ID comes from the change, so a retry adds no copy. It is locked if
+     * either it or the item as this device holds it ([held]) is (lock-code-v1).
+     */
+    fun trashRow(candidate: Candidate, now: Long, held: VaultEntry? = null) = TrashedEntry(id = TRASH_ID_PREFIX + candidate.operation.hash,
         entryId = candidate.entry.id, type = candidate.entry.type, title = candidate.entry.title,
-        entryJson = trashJson(candidate.entry), groupIds = candidate.groupIds.joinToString("\n"),
+        entryJson = trashJson(if (held?.hasLockMark == true && held.type == candidate.entry.type) candidate.entry.copy(network = held.network)
+            else candidate.entry), groupIds = candidate.groupIds.joinToString("\n"),
         deletedAt = now, deletedElsewhere = false)
 }

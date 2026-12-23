@@ -1,0 +1,121 @@
+package com.privatevault.app.lock
+
+import com.privatevault.app.sync.LockCodeRecord
+import com.privatevault.app.sync.LockCodeRules
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.SecureRandom
+import java.util.Random
+
+/** The mark, the names of covered copies, the keypad's order, and which record counts across a change of managing device. */
+class LockRulesTest {
+    private fun on(at: Long, fill: Int = 0) = LockCodeRecord.on(4, true, at, ByteArray(16) { fill.toByte() }, 3, ByteArray(32))
+
+    @Test fun aSaveNeverChangesTheMark() {
+        LockRules.TYPES.forEach { type ->
+            listOf("", LockRules.MARK, LockRules.COVERED, "x").forEach { given ->
+                assertEquals("LOCKED", LockRules.markToSave(type, LockRules.MARK, given))
+                assertEquals("", LockRules.markToSave(type, "", given))
+            }
+            // A new item keeps the mark of what it was copied from, and never the covered one.
+            assertEquals("LOCKED", LockRules.markToSave(type, null, LockRules.MARK))
+            assertEquals("", LockRules.markToSave(type, null, LockRules.COVERED))
+            assertEquals("", LockRules.markToSave(type, LockRules.COVERED, LockRules.COVERED))
+        }
+        // A card's network, or another card's shop, is what was typed.
+        assertEquals("Visa", LockRules.markToSave("CARD", "Mastercard", "Visa"))
+    }
+
+    @Test fun anUnknownStateNeverOpens() {
+        LockRules.TYPES.forEach { type ->
+            (-1..9).forEach { wrong -> assertEquals(LockNeed.MASTER_PASSWORD, LockRules.opens(type, "LOCKED", LockState.UNKNOWN, wrong)) }
+            assertEquals(LockNeed.MASTER_PASSWORD, LockRules.opens(type, "LOCKED", LockState.ON, -1))
+            assertTrue(LockRules.isShut(type, "LOCKED", LockState.UNKNOWN))
+            assertTrue(LockRules.isShut(type, "LOCKED", LockState.ON))
+            assertFalse(LockRules.isShut(type, "LOCKED", LockState.OFF))
+        }
+    }
+
+    @Test fun aCoveredNameNeverTellsTheQuestion() {
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street?", " first street? "))
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "", "First street?"))
+        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", "First street?"))
+        assertEquals("Note", LockRules.coveredName("NOTE", " ", ""))
+        assertEquals("House", LockRules.coveredName("NOTE", "House", ""))
+        assertEquals("Door", LockRules.coveredName("PIN", "Door", ""))
+    }
+
+    @Test fun theKeypadHasEveryDigitOnceInAnyOrder() {
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0), LockPad.order(false) { error("not needed") })
+        val random = SecureRandom()
+        val seen = HashSet<List<Int>>()
+        repeat(200) { seen += LockPad.order(true) { random.nextInt(256) }.also { order -> assertEquals((0..9).toList(), order.sorted()) } }
+        assertTrue(seen.size > 190)
+    }
+
+    @Test fun noPlaceFavorsADigit() {
+        val random = Random(7)
+        val rounds = 60_000
+        val counts = Array(10) { IntArray(10) }
+        repeat(rounds) { LockPad.order(true) { random.nextInt(256) }.forEachIndexed { place, digit -> counts[place][digit]++ } }
+        // 6000 each; five standard deviations is about 370.
+        counts.forEach { place -> place.forEach { assertTrue("$it", it in 5_600..6_400) } }
+        // Bytes that don't divide evenly are drawn again: 250 to 255 for ten places.
+        val bytes = ArrayDeque(listOf(255, 250, 9) + List(8) { 0 })
+        LockPad.order(true) { bytes.removeFirst() }
+        assertTrue(bytes.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { LockPad.order(true) { 256 } }
+    }
+
+    @Test fun theSelectionActsOnlyOnWhatChanges() {
+        var picked = LockSelection()
+        listOf("a", "b", "gone", "c", "c").forEach { picked = picked.toggle(it) }
+        val marks = mapOf("a" to false, "b" to true, "c" to false)
+        assertEquals(2, picked.count(marks))
+        assertEquals(setOf("a"), picked.toLock(marks))
+        assertEquals(setOf("b"), picked.toUnlock(marks))
+    }
+
+    @Test fun takingOverKeepsTheCodeAndTheLostDevicesLaterOnesNeverCount() {
+        val old = on(1000, 1)
+        // The phone took over: a new group, no change of its own yet, the kept one counts and is signed once a PC pairs.
+        assertEquals(old, LockCodeRules.effective(null, old, manages = true))
+        assertFalse(LockCodeRules.inherits(true, false, 0, true, null, old))
+        assertTrue(LockCodeRules.inherits(true, false, 1, true, null, old))
+        // The lost device set another one meanwhile: it isn't the managing device here, however new its change is.
+        val candidates = listOf(LockCodeRules.Candidate("lost", "ff", on(9000, 2)), LockCodeRules.Candidate("phone", "aa", old))
+        assertEquals("aa", LockCodeRules.current(candidates, "phone")?.hash)
+        assertNull(LockCodeRules.current(candidates, "pc"))
+    }
+
+    @Test fun aRoleThatCameBackDoesntBringBackAnOldCode() {
+        // This phone managed (its change of 1000), then the tablet did (2000), and now this phone does again.
+        val own = on(1000, 1)
+        val tablets = on(2000, 2)
+        assertEquals(tablets, LockCodeRules.effective(own, tablets, manages = true))
+        assertTrue(LockCodeRules.inherits(true, false, 1, true, own, tablets))
+        // On another device the managing device's change counts, whatever it kept.
+        assertEquals(own, LockCodeRules.effective(own, tablets, manages = false))
+        // Signed again, it is the managing device's own and nothing waits.
+        assertFalse(LockCodeRules.inherits(true, false, 1, true, tablets, tablets))
+    }
+
+    @Test fun aNewChoiceIsAlwaysTheNewest() {
+        assertEquals(5000L, LockCodeRules.nextSetAt(5000, null, on(1000)))
+        // The clock went back, or the kept record came from a device whose clock is ahead.
+        assertEquals(9001L, LockCodeRules.nextSetAt(5000, on(1000), on(9000)))
+        assertEquals(0L, LockCodeRules.nextSetAt(-5))
+    }
+
+    @Test fun saysWhichDevicesToUpdate() {
+        assertNull(LockCodeRules.waitingLine(emptyList()))
+        assertEquals("Update Nuvori on Old PC to use the lock code.", LockCodeRules.waitingLine(listOf("Old PC")))
+        assertEquals("Update Nuvori on Old PC and Tablet to use the lock code.", LockCodeRules.waitingLine(listOf("Old PC", "Tablet")))
+        assertEquals("Update Nuvori on your other 3 devices to use the lock code.", LockCodeRules.waitingLine(listOf("a", "b", "c")))
+        assertEquals(listOf("b"), LockCodeRules.devicesWithoutFeature(listOf("a", "b"), mapOf("a" to listOf(LockCodeRules.FEATURE), "b" to listOf("pins-v1"))))
+    }
+}

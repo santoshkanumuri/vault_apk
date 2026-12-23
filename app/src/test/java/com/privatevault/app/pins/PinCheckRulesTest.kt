@@ -37,12 +37,28 @@ class PinCheckRulesTest {
             val state = PinCheckRules.stateAfter(it)
             assertEquals(PinKeyState.CHANGED, state)
             assertEquals(PinCheck.MASTER_PASSWORD, PinCheckRules.check(true, state))
-            assertTrue(PinCheckRules.makesKey(true, state))
+            assertTrue(PinCheckRules.makesKey(true, state, inPinCheck = true))
+            // An unlock with the master password doesn't make it silently: the PIN check says why it asks.
+            assertFalse(PinCheckRules.makesKey(true, state, inPinCheck = false))
         }
         assertEquals(PinKeyState.UNAVAILABLE, PinCheckRules.stateAfter(ProviderException("busy")))
         // A good key isn't replaced, and without a strong fingerprint there is nothing to make.
-        assertFalse(PinCheckRules.makesKey(true, PinKeyState.READY))
-        PinKeyState.entries.forEach { assertFalse(PinCheckRules.makesKey(false, it)) }
+        listOf(true, false).forEach { inPinCheck ->
+            assertFalse(PinCheckRules.makesKey(true, PinKeyState.READY, inPinCheck))
+            PinKeyState.entries.forEach { assertFalse(PinCheckRules.makesKey(false, it, inPinCheck)) }
+        }
+        // The first key ever may be made by an unlock. A key that is gone was dropped with the fingerprints.
+        assertEquals(PinKeyState.MISSING, PinCheckRules.withoutKey(madeBefore = false))
+        assertTrue(PinCheckRules.makesKey(true, PinKeyState.MISSING, inPinCheck = false))
+        assertEquals(PinKeyState.CHANGED, PinCheckRules.withoutKey(madeBefore = true))
+    }
+
+    @Test fun savingAPinAsksForThePasswordOnlyWhenTheFingerprintIsNotReady() {
+        assertEquals(PinPasswordReason.FIRST_TIME, PinCheckRules.waitsForPassword(true, PinKeyState.MISSING))
+        assertEquals(PinPasswordReason.BIOMETRICS_CHANGED, PinCheckRules.waitsForPassword(true, PinKeyState.CHANGED))
+        assertEquals(null, PinCheckRules.waitsForPassword(true, PinKeyState.READY))
+        assertEquals(null, PinCheckRules.waitsForPassword(true, PinKeyState.UNAVAILABLE))
+        PinKeyState.entries.forEach { assertEquals(null, PinCheckRules.waitsForPassword(false, it)) }
     }
 
     @Test fun aPassedCheckOpensItsOwnPinForTwentySeconds() {
@@ -55,12 +71,10 @@ class PinCheckRulesTest {
 
     @Test fun fiveWrongPasswordsInARowLock() {
         val misses = PinCheckRules.Misses()
-        repeat(4) { assertFalse(misses.wrong()) }
-        assertTrue(misses.wrong())
+        assertEquals(listOf(4, 3, 2, 1, 0), List(5) { misses.wrong() })
         // It starts over after the lock, and after a right password.
-        repeat(4) { assertFalse(misses.wrong()) }
+        assertEquals(listOf(4, 3, 2, 1), List(4) { misses.wrong() })
         misses.right()
-        repeat(4) { assertFalse(misses.wrong()) }
-        assertTrue(misses.wrong())
+        assertEquals(listOf(4, 3, 2, 1, 0), List(5) { misses.wrong() })
     }
 }

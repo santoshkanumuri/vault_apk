@@ -3437,7 +3437,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (proof == null) {
                 preferences.edit().putInt(UNLOCK_FAILURES, (failures + 1).coerceAtMost(1000))
                     .putLong(UNLOCK_FAILED_AT, System.currentTimeMillis()).commit()
-                if (!pinMisses.wrong()) return com.privatevault.app.pins.PinPasswordResult.Wrong
+                val left = pinMisses.wrong()
+                if (left > 0) return com.privatevault.app.pins.PinPasswordResult.Wrong(left)
                 if (sessionKey === session) {
                     notify(app.getString(R.string.pins_locked_notice), StatusKind.WARNING)
                     lock(LockReason.MANUAL)
@@ -3449,7 +3450,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (sessionKey !== session || _status.value !is VaultStatus.Unlocked)
                 return com.privatevault.app.pins.PinPasswordResult.NotChecked
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(app)
+                com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(app, inPinCheck = true)
             }
             return com.privatevault.app.pins.PinPasswordResult.Passed(proof)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -3512,11 +3513,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** PINs have their own screens and their own check: the ways other items are saved, copied and starred refuse them. */
     private fun refusePin(type: EntryType) = require(type != EntryType.PIN) { "PINs are changed on the PINs page." }
 
-    /** Right after the master password opened the vault: the PIN check's fingerprint key is ready before it is needed. */
+    /** Why the fingerprint or face can't show PINs yet; null when it can, or when there is none. */
+    internal suspend fun pinFingerprintWaits(): com.privatevault.app.pins.PinPasswordReason? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.privatevault.app.pins.PinKey.waitsForPassword(getApplication()) }.getOrNull()
+        }
+
+    /**
+     * Right after the master password opened the vault: the PIN check's first fingerprint key is ready before it is
+     * needed. One that a changed fingerprint or face ended isn't replaced here: the PIN check asks and says why.
+     */
     private fun preparePinKey() {
         pinMisses.right()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(getApplication())
+            com.privatevault.app.pins.PinKey.prepareAfterMasterPassword(getApplication(), inPinCheck = false)
         }
     }
 

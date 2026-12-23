@@ -25,9 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -50,6 +53,7 @@ import com.privatevault.app.pins.PinRules
 import com.privatevault.app.pins.ShownPin
 import com.privatevault.app.pins.askPinFingerprint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -60,8 +64,8 @@ import kotlinx.coroutines.launch
 
 internal enum class PinStep { HIDDEN, ASKING, SHOWN }
 
-/** The master password is asked for, for one PIN. */
-internal class PinPasswordAsk(val pinId: String, val copy: Boolean, val reason: PinPasswordReason, val turn: Int)
+/** The master password is asked for: for one PIN, or, with [turnOn], only to let the fingerprint or face show PINs. */
+internal class PinPasswordAsk(val pinId: String, val copy: Boolean, val reason: PinPasswordReason, val turn: Int, val turnOn: Boolean = false)
 
 /** What the editor starts with: [id] null adds a PIN. The saved PIN is never part of it. */
 internal class PinEditing(val id: String?, val name: String, val linkedId: String)
@@ -146,7 +150,19 @@ internal class PinDesk(private val viewModel: VaultViewModel, private val scope:
     fun passwordPassed(ask: PinPasswordAsk, proof: PinProof) {
         if (password !== ask) return
         password = null
-        finish(ask.pinId, ask.copy, proof, ask.turn)
+        if (!ask.turnOn) finish(ask.pinId, ask.copy, proof, ask.turn)
+    }
+
+    /**
+     * After a new PIN is saved: the fingerprint or face is made ready now, with the master password, so that isn't asked
+     * for the first time at a cash machine. Cancelling keeps the PIN.
+     */
+    fun offerFingerprint() {
+        scope.launch {
+            val reason = viewModel.pinFingerprintWaits() ?: return@launch
+            if (openId == null && password == null && editing == null && step == PinStep.HIDDEN)
+                password = PinPasswordAsk("", copy = false, reason, turn, turnOn = true)
+        }
     }
 
     fun passwordClosed() {
@@ -286,9 +302,10 @@ private fun PinPasswordDialog(ask: PinPasswordAsk, viewModel: VaultViewModel, de
     var typed by remember(ask) { mutableStateOf("") }
     var checking by remember(ask) { mutableStateOf(false) }
     var error by remember(ask) { mutableStateOf<String?>(null) }
-    val wrong = stringResource(R.string.pins_password_wrong)
+    var tries by remember(ask) { mutableIntStateOf(0) }
     val failed = stringResource(R.string.pins_password_failed)
     val context = LocalContext.current
+    val field = remember { FocusRequester() }
     val confirm = {
         if (typed.isNotEmpty() && !checking) {
             checking = true
@@ -300,7 +317,10 @@ private fun PinPasswordDialog(ask: PinPasswordAsk, viewModel: VaultViewModel, de
                 checking = false
                 when (result) {
                     is PinPasswordResult.Passed -> desk.passwordPassed(ask, result.proof)
-                    PinPasswordResult.Wrong -> error = wrong
+                    is PinPasswordResult.Wrong -> {
+                        error = context.resources.getQuantityString(R.plurals.pins_password_wrong, result.left, result.left)
+                        tries++
+                    }
                     is PinPasswordResult.Wait -> error = context.getString(R.string.pins_password_wait, result.time)
                     PinPasswordResult.NotChecked -> error = failed
                     PinPasswordResult.Locked -> Unit
@@ -319,11 +339,20 @@ private fun PinPasswordDialog(ask: PinPasswordAsk, viewModel: VaultViewModel, de
                 PinPasswordReason.NOT_READ -> R.string.pins_password_not_read
                 PinPasswordReason.CHOSEN -> R.string.pins_password_chosen
             }))
-            SecretField(stringResource(R.string.master_password), typed, error = error, onDone = confirm) { typed = it; error = null }
+            SecretField(stringResource(R.string.master_password), typed, error = error, onDone = confirm,
+                modifier = Modifier.focusRequester(field)) { typed = it; error = null }
+            // Ready to type at once, and again after a wrong password. The dialog's window needs a moment to take the keyboard.
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(ask, tries) {
+                delay(150)
+                runCatching { field.requestFocus() }
+                keyboard?.show()
+            }
         } },
         confirmButton = { Button(onClick = confirm, enabled = typed.isNotEmpty() && !checking) {
             Text(stringResource(when {
                 checking -> R.string.pins_password_checking
+                ask.turnOn -> R.string.pins_turn_on
                 ask.copy -> R.string.pins_copy
                 else -> R.string.pins_show
             }))

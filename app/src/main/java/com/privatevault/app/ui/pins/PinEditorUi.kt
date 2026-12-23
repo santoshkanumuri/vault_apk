@@ -185,6 +185,7 @@ internal fun PinEditor(editing: PinEditing, entries: List<EntryWithDetails>, vie
                 saving = true
                 viewModel.savePin(editing.id, name, linkedId, typed.takeIf { it.isNotEmpty() }) {
                     if (desk.editing === editing) desk.editing = null
+                    if (adding) desk.offerFingerprint()
                 }.invokeOnCompletion { saving = false }
             }
         }

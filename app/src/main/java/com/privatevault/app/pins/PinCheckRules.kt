@@ -46,9 +46,18 @@ internal object PinCheckRules {
 
     /**
      * Whether a right master password makes a new key: only then, so a finger added by someone who knows the screen
-     * lock opens nothing until the owner typed the master password again.
+     * lock opens nothing by itself. After an unlock ([inPinCheck] false) that is only the first key ever. Once the
+     * fingerprints or faces changed, only the PIN check makes a new one, because its dialog says what happened.
      */
-    fun makesKey(strongBiometric: Boolean, key: PinKeyState): Boolean = strongBiometric && key != PinKeyState.READY
+    fun makesKey(strongBiometric: Boolean, key: PinKeyState, inPinCheck: Boolean): Boolean =
+        strongBiometric && (key == PinKeyState.MISSING || inPinCheck && key != PinKeyState.READY)
+
+    /** No key on this phone. When one was made before, Android dropped it with the fingerprints or the screen lock. */
+    fun withoutKey(madeBefore: Boolean): PinKeyState = if (madeBefore) PinKeyState.CHANGED else PinKeyState.MISSING
+
+    /** Why the fingerprint or face that is set up can't show PINs yet, asked once a new PIN is saved; null when it can. */
+    fun waitsForPassword(strongBiometric: Boolean, key: PinKeyState): PinPasswordReason? =
+        if (strongBiometric && (key == PinKeyState.MISSING || key == PinKeyState.CHANGED)) passwordReason(true, key) else null
 
     /** What a key that failed to load or start means. */
     fun stateAfter(failure: Throwable): PinKeyState = if (gateKeyNeedsNewKey(failure)) PinKeyState.CHANGED else PinKeyState.UNAVAILABLE
@@ -61,12 +70,12 @@ internal object PinCheckRules {
     class Misses {
         private var count = 0
 
-        /** A wrong password. True when it was one too many: the vault locks now, and the count starts over. */
-        @Synchronized fun wrong(): Boolean {
+        /** A wrong password: how many more tries there are. None: the vault locks now, and the count starts over. */
+        @Synchronized fun wrong(): Int {
             count++
-            if (count < WRONG_PASSWORDS) return false
-            count = 0
-            return true
+            val left = WRONG_PASSWORDS - count
+            if (left <= 0) count = 0
+            return left.coerceAtLeast(0)
         }
 
         @Synchronized fun right() { count = 0 }

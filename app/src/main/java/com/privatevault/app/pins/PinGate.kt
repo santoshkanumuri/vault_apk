@@ -30,24 +30,33 @@ import javax.crypto.SecretKey
  */
 internal object PinKey {
     private const val ALIAS = "nuvori_pin_gate"
+    private const val PREFERENCES = "pin_gate"
+    private const val MADE = "key_made"
 
     /** The phone has a Class 3 fingerprint or face set up. */
     fun strongBiometric(context: Context): Boolean = BiometricManager.from(context)
         .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
     /** A cipher that waits for its check, or why there is none. */
-    fun start(): Pair<PinKeyState, Cipher?> = try {
+    fun start(context: Context): Pair<PinKeyState, Cipher?> = try {
         val key = keyStore().getKey(ALIAS, null) as? SecretKey
-        if (key == null) PinKeyState.MISSING to null
+        if (key == null) PinCheckRules.withoutKey(preferences(context).getBoolean(MADE, false)) to null
         else PinKeyState.READY to Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
     } catch (failure: Exception) {
         PinCheckRules.stateAfter(failure) to null
     }
 
-    /** Makes the key when there is no usable one and a strong fingerprint or face is set up. Never throws. */
-    fun prepareAfterMasterPassword(context: Context) {
+    /** Why the master password is needed before the fingerprint or face shows PINs, or null. */
+    fun waitsForPassword(context: Context): PinPasswordReason? =
+        PinCheckRules.waitsForPassword(strongBiometric(context), start(context).first)
+
+    /**
+     * Makes the key when there is no usable one and a strong fingerprint or face is set up ([PinCheckRules.makesKey]).
+     * [inPinCheck]: the password was asked for by the PIN check. Never throws.
+     */
+    fun prepareAfterMasterPassword(context: Context, inPinCheck: Boolean) {
         runCatching {
-            if (!PinCheckRules.makesKey(strongBiometric(context), start().first)) return
+            if (!PinCheckRules.makesKey(strongBiometric(context), start(context).first, inPinCheck)) return
             keyStore().deleteEntry(ALIAS)
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             generator.init(
@@ -68,8 +77,11 @@ internal object PinKey {
                     .build()
             )
             generator.generateKey()
+            preferences(context).edit().putBoolean(MADE, true).commit()
         }
     }
+
+    private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 }
@@ -104,8 +116,8 @@ internal class PinProof private constructor(private val pinId: String, private v
 
         companion object {
             /** Only with the gate's own key ([PinKey]); otherwise why there is no fingerprint check. */
-            fun start(pinId: String, session: ByteArray): Pair<PinKeyState, Fingerprint?> {
-                val (state, cipher) = PinKey.start()
+            fun start(context: Context, pinId: String, session: ByteArray): Pair<PinKeyState, Fingerprint?> {
+                val (state, cipher) = PinKey.start(context)
                 return state to cipher?.let { Fingerprint(pinId, session, it) }
             }
         }
@@ -129,7 +141,7 @@ internal class PinStart(val fingerprint: PinProof.Fingerprint?, val reason: PinP
     companion object {
         fun of(context: Context, pinId: String, session: ByteArray): PinStart {
             val strong = PinKey.strongBiometric(context)
-            val (state, ready) = PinProof.Fingerprint.start(pinId, session)
+            val (state, ready) = PinProof.Fingerprint.start(context, pinId, session)
             val asksFingerprint = PinCheckRules.check(strong, state) == PinCheck.FINGERPRINT_OR_FACE
             return PinStart(ready.takeIf { asksFingerprint }, PinCheckRules.passwordReason(strong, state))
         }
@@ -139,7 +151,8 @@ internal class PinStart(val fingerprint: PinProof.Fingerprint?, val reason: PinP
 /** What the master password check answered. */
 internal sealed interface PinPasswordResult {
     class Passed(val proof: PinProof) : PinPasswordResult
-    data object Wrong : PinPasswordResult
+    /** The vault locks after [left] more. */
+    class Wrong(val left: Int) : PinPasswordResult
     /** One wrong password too many: the vault is locked. */
     data object Locked : PinPasswordResult
     /** Too many wrong passwords here or on the lock screen: [time] left before the next try ("30 seconds"). */

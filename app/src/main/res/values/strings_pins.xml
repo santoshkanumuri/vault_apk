@@ -60,12 +60,16 @@
     <string name="pins_check_copy">To copy a PIN in Nuvori</string>
     <string name="pins_password_no_biometric">Enter your master password. PINs don\'t open with your phone\'s screen lock.</string>
     <string name="pins_password_first">Enter your master password this once. After that, your fingerprint or face shows PINs.</string>
-    <string name="pins_password_changed">A fingerprint or face was added or removed on this phone. Enter your master password once to go on using it for PINs.</string>
+    <string name="pins_password_changed">A fingerprint or face was added or removed on this phone. Enter your master password once to go on using it for PINs. If you didn\'t do this, check your phone\'s fingerprints first.</string>
     <string name="pins_password_not_read">Your fingerprint or face couldn\'t be checked. Enter your master password.</string>
     <string name="pins_password_chosen">Enter your master password.</string>
-    <string name="pins_password_wrong">That isn\'t your master password.</string>
+    <plurals name="pins_password_wrong">
+        <item quantity="one">That password didn\'t work. The vault locks after %1$d more try.</item>
+        <item quantity="other">That password didn\'t work. The vault locks after %1$d more tries.</item>
+    </plurals>
     <string name="pins_password_wait">Too many wrong passwords. Try again in %1$s.</string>
     <string name="pins_password_failed">Couldn\'t check the master password. Try again.</string>
+    <string name="pins_turn_on">Turn on</string>
     <string name="pins_password_checking">Checking…</string>
     <string name="pins_locked_notice">Too many wrong master passwords. Vault locked.</string>
 

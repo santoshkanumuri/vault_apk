@@ -78,7 +78,7 @@ internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUseRecoveryKit: (() 
             }
             if (option == ForgotPasswordOption.UNLOCK_WITH_BIOMETRIC) {
                 Text(stringResource(R.string.sc_forgot_locked_biometric))
-                Text(stringResource(R.string.sc_forgot_locked_sync), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.lost_forgot_locked), style = MaterialTheme.typography.bodySmall)
             } else {
                 NoRecoveryText(withKit = onUseRecoveryKit != null)
                 // Starting over deletes this vault: the text stays one tap away, under a red heading that says so.

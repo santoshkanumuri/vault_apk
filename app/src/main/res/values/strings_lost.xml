@@ -7,6 +7,8 @@
     <string name="lost_hint_mark_unnamed">Lost your managing device? Mark it as lost in Devices &amp; sync, then make this the managing device.</string>
     <string name="lost_hint_take_over">%1$s is marked as lost. Make this the managing device in Devices &amp; sync.</string>
     <string name="lost_hint_take_over_unnamed">Your managing device is marked as lost. Make this the managing device in Devices &amp; sync.</string>
+    <!-- Forgot it? on the lock screen, where fingerprint or face still unlocks -->
+    <string name="lost_forgot_locked">If this phone syncs, only the managing device can set a new one. If you lost that device, unlock first: Nuvori then says what to do.</string>
     <string name="lost_open_devices">Open Devices &amp; sync</string>
 
     <!-- Devices & sync, Add a device, on a device that doesn't manage the group -->

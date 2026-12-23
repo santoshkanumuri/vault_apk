@@ -41,7 +41,6 @@
 
     <!-- Forgot your master password? -->
     <string name="sc_forgot_locked_biometric">Fingerprint or face still works here. Unlock with it, then set a new password.</string>
-    <string name="sc_forgot_locked_sync">If this phone syncs, only the managing device can set a new one.</string>
     <string name="sc_forgot_cannot_recover">Nuvori can\'t reset your master password. A new one needs fingerprint or face unlock, which is off or has ended on this phone.</string>
     <string name="sc_forgot_other_ways">Other ways back in</string>
     <string name="sc_forgot_other_device">Another device that still opens this vault has your items. If your managing phone opens with fingerprint or face, use Forgot it? on its lock screen.</string>

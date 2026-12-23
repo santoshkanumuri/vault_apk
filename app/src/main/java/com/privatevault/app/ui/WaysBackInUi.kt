@@ -105,8 +105,11 @@ internal fun WaysBackInPage(viewModel: VaultViewModel, open: (String) -> Unit) {
         val check = forgot
         when (WaysBackInRules.forgotRoute(check)) {
             WaysBackInRules.ForgotRoute.MANAGING_DEVICE -> SettingsRow(stringResource(R.string.wbi_managing), { open(SettingsPages.DEVICES) },
-                icon = NuvoriIcons.Phone, supporting = check?.detail?.let { stringResource(R.string.wbi_managing_can, it) }
-                    ?: stringResource(R.string.wbi_managing_can_unnamed))
+                icon = NuvoriIcons.Phone, supporting = listOfNotNull(
+                    // Not once it is marked as lost: then only the way out is true.
+                    if (managerMarkedLost(viewModel)) null else check?.detail?.let { stringResource(R.string.wbi_managing_can, it) }
+                        ?: stringResource(R.string.wbi_managing_can_unnamed),
+                    lostManagerLine(viewModel)).joinToString("\n"))
             else -> SettingsRow(stringResource(R.string.wbi_biometric), { open(SettingsPages.SECURITY) }, icon = NuvoriIcons.Lock,
                 supporting = when (WaysBackInRules.forgotRoute(check)) {
                     WaysBackInRules.ForgotRoute.THIS_DEVICE -> stringResource(R.string.wbi_biometric_here)

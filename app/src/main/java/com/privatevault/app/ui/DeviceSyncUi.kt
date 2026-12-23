@@ -678,6 +678,13 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
     }
     // Pairing: the steps, the live pairing stages, and the ways to start (rows). On Devices & sync while not paired
     // or while a pairing runs; otherwise in the Add a device sub-page.
+    val vaultEntries by viewModel.entries.collectAsStateWithLifecycle()
+    val vaultPins by viewModel.pins.collectAsStateWithLifecycle()
+    val vaultPasskeys by viewModel.passkeys.collectAsStateWithLifecycle()
+    val vaultGroups by viewModel.groups.collectAsStateWithLifecycle()
+    // Where this device can change its password when it differs from the managing device's (changePasswordAndJoinDevice).
+    val joinHelp = joinPasswordHelp(paired = devices.isNotEmpty(),
+        empty = vaultEntries.isEmpty() && vaultPins.isEmpty() && vaultPasskeys.isEmpty() && vaultGroups.isEmpty())
     val addDeviceContent: @Composable () -> Unit = {
         // Security review L-12: a warning only; pairing still works on a rooted phone.
         integrityWarning?.let { StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.check_this_phone), message = it) }
@@ -707,6 +714,9 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
             else -> StatusKind.INFO
         }, message = state.message)
         if (state.stage == "failed" && state.hotspotHint) PairingHotspotHint()
+        // The passwords differ on a device that can't change its own in the join dialog: where to change it.
+        if (state.stage == "failed" && state.message.startsWith("The master passwords do not match"))
+            joinPasswordText(joinHelp)?.let { SettingsNote(it) }
         when (state.stage) {
             "offering" -> SettingsSection(stringResource(R.string.t_1_scan_this_qr_on_the_new_device),
                 info = SettingsInfo(stringResource(R.string.devices_layout_pairing_help),
@@ -756,9 +766,20 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     Text(stringResource(R.string.dismiss_error))
                 }
                 // Why this device can't start a pairing: only the managing device creates the QR.
-                if (devices.isNotEmpty() && !canHostPairing) SettingsNote(stringResource(R.string.devices_layout_start_from,
-                    devices.firstOrNull { it.deviceId == managerDeviceId }?.displayName
-                        ?: stringResource(R.string.devices_layout_the_managing_device)))
+                val lostHint = lostManagerHint(devices.isNotEmpty(), localDevice?.deviceId, managerDeviceId, lostManager?.deviceId)
+                when (addDeviceNote(devices.isNotEmpty(), canHostPairing, lostHint)) {
+                    AddDeviceNote.NONE -> Unit
+                    AddDeviceNote.PLAIN -> SettingsNote(stringResource(R.string.devices_layout_start_from,
+                        devices.firstOrNull { it.deviceId == managerDeviceId }?.displayName
+                            ?: stringResource(R.string.devices_layout_the_managing_device)))
+                    AddDeviceNote.ASK_MANAGER -> {
+                        SettingsNote(stringResource(R.string.lost_add_start_from, managerName))
+                        SettingsGroup(null) {
+                            SettingsRow(stringResource(R.string.mark_as_lost_2, managerName), { markLost = true }, icon = NuvoriIcons.Shield,
+                                supporting = stringResource(R.string.p2m_mark_lost_supporting), end = RowEnd.Action)
+                        }
+                    }
+                }
                 if (!canHostPairing && devices.isEmpty()) SettingsNote(stringResource(R.string.devices_layout_start_on_manager))
                 val canCreate = canHostPairing && !joiningExisting
                 // After "Mark as lost", this device can also join the new group.
@@ -840,7 +861,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
             // stays in view; how to get the keys is behind (i).
             if (viewModel.waitingForSyncKeys()) StatusBanner(kind = StatusKind.INFO,
                 message = stringResource(R.string.p2m_keys_waiting, managerName),
-                info = SettingsInfo(stringResource(R.string.p2m_keys_title), stringResource(R.string.p2m_keys_info, managerName)))
+                info = SettingsInfo(stringResource(R.string.p2m_keys_title), listOfNotNull(
+                    stringResource(R.string.p2m_keys_info, managerName), lostManagerLine(viewModel)).joinToString("\n\n")))
             if (rejected > 0) StatusBanner(kind = StatusKind.ERROR, title = stringResource(R.string.changes_need_attention),
                 message = "$rejected incoming ${if (rejected == 1) "change" else "changes"} could not be applied. Update both devices, then retry.",
                 actionLabel = stringResource(R.string.retry_changes), onAction = { viewModel.retryRejectedSyncChanges() })
@@ -1033,6 +1055,8 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     SettingsRowDivider()
                     syncOnOpenRow()
                 }
+                // Who sets how often phones check is named above; this is for when that device is gone.
+                if (windowsOn && !isManager) LostManagerNote(viewModel, Modifier.padding(horizontal = 4.dp), closeSub)
                 if (windowsOn && exactAlarmPage != null && !exactAllowed) StatusBanner(kind = StatusKind.WARNING,
                     message = stringResource(R.string.devices_layout_alarms_warning),
                     actionLabel = stringResource(R.string.devices_layout_alarms_action),
@@ -1086,7 +1110,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         // Optional sync through the user's own Google Drive, for devices that are apart.
         DevicesSubPage.DRIVE -> {
             subHeader(stringResource(R.string.devices_layout_drive_sync), null)
-            CloudSyncPage(viewModel)
+            CloudSyncPage(viewModel, openDevices = closeSub)
         }
 
         DevicesSubPage.REPLACE -> replacePhone?.let { view ->
@@ -1143,6 +1167,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     // TODO(sync): the membership chain only lets the managing device sign CANCEL_TRANSFER.
                     // A recipient-side decline needs a new signed action or a cancel request to the manager.
                     SettingsNote(stringResource(R.string.devices_layout_role_decline_on, managerName))
+                    LostManagerNote(viewModel, Modifier.padding(horizontal = 4.dp), closeSub)
                 }
                 else -> StatusBanner(kind = StatusKind.INFO,
                     title = stringResource(if (transfer.accepted) R.string.devices_layout_role_in_progress else R.string.devices_layout_role_offered),
@@ -1206,7 +1231,10 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
                     OutlinedTextField(joinPassword, { joinPassword = it },
                         label = { Text(stringResource(R.string.this_device_s_master_password)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { changeJoinPassword = true; oldJoinPassword = joinPassword; joinPassword = "" }) {
+                    // Only an empty vault that isn't paired changes its password here; any other is told where.
+                    val elsewhere = joinPasswordText(joinHelp)
+                    if (elsewhere != null) Text(elsewhere, style = MaterialTheme.typography.bodySmall)
+                    else TextButton(onClick = { changeJoinPassword = true; oldJoinPassword = joinPassword; joinPassword = "" }) {
                         Text(stringResource(R.string.change_this_empty_vault_s_password))
                     }
                 }
@@ -1286,7 +1314,7 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         dismissButton = { TextButton(onClick = { markLost = false }) { Text(stringResource(R.string.cancel)) } })
     if (startNewGroup) AlertDialog(onDismissRequest = { startNewGroup = false },
         title = { Text(stringResource(R.string.start_a_new_group_here)) },
-        text = { Text(stringResource(R.string.this_device_keeps_its_items_and_manages, managerName.toString())) },
+        text = { Text(stringResource(R.string.lost_take_over_body, managerName)) },
         confirmButton = { TextButton(onClick = { startNewGroup = false; viewModel.startGroupAfterLostManager() }) {
             Text(stringResource(R.string.start_new_group)) } },
         dismissButton = { TextButton(onClick = { startNewGroup = false }) { Text(stringResource(R.string.cancel)) } })

@@ -60,6 +60,8 @@ internal object SyncWindowScheduler {
 
     private const val EVERY = "sync_windows_every"
     private const val EVERY_VAULT = "sync_windows_every_vault"
+    /** When the managing device chose that schedule ([SyncScheduleInherit.Seen.setAtMs]); absent when nobody did. */
+    private const val EVERY_SET_AT = "sync_windows_every_set_at"
 
     /**
      * How often this phone wakes, in 15-minute windows ([SyncWindows.EVERY_CHOICES]): the vault's schedule as this
@@ -70,22 +72,37 @@ internal object SyncWindowScheduler {
         vaultId?.let { lastSeenEvery(context, it) } ?: SyncScheduleRules.DEFAULT_EVERY
 
     /** The schedule this phone last read as current for the group of [vaultId], or null when it never read one. */
-    fun lastSeenEvery(context: Context, vaultId: String): Int? {
+    fun lastSeenEvery(context: Context, vaultId: String): Int? = seen(context)?.takeIf { it.vaultId == vaultId }?.every
+
+    /** The schedule this phone last read, with the group it was for and when it was chosen, or null. */
+    fun seen(context: Context): SyncScheduleInherit.Seen? {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        if (preferences.getString(EVERY_VAULT, null) != vaultId) return null
-        return preferences.getInt(EVERY, 0).takeIf { it in SyncWindows.EVERY_CHOICES }
+        return SyncScheduleInherit.stored(preferences.getString(EVERY_VAULT, null), preferences.getInt(EVERY, 0),
+            if (preferences.contains(EVERY_SET_AT)) preferences.getLong(EVERY_SET_AT, 0L) else null)
     }
 
     /**
-     * Keeps [every] as the schedule of the group of [vaultId] and, when it changed, sets the next alarm again. Writes
-     * at once and reads the sync store, so call it off the main thread.
+     * Keeps [every], chosen at [setAtMs] (null: nobody chose it), as the schedule of the group of [vaultId] and, when it
+     * changed, sets the next alarm again. Writes at once and reads the sync store, so call it off the main thread.
      */
-    fun rememberEvery(context: Context, vaultId: String, every: Int) {
+    fun rememberEvery(context: Context, vaultId: String, every: Int, setAtMs: Long?) {
         require(every in SyncWindows.EVERY_CHOICES)
-        if (lastSeenEvery(context, vaultId) == every) return
+        val before = seen(context)
+        if (before == SyncScheduleInherit.Seen(vaultId, every, setAtMs)) return
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-            .putString(EVERY_VAULT, vaultId).putInt(EVERY, every).commit()
-        runCatching { arm(context.applicationContext) }
+            .putString(EVERY_VAULT, vaultId).putInt(EVERY, every)
+            .apply { if (setAtMs != null) putLong(EVERY_SET_AT, setAtMs) else remove(EVERY_SET_AT) }.commit()
+        if (before == null || before.vaultId != vaultId || before.every != every) runCatching { arm(context.applicationContext) }
+    }
+
+    /**
+     * This phone started the group of [newVaultId] after its managing device was lost: the schedule it followed in the
+     * group of [oldVaultId] stays. The next [SyncScheduleSync.refresh] does the same from what the vault itself saved
+     * ([SyncScheduleInherit.keptFor]), should this step be missed; a vault without items saves nothing there.
+     */
+    fun carryOver(context: Context, oldVaultId: String, newVaultId: String) {
+        val kept = seen(context)?.takeIf { it.vaultId == oldVaultId } ?: return
+        rememberEvery(context, newVaultId, kept.every, kept.setAtMs)
     }
 
     /**

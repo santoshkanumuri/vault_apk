@@ -94,7 +94,8 @@ internal fun RecoveryKitLockGate(viewModel: VaultViewModel, unlockScreen: @Compo
 /**
  * "Set a new master password" (SPEC 5.2), by this device's role: alone or managing, the new password; not managing,
  * the switch to the managing device's new password when it's here, otherwise the wait text with Try again; waiting,
- * its reason. Lock (or Back) wipes the key and changes nothing, so the kit can be used again.
+ * its reason. Where the new password can't be set here, a third choice is the way out when the managing device is gone
+ * ([KitWayOutChoice]). Lock (or Back) wipes the key and changes nothing, so the kit can be used again.
  */
 @Composable
 private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitResetView) {
@@ -111,6 +112,7 @@ private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitRes
                 val strength = rememberMasterPasswordCheck(replacement, view.words)
                 val valid = replacement.length >= PasswordCrypto.MIN_PASSWORD_LENGTH && replacement == confirm && strength.acceptable
                 val save = { if (valid && !view.busy) viewModel.saveRecoveryKitPassword(replacement.toCharArray()) }
+                if (view.ownGroup) Text(stringResource(R.string.lost_kit_done))
                 if (view.inGroup) Text(stringResource(R.string.forgot_password_set_group))
                 SecretField(stringResource(R.string.forgot_password_new_field), replacement, supporting = strength.hint) { replacement = it }
                 SecretField(stringResource(R.string.forgot_password_confirm_field), confirm,
@@ -139,6 +141,7 @@ private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitRes
                     if (view.busy) PasswordCheckProgress(stringResource(R.string.master_password_switch_checking))
                     else Text(stringResource(R.string.master_password_switch_confirm))
                 }
+                KitWayOutChoice(viewModel, view)
             }
             KitResetStage.NOT_MANAGING -> {
                 Text(if (view.name.isNotBlank()) stringResource(R.string.sc_kit_not_managing, view.name)
@@ -146,19 +149,58 @@ private fun RecoveryKitNewPasswordScreen(viewModel: VaultViewModel, view: KitRes
                 // Where to set it on the managing device, one tap away.
                 TextWithInfo(stringResource(R.string.recovery_kit_reset_not_managing_note), SettingsInfo(
                     stringResource(R.string.sc_kit_where_title), stringResource(R.string.sc_kit_where_text)))
-                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Text(stringResource(R.string.recovery_kit_reset_try_again))
-                }
+                KitTryAgain(viewModel, view)
+                KitWayOutChoice(viewModel, view)
             }
             KitResetStage.WAITING -> {
                 Text(view.reason)
-                Button(onClick = viewModel::retryKitResetRole, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Text(stringResource(R.string.recovery_kit_reset_try_again))
-                }
+                KitTryAgain(viewModel, view)
+                KitWayOutChoice(viewModel, view)
             }
         }
         TextButton(onClick = lock, enabled = !view.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.recovery_kit_reset_lock))
         }
     }
+}
+
+/** Try again on the wait screens; while [KitWayOutChoice] works it shows that instead, with what went wrong before above it. */
+@Composable
+private fun KitTryAgain(viewModel: VaultViewModel, view: KitResetView) {
+    view.error?.let { StatusBanner(kind = StatusKind.ERROR, message = it) }
+    Button(onClick = viewModel::retryKitResetRole, enabled = !view.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        if (view.busy) PasswordCheckProgress(stringResource(R.string.lost_kit_working))
+        else Text(stringResource(R.string.recovery_kit_reset_try_again))
+    }
+}
+
+/**
+ * "I no longer have [name]" or "Use only this phone" ([kitWayOut]) with its question. Continue starts this device's own
+ * group ([VaultViewModel.useOnlyThisDeviceAfterKit]); the new master password comes next.
+ */
+@Composable
+private fun KitWayOutChoice(viewModel: VaultViewModel, view: KitResetView) {
+    val wayOut = kitWayOut(view.stage)
+    if (wayOut == KitWayOut.NONE) return
+    // Asked again when the group turns out to be another one meanwhile.
+    var asking by remember(view.stage, view.name) { mutableStateOf(false) }
+    val name = view.name.trim()
+    TextButton(onClick = { asking = true }, enabled = !view.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(when {
+            wayOut == KitWayOut.ONLY_THIS_PHONE -> stringResource(R.string.lost_kit_only_this)
+            name.isEmpty() -> stringResource(R.string.lost_kit_no_longer_unnamed)
+            else -> stringResource(R.string.lost_kit_no_longer, name)
+        })
+    }
+    if (asking && !view.busy) AlertDialog(onDismissRequest = { asking = false },
+        title = { Text(stringResource(R.string.lost_kit_title)) },
+        text = { Text(when {
+            wayOut == KitWayOut.ONLY_THIS_PHONE -> stringResource(R.string.lost_kit_body_only_this)
+            name.isEmpty() -> stringResource(R.string.lost_kit_body_unnamed)
+            else -> stringResource(R.string.lost_kit_body, name)
+        }, Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { Button(onClick = { asking = false; viewModel.useOnlyThisDeviceAfterKit() }) {
+            Text(stringResource(R.string.lost_kit_continue))
+        } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.cancel)) } })
 }

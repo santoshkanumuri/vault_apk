@@ -100,15 +100,18 @@ internal fun ForgotPasswordLink(canUseBiometric: Boolean, onUseRecoveryKit: (() 
 
 /** In the open vault: opens the new password dialog after an unlock that the lock screen's Forgot it? asked for. */
 @Composable
-internal fun ForgotMasterPasswordHost(viewModel: VaultViewModel) {
+internal fun ForgotMasterPasswordHost(viewModel: VaultViewModel, openDevices: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (viewModel.takeForgotPasswordRequest()) open = true }
-    if (open) ForgotMasterPasswordDialog(viewModel, onClose = { open = false })
+    if (open) ForgotMasterPasswordDialog(viewModel, openDevices = openDevices, onClose = { open = false })
 }
 
-/** Set a new master password without the current one, from the open vault (Settings or after the lock screen). */
+/**
+ * Set a new master password without the current one, from the open vault (Settings or after the lock screen).
+ * [openDevices] opens Devices & sync, for a managing device that is lost.
+ */
 @Composable
-internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -> Unit) {
+internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, openDevices: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val activity = remember(context) { context.fragmentActivity() }
     val strongBiometric = remember(context) {
@@ -184,8 +187,11 @@ internal fun ForgotMasterPasswordDialog(viewModel: VaultViewModel, onClose: () -
                     StatusBanner(kind = StatusKind.WARNING, message = stringResource(R.string.forgot_password_warning))
                     Text(stringResource(R.string.backup_files_you_saved_yourself_still_op), style = MaterialTheme.typography.bodySmall)
                 }
-                ForgotPasswordOption.ASK_MANAGING_DEVICE -> Text(check.detail?.let { stringResource(R.string.sc_forgot_ask_manager, it) }
-                    ?: stringResource(R.string.sc_forgot_ask_manager_unnamed))
+                ForgotPasswordOption.ASK_MANAGING_DEVICE -> {
+                    if (!managerMarkedLost(viewModel)) Text(check.detail?.let { stringResource(R.string.sc_forgot_ask_manager, it) }
+                        ?: stringResource(R.string.sc_forgot_ask_manager_unnamed))
+                    LostManagerNote(viewModel) { close(); openDevices() }
+                }
                 ForgotPasswordOption.WAIT -> Text(check.detail ?: stringResource(R.string.forgot_password_check_failed))
                 ForgotPasswordOption.CANNOT_RECOVER, ForgotPasswordOption.UNLOCK_WITH_BIOMETRIC -> {
                     NoRecoveryText()

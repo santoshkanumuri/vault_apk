@@ -577,8 +577,6 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val appContext = LocalContext.current
     SyncAcknowledgementEffect(viewModel)
     MembershipNoticesEffect(viewModel)
-    MasterPasswordSwitchPrompt(viewModel)
-    ForgotMasterPasswordHost(viewModel)
     RecoveryKitOffers(viewModel)
     val navigate: (() -> Unit) -> Unit = { action ->
         if (editorOpen) pendingNavigation = action else action()
@@ -586,6 +584,9 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val openSettings: (String?) -> Unit = { page -> navigate {
         settingsPage = page; settingsOpenToken++; showSettings = true
     } }
+    val openDevices = { openSettings(SettingsPages.DEVICES) }
+    MasterPasswordSwitchPrompt(viewModel, openDevices)
+    ForgotMasterPasswordHost(viewModel, openDevices)
     BackupHealthEffects { openSettings("Backup and import") }
     // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it. It waits
     // until a draft kept at the last lock was offered and answered for, and until the PIN editor, which is over it, closes.
@@ -732,7 +733,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },
             onAdd = { navigate { showQuickAdd = true } }, onSyncNow = syncNow, onScanImport = { showScanImport = true },
-            switchBanner = { MasterPasswordSwitchBanner(viewModel); HomeSetupNotices(viewModel, entries.size + pins.size, openSettings) })
+            switchBanner = { MasterPasswordSwitchBanner(viewModel, openDevices = openDevices); HomeSetupNotices(viewModel, entries.size + pins.size, openSettings) })
     }
     var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     // Each open starts empty, with "Recently opened" and "Go to"; a second Ctrl+K only moves the field.
@@ -2698,9 +2699,16 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     null -> Unit
                     ForgotPasswordRole.MANAGING, ForgotPasswordRole.ALONE -> StatusBanner(kind = StatusKind.INFO,
                         message = stringResource(R.string.pages_change_password_managing))
-                    ForgotPasswordRole.NOT_MANAGING -> StatusBanner(kind = StatusKind.WARNING,
-                        message = group?.detail?.let { stringResource(R.string.pages_change_password_other, it) }
-                            ?: stringResource(R.string.pages_change_password_other_unnamed))
+                    ForgotPasswordRole.NOT_MANAGING -> {
+                        val changeThere = group?.detail?.let { stringResource(R.string.pages_change_password_other, it) }
+                            ?: stringResource(R.string.pages_change_password_other_unnamed)
+                        val lostLine = lostManagerLine(viewModel)
+                        // Once the managing device is marked as lost, only the way out is true.
+                        StatusBanner(kind = StatusKind.WARNING, message = if (lostLine == null) changeThere
+                                else if (managerMarkedLost(viewModel)) lostLine else "$changeThere $lostLine",
+                            actionLabel = if (lostLine == null) null else stringResource(R.string.lost_open_devices),
+                            onAction = { returnTo = page; page = SettingsPages.DEVICES })
+                    }
                     ForgotPasswordRole.WAITING -> StatusBanner(kind = StatusKind.WARNING,
                         message = group?.detail ?: stringResource(R.string.forgot_password_check_failed))
                 }
@@ -2926,7 +2934,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             } },
             dismissButton = { TextButton(onClick = { pendingInterval = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    if (action == "forgot") ForgotMasterPasswordDialog(viewModel, onClose = { action = null })
+    if (action == "forgot") ForgotMasterPasswordDialog(viewModel,
+        openDevices = { returnTo = page; page = SettingsPages.DEVICES }, onClose = { action = null })
     if (action == "password") {
         val clearPasswordFields = { current = ""; replacement = ""; replacementConfirm = ""; action = null }
         val mismatch = replacementConfirm.isNotEmpty() && replacement != replacementConfirm

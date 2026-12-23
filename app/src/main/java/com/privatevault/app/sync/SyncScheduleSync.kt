@@ -26,19 +26,47 @@ internal object SyncScheduleSync {
     /**
      * The vault's schedule as this phone sees it. [every] is the value phones follow; [setAtMs] is that of the
      * managing device's change that counts, null when it has none (the value is then the one this phone last saw).
+     * [following] is the value with when it was chosen, and whether this phone still has to sign it
+     * ([SyncScheduleInherit]); [transferPending] and [otherActive] are what that waits for.
      */
-    class State(val vaultId: String, val managerDeviceId: String, val every: Int, val setAtMs: Long?)
+    class State(val vaultId: String, val managerDeviceId: String, val every: Int, val setAtMs: Long?,
+        val following: SyncScheduleInherit.Following, val transferPending: Boolean, val otherActive: List<String>)
 
     /**
      * Reads the schedule from the stored changes and keeps it for the alarm, which is set again when the value
-     * changed. Null, changing nothing, when this vault has no sync group. Decrypts with the vault key, writes
-     * preferences at once and reads the sync store: call it off the main thread.
+     * changed. Null, changing nothing, when this vault has no sync group (that this phone is in). Decrypts with the
+     * vault key, writes preferences at once and reads the sync store: call it off the main thread.
      */
     suspend fun refresh(context: Context, database: VaultDatabase, vaultKey: ByteArray): State? {
         val state = read(context, database, vaultKey) ?: return null
-        SyncWindowScheduler.rememberEvery(context.applicationContext, state.vaultId, state.every)
+        SyncWindowScheduler.rememberEvery(context.applicationContext, state.vaultId, state.every, state.following.setAtMs)
         return state
     }
+
+    /**
+     * [refresh], and when this phone manages the group but the schedule it follows was chosen by the managing device
+     * before it (a handover, or [startGroupAfterLostManager]), signs that schedule again as its own, unchanged, as soon
+     * as every other active device reads it and no handover is pending ([SyncScheduleInherit.mayWrite]). Until then the
+     * value is kept and this asks again after the next unlock or incoming change. Runs twice without harm: once this
+     * phone's own change is stored, nothing is owed. The caller publishes the change.
+     */
+    suspend fun refreshAndConfirm(context: Context, database: VaultDatabase, identityStore: AndroidDeviceIdentityStore,
+        store: LockedSyncStore, vaultKey: ByteArray): State? {
+        val state = refresh(context, database, vaultKey) ?: return null
+        if (!state.following.owed || !mayConfirm(state, store)) return state
+        return try {
+            writing.withLock {
+                // Read again: another pass, or the person's own choice, may have written meanwhile.
+                val now = read(context, database, vaultKey)
+                if (now == null || !now.following.owed || !mayConfirm(now, store)) refresh(context, database, vaultKey)
+                else writeLocked(context, database, identityStore, store, vaultKey, now.every, Clock.systemUTC(), inherited = true)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { state }
+    }
+
+    private fun mayConfirm(state: State, store: LockedSyncStore): Boolean = SyncScheduleInherit.mayWrite(state.following.owed,
+        state.transferPending, state.otherActive, store.snapshot()?.takeIf { it.vaultId == state.vaultId }?.peerFeatures)
 
     private suspend fun read(context: Context, database: VaultDatabase, vaultKey: ByteArray): State? {
         val syncDao = database.syncDao()
@@ -46,6 +74,10 @@ internal object SyncScheduleSync {
         val events = syncDao.membershipEvents(vaultId).map { it.toEvent() }
         if (events.isEmpty()) return null
         val membership = SyncMembershipManager.verify(events)
+        val self = AndroidDeviceIdentityStore(context).getOrCreate().deviceId
+        // A group this phone just started, whose new device identity isn't in use yet (startIndependentSyncGroup): read
+        // now, the schedule it brings along would be taken for another group's and forgotten.
+        if (membership.members.none { it.deviceId == self }) return null
         val operations = syncDao.operationsForEntity(SyncScheduleRules.ENTITY_TYPE, vaultId).filter {
             it.vaultId == vaultId && it.deviceId == membership.managerDeviceId
         }
@@ -66,9 +98,12 @@ internal object SyncScheduleSync {
             } finally { keyring.wipe() }
         }
         val current = SyncScheduleRules.current(candidates, membership.managerDeviceId)
-        val every = SyncScheduleRules.currentEvery(candidates, membership.managerDeviceId,
-            SyncWindowScheduler.lastSeenEvery(context, vaultId))
-        return State(vaultId, membership.managerDeviceId, every, current?.schedule?.setAtMs)
+        val manages = membership.managerDeviceId == self
+        val kept = SyncScheduleInherit.keptFor(vaultId, manages, syncDao.lineageVaultId(), SyncWindowScheduler.seen(context))
+        val following = SyncScheduleInherit.follow(manages, current?.schedule, kept)
+        return State(vaultId, membership.managerDeviceId, following.every,
+            current?.schedule?.setAtMs?.takeIf { !following.owed }, following, membership.pendingTransferDeviceId != null,
+            membership.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != self }.map { it.deviceId })
     }
 
     /**
@@ -76,11 +111,17 @@ internal object SyncScheduleSync {
      * this phone's chain. Only the managing device writes one, only while it has at least one other active member (as
      * on Windows: a lone device writes nothing, so a device on an older build paired later never gets the change in
      * its pairing snapshot), and only when every other active member announced the feature (an older build would hold
-     * the change back). Writes the same value again too: a new managing device confirms the value it inherited. Then
-     * reads the value again ([refresh]). The caller publishes it.
+     * the change back). Writes the same value again too: a new managing device confirms the value it inherited, here or
+     * by itself ([refreshAndConfirm]). Then reads the value again ([refresh]). The caller publishes it.
      */
     suspend fun write(context: Context, database: VaultDatabase, identityStore: AndroidDeviceIdentityStore,
         store: LockedSyncStore, vaultKey: ByteArray, every: Int, clock: Clock = Clock.systemUTC()): State? = writing.withLock {
+        writeLocked(context, database, identityStore, store, vaultKey, every, clock, inherited = false)
+    }
+
+    /** [write] while [writing] is held. [inherited]: written by [refreshAndConfirm], never while a handover is pending. */
+    private suspend fun writeLocked(context: Context, database: VaultDatabase, identityStore: AndroidDeviceIdentityStore,
+        store: LockedSyncStore, vaultKey: ByteArray, every: Int, clock: Clock, inherited: Boolean): State? {
         require(vaultKey.size == 32)
         require(every in SyncWindows.EVERY_CHOICES) { "Choose 15 minutes, 30 minutes or 1 hour" }
         val waiting = requireNotNull(store.devicesWithoutSyncSchedule()) { "This phone isn't in a sync group" }
@@ -97,8 +138,11 @@ internal object SyncScheduleSync {
             require(membership.managerDeviceId == identity.deviceId) { "Only the managing device changes how often devices check" }
             require(SyncScheduleRules.hasOtherActive(membership.members.filter { it.status == MemberStatus.ACTIVE.name }
                 .map { it.deviceId }, identity.deviceId)) { "Pair another device first" }
-            // Later than this phone's current change even when its clock went back, so the new choice counts.
-            val previousSetAt = before?.takeIf { it.vaultId == vaultId && it.managerDeviceId == identity.deviceId }?.setAtMs
+            require(!inherited || membership.pendingTransferDeviceId == null) { "A managing-role transfer is pending" }
+            // Later than this phone's current change, and than the inherited choice, even when its clock went back, so the
+            // new choice counts.
+            val previousSetAt = before?.takeIf { it.vaultId == vaultId && it.managerDeviceId == identity.deviceId }
+                ?.following?.setAtMs
             val schedule = SyncScheduleRules.Schedule(every, SyncScheduleRules.nextSetAt(clock.millis(), previousSetAt))
             val head = dao.deviceHead(vaultId, identity.deviceId)
             val state = dao.recordState(type, vaultId)
@@ -124,6 +168,6 @@ internal object SyncScheduleSync {
             dao.upsertDeviceHead(SyncDeviceHeadEntity(vaultId, identity.deviceId, sequence, change.hash))
             dao.upsertRecordState(SyncRecordStateEntity(type, vaultId, change.baseRevision + 1L, version.toJson()))
         }
-        refresh(context, database, vaultKey)
+        return refresh(context, database, vaultKey)
     }
 }

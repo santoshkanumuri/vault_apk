@@ -1121,8 +1121,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             preferences.edit().putBoolean("light_mode", _lightMode.value).putBoolean("nfc_enabled", _nfcEnabled.value).commit()
         }
         if (storedOptions != options) dao().saveSettings(options.copy(lightMode = _lightMode.value, nfcEnabled = _nfcEnabled.value))
-        val identity = deviceIdentityStore.getOrCreate()
         val db = requireNotNull(database)
+        // Finishes a device identity change that starting a new group began but did not complete, before anything asks for
+        // this device's identity: the old one would join the new group as a second device that never answers.
+        val identityFinished = runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false)
+        val identity = deviceIdentityStore.getOrCreate()
         db.withTransaction {
             if (db.syncDao().membership(options.vaultId, identity.deviceId) == null) {
                 db.syncDao().upsertMembership(com.privatevault.app.data.SyncMembershipEntity.from(
@@ -1174,8 +1177,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         com.privatevault.app.sync.SyncWindowScheduler.rearmOnOpen(getApplication())
         incomingSyncJob?.cancel()
         incomingSyncJob = viewModelScope.launch {
-            // Finishes a device identity change that a leave started but did not complete.
-            if (runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false))
+            // The rest of a new group that stopped halfway: the sync store follows the vault, without the old group.
+            if (identityFinished || runCatching { db.reconcileDeviceIdentity(deviceIdentityStore) }.getOrDefault(false) ||
+                runCatching { lockedSyncStore.holdsAnotherGroup(db) }.getOrDefault(false))
                 runCatching { lockedSyncStore.publish(db) }
             completeRemovalIfNeeded(db)
             // H5: changes that arrived while locked apply right after unlock, then as soon as the sync
@@ -2444,8 +2448,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     /** The lock screen offers the kit only when this device has a record (SPEC 5.1). */
     internal fun lockScreenHasRecoveryKit(): Boolean = runCatching { recoveryKits.hasRecord }.getOrDefault(false)
 
-    /** The open vault behind the new password screen: the kit-opened key, its database and vault ID. */
-    private class KitResetSession(val key: ByteArray, val db: VaultDatabase, val vaultId: String, val words: List<String>) {
+    /**
+     * The open vault behind the new password screen: the kit-opened key, its database and vault ID (another one after
+     * [useOnlyThisDeviceAfterKit] started a new group). [takingOver] while that runs; [ownGroup] once it has.
+     */
+    private class KitResetSession(val key: ByteArray, val db: VaultDatabase, var vaultId: String, val words: List<String>) {
+        var takingOver = false
+        var ownGroup = false
         var timeout: Job? = null
         var watch: Job? = null
     }
@@ -2573,25 +2582,98 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun checkKitResetRole(quiet: Boolean = false) {
         val session = kitResetSession ?: return
+        if (session.takingOver) return
         if (!quiet) _kitReset.value = KitResetView(KitResetStage.CHECKING, words = session.words)
         viewModelScope.launch {
             val key = session.key.copyOf()
             val view = try {
+                // A new group that stopped halfway ([useOnlyThisDeviceAfterKit], then the app ended): finish it first.
+                runCatching { session.db.reconcileDeviceIdentity(deviceIdentityStore) }
                 com.privatevault.app.sync.UnlockedSyncApply.applyWaiting(getApplication(), session.db, key)
-                val group = passwordChangeGroup(session.db, session.vaultId, key)
-                KitResetView(KitResetStage.NEW_PASSWORD, inGroup = group != null)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (other: NotManagingDeviceException) {
-                // A switch to the managing device's new password already waits: that prompt instead.
-                val pending = try { masterPasswordState(session.db, key)?.pending } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { null }
-                if (pending != null) KitResetView(KitResetStage.SWITCH, name = pending.managerName)
-                else KitResetView(KitResetStage.NOT_MANAGING, name = other.managerName.orEmpty())
-            } catch (failure: Exception) {
-                KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+                kitResetRole(session, key)
             } finally { key.fill(0) }
-            if (kitResetSession === session) _kitReset.value = view.copy(words = session.words)
+            // A takeover that started meanwhile shows its own result.
+            if (kitResetSession === session && !session.takingOver) _kitReset.value = view
+        }
+    }
+
+    /** What the new password screen shows for this device's role now, with the changes that have applied. */
+    private suspend fun kitResetRole(session: KitResetSession, key: ByteArray): KitResetView {
+        val view = try {
+            val group = passwordChangeGroup(session.db, session.vaultId, key)
+            KitResetView(KitResetStage.NEW_PASSWORD, inGroup = group != null, ownGroup = session.ownGroup)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (other: NotManagingDeviceException) {
+            // A switch to the managing device's new password already waits: that prompt instead.
+            val pending = try { masterPasswordState(session.db, key)?.pending } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
+            if (pending != null) KitResetView(KitResetStage.SWITCH, name = pending.managerName)
+            else KitResetView(KitResetStage.NOT_MANAGING, name = other.managerName.orEmpty())
+        } catch (failure: Exception) {
+            KitResetView(KitResetStage.WAITING, reason = failure.userMessage(forgotText(R.string.forgot_password_check_failed)))
+        }
+        return view.copy(words = session.words)
+    }
+
+    /**
+     * "I no longer have [name]" and "Use only this phone" ([KitWayOut]), after their question: this device starts a group
+     * of its own with its items, as Make this the managing device does in Devices & sync, and the screen goes on to the
+     * new master password. Only here, on a vault that a Recovery Kit just opened: without the kit there is no session,
+     * and nothing outside this screen calls it. The vault stays Locked, and still opens only once Save has stored a new
+     * strong password ([saveRecoveryKitPassword]).
+     *
+     * Every step may stop (the app ends, the phone locks) and the next kit unlock goes on from there: before the vault's
+     * transaction nothing has changed, after it this device is alone in its new group, and the identity and the sync
+     * store catch up ([checkKitResetRole], [open]). The vault key and the key file aren't touched, so the kit and the old
+     * password keep opening the vault until Save.
+     */
+    internal fun useOnlyThisDeviceAfterKit() {
+        val session = kitResetSession ?: return
+        val asked = _kitReset.value ?: return
+        if (asked.busy || session.takingOver || kitWayOut(asked.stage) == KitWayOut.NONE) return
+        session.takingOver = true
+        _kitReset.value = asked.copy(busy = true, error = null)
+        viewModelScope.launch {
+            val key = session.key.copyOf()
+            val app = getApplication<Application>()
+            val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(app)
+            com.privatevault.app.sync.LanSyncService.pause(app)
+            var shown = asked.copy(busy = false, error = kitText(R.string.lost_kit_failed))
+            try {
+                // What already arrived applies first, so no change is left behind and the question is asked of the group
+                // as it is now.
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { lockedSyncStore.applyQueued(session.db, key) }
+                    kitResetRole(session, key)
+                }
+                if (kitResetSession !== session) return@launch
+                if (!kitWayOutStillAsked(asked, found)) { shown = found; return@launch }
+                // Not stopped halfway by a screen that goes away: only the end of the app can.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+                    // What could not apply goes to Recently deleted while the old group's key still exists.
+                    lockedSyncStore.archiveUnapplied(session.db, key)
+                    val before = session.vaultId
+                    session.vaultId = session.db.startOwnGroupAfterRecoveryKit(deviceIdentityStore)
+                    session.ownGroup = true
+                    lockedSyncStore.clear()
+                    // A removal by the old group is settled with this, as in completeRemovalIfNeeded.
+                    runCatching { lockedSyncStore.removalNotice()?.takeIf { it.vaultId == before && !it.leftLocally }
+                        ?.let { lockedSyncStore.recordRemoval(it.copy(leftLocally = true)) } }
+                    runCatching { com.privatevault.app.sync.SyncWindowScheduler.carryOver(app, before, session.vaultId) }
+                    runCatching { lockedSyncStore.publish(session.db) }
+                }
+                shown = kitResetRole(session, key)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                // Started, but a later step failed: the next unlock finishes it, and the new password can be set now.
+                if (session.ownGroup) shown = kitResetRole(session, key)
+            } finally {
+                key.fill(0)
+                if (!wasPaused) com.privatevault.app.sync.LanSyncService.allowFutureSync(app)
+                session.takingOver = false
+                if (kitResetSession === session) _kitReset.value = shown
+            }
         }
     }
 
@@ -3669,7 +3751,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val key = requireNotNull(sessionKey).copyOf()
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.privatevault.app.sync.SyncScheduleSync.refresh(getApplication(), syncDatabase, key)?.let {
+                    // A new managing device signs the schedule it inherited here; the publish below sends it.
+                    com.privatevault.app.sync.SyncScheduleSync.refreshAndConfirm(getApplication(), syncDatabase,
+                        deviceIdentityStore, lockedSyncStore, key)?.let {
                         SyncScheduleState(it.every, lockedSyncStore.devicesWithoutSyncSchedule().orEmpty(), it.setAtMs != null)
                     }
                 }
@@ -4188,6 +4272,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             lockedSyncStore.progress().applied[mirror.localDeviceId]?.sequence ?: 0L, mirror.members, mirror.peerProgress)
     }.getOrDefault(false)
 
+    /** The managing device's name when it is another device, or null when that isn't known. */
+    private fun managingDeviceName(): String? =
+        _pairedDevices.value.firstOrNull { it.deviceId == _syncManagerDeviceId.value }?.displayName?.ifBlank { null }
+
     private fun resetSyncGroup(deviceId: String?, emptyItems: Boolean = false) = securedLaunch {
         if (deviceId != null) require(_canRemoveOnlyPeer.value &&
             _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId &&
@@ -4200,7 +4288,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         require(_syncConflicts.value.isEmpty()) { "Resolve sync conflicts before removing the device" }
         require(lockedSyncStore.queuedCount() == 0 && lockedSyncStore.rejectedCount() == 0 &&
             lockedSyncStore.missingPhotos().isEmpty()) {
-            "Apply or retry waiting changes and photos before removing this device"
+            // Only the managing device may have had them. If it is gone they never come: that has another way out.
+            if (deviceId != null || _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId)
+                "Apply or retry waiting changes and photos before removing this device"
+            else managingDeviceName()?.let { kitText(R.string.lost_leave_refused, shortDeviceName(it)) }
+                ?: kitText(R.string.lost_leave_refused_unnamed)
         }
         val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(getApplication())
         val wasManager = _syncManagerDeviceId.value == deviceIdentityStore.getOrCreate().deviceId
@@ -4321,6 +4413,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun startGroupAfterLostManager() = securedLaunch("Couldn't start the new group.") {
         val db = requireNotNull(database)
         val key = requireNotNull(sessionKey).copyOf()
+        val lostName = managingDeviceName()
         val wasPaused = com.privatevault.app.sync.LanSyncService.isPaused(getApplication())
         com.privatevault.app.sync.LanSyncService.pause(getApplication())
         try {
@@ -4328,8 +4421,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { lockedSyncStore.applyQueued(db, key) }
                 // What could not apply goes to Recently deleted while the old group's key still exists.
                 lockedSyncStore.archiveUnapplied(db, key)
-                db.startGroupAfterLostManager(deviceIdentityStore)
+                val before = requireNotNull(db.dao().settings()).vaultId
+                val started = db.startGroupAfterLostManager(deviceIdentityStore)
                 lockedSyncStore.clear()
+                // How often phones check stays as it was; this phone signs it once its other devices are paired.
+                runCatching { com.privatevault.app.sync.SyncWindowScheduler.carryOver(getApplication(), before, started) }
             }
         } finally {
             key.fill(0)
@@ -4337,7 +4433,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         _securitySettings.value = requireNotNull(dao().settings())
         refresh()
-        notify("This device now manages a new group and keeps its items. Pair your other devices with it. They keep their items too.", StatusKind.SUCCESS)
+        notify(lostName?.let { kitText(R.string.lost_take_over_done, it) } ?: kitText(R.string.lost_take_over_done_unnamed),
+            StatusKind.SUCCESS)
     }
 
     fun dismissRemovedNotice() {

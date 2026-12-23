@@ -638,6 +638,16 @@ internal class LockedSyncStore(private val context: Context,
 
     @Synchronized fun peerProgress(deviceId: String): SyncProgress? = snapshot()?.peerProgress?.get(deviceId)
 
+    /**
+     * True when this store still holds another group than the vault: starting a new group ([startGroupAfterLostManager]
+     * and the like) stopped after its vault transaction and before [clear]. [publish] then clears it and starts over.
+     */
+    suspend fun holdsAnotherGroup(database: VaultDatabase): Boolean {
+        val held = snapshot()?.vaultId ?: return false
+        val vaultId = database.dao().settings()?.vaultId ?: return false
+        return held != vaultId
+    }
+
     suspend fun hasPendingMembership(database: VaultDatabase): Boolean {
         val mirror = snapshot() ?: return false
         if (database.dao().settings()?.vaultId != mirror.vaultId) return false
@@ -1150,6 +1160,9 @@ internal class LockedSyncStore(private val context: Context,
         retryAfterUpdate()
         missingEpochs = emptySet()
         val mirror = requireNotNull(snapshot())
+        // The vault moved to another group and this store hasn't followed yet ([holdsAnotherGroup]): nothing of the old
+        // group may enter the vault any more.
+        if (holdsAnotherGroup(database)) return 0
         database.withTransaction {
             val dao = database.syncDao()
             val current = dao.membershipEvents(mirror.vaultId)
@@ -1233,7 +1246,8 @@ internal class LockedSyncStore(private val context: Context,
         }
         // The vault's background Wi-Fi schedule, read now that changes and membership events applied, and kept for the
         // window alarm, which runs while the vault is locked. Never stops the pass.
-        runCatching { SyncScheduleSync.refresh(context, database, localKey) }
+        // A new managing device also signs the schedule it inherited here, sent with the publish below.
+        runCatching { SyncScheduleSync.refreshAndConfirm(context, database, AndroidDeviceIdentityStore(context), this, localKey) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         publish(database)
         return applied

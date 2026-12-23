@@ -71,9 +71,9 @@ internal object LockRules {
         else -> title
     }
 
-    /** A question saved without a name of its own is called by its question (EntryEditorUi). */
+    /** A question saved without a name of its own is called by its question (EntryEditorUi), and so is its copy. */
     fun namedByItself(title: String, question: String): Boolean =
-        title.isBlank() || title.trim().equals(question.trim(), ignoreCase = true)
+        title.isBlank() || question.isNotBlank() && title.contains(question.trim(), ignoreCase = true)
 
     /** A code that is easy to guess: one digit, a run, a short part repeated, or the middle column of a keypad. */
     fun isEasy(code: CharSequence): Boolean {

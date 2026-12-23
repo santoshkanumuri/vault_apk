@@ -1235,6 +1235,9 @@ internal class LockedSyncStore(private val context: Context,
         // window alarm, which runs while the vault is locked. Never stops the pass.
         runCatching { SyncScheduleSync.refresh(context, database, localKey) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        // The lock code too: kept here when it changed, and signed by a new managing device, before the publish below.
+        runCatching { LockCodeSync.refresh(context, database, this, localKey) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         publish(database)
         return applied
     }
@@ -1420,6 +1423,18 @@ internal class LockedSyncStore(private val context: Context,
         val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
         val missing = SyncScheduleRules.devicesWithoutFeature(others.map { it.deviceId }, mirror.peerFeatures)
         return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "A paired device" } }
+    }
+
+    /**
+     * The other active members that did not announce [SyncFeatures.LOCK_CODE], by name: the lock code is set and items
+     * are locked only when none is left, because an older build would show them open. Null when this phone has no sync
+     * mirror to tell.
+     */
+    @Synchronized fun devicesWithoutLockCode(): List<String>? {
+        val mirror = snapshot() ?: return null
+        val others = mirror.members.filter { it.status == MemberStatus.ACTIVE.name && it.deviceId != mirror.localDeviceId }
+        val missing = LockCodeRules.devicesWithoutFeature(others.map { it.deviceId }, mirror.peerFeatures)
+        return others.filter { it.deviceId in missing }.map { it.displayName.ifBlank { "a paired device" } }
     }
 
     /**

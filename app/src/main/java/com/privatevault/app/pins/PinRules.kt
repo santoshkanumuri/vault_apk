@@ -16,7 +16,9 @@ import java.util.Locale
  * A PIN as every screen and list holds it: never the PIN itself, nor how long it is. The value is read one PIN at a
  * time, after a check ([PinProof]).
  */
-data class PinItem(val id: String, val title: String, val linkedId: String, val updatedAt: Long)
+data class PinItem(val id: String, val title: String, val linkedId: String, val updatedAt: Long,
+    /** Its owner locked it with the lock code, which is asked for before the PIN's own check while it is on. */
+    val locked: Boolean = false)
 
 /** A PIN read after its check, for the one place that shows or copies it. Never saved, logged or put in a list. */
 internal class ShownPin(val text: String) {

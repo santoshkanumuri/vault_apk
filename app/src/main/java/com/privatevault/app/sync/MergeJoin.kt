@@ -21,6 +21,8 @@ import com.privatevault.app.data.VaultGroup
 import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.data.VaultPhoto
 import com.privatevault.app.data.keepDeletedPasskey
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.hasLockMark
 import com.privatevault.app.security.EncryptedPhotoStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -285,8 +287,12 @@ internal object MergeJoin {
             val hostLinks = host.links.groupBy({ it.entryId }, { it.groupId })
             val hostPasskeys = host.passkeys.associateBy { it.id }
             val groupOutcomes = local.groups.associate { it.id to outcome("group", it.id, groupPayload(it), hostGroups[it.id]?.let(::groupPayload)) }
+            // lock-code-v1: a lock isn't a difference to review. An item is locked if either copy is ([lockHostCopy], and
+            // the version signed for a conflict).
+            fun exceptLock(entry: VaultEntry): VaultEntry = hostEntries[entry.id]
+                ?.takeIf { LockRules.canLock(entry.type.name) && it.type == entry.type }?.let { entry.copy(network = it.network) } ?: entry
             val entryOutcomes = local.entries.associate { (entry, groups) ->
-                entry.id to outcome("entry", entry.id, entryPayload(entry, groups),
+                entry.id to outcome("entry", entry.id, entryPayload(exceptLock(entry), groups),
                     hostEntries[entry.id]?.let { entryPayload(it, hostLinks[it.id].orEmpty()) })
             }
             val passkeyOutcomes = local.passkeys.associate { it.id to outcome("passkey", it.id, passkeyPayload(it), hostPasskeys[it.id]?.let(::passkeyPayload)) }
@@ -335,6 +341,20 @@ internal object MergeJoin {
                 return true
             }
 
+            /** The group's copy of an item that this device had locked: locked too, as this device's next change of it. */
+            suspend fun lockHostCopy(id: String) {
+                val copy = hostEntries[id]?.takeIf { LockRules.canLock(it.type.name) && !it.hasLockMark } ?: return
+                val record = records["entry" to id] ?: return
+                val hostVersion = RecordVersion.parse(record.recordVersionJson)
+                val locked = copy.copy(network = LockRules.MARK)
+                val links = hostLinks[id].orEmpty().toSet()
+                dao.saveEntryExact(locked, links)
+                val version = RecordVersion(hostVersion.counters + (me to Math.addExact(hostVersion.counters[me] ?: 0L, 1L)))
+                SyncPayloadCrypto.signAndStore(database, identityStore, vaultId, contentKey, "entry", id, ChangeKind.UPSERT,
+                    entryPayload(locked, links), version, record.revision)
+                sync.upsertRecordState(SyncRecordStateEntity("entry", id, record.revision + 1L, version.toJson()))
+            }
+
             for (group in local.groups.sortedBy { it.id }) {
                 val outcome = requireNotNull(groupOutcomes[group.id])
                 count(outcome)
@@ -355,6 +375,8 @@ internal object MergeJoin {
             for ((original, groups) in ordered) {
                 val outcome = requireNotNull(entryOutcomes[original.id])
                 count(outcome)
+                if (original.hasLockMark && (outcome == MergeJoinRules.Outcome.SAME || outcome == MergeJoinRules.Outcome.KEEP_HOST))
+                    lockHostCopy(original.id)
                 when (outcome) {
                     MergeJoinRules.Outcome.DROP -> {
                         dao.insertTrash(TrashedEntry(entryId = original.id, type = original.type, title = original.title,
@@ -366,7 +388,8 @@ internal object MergeJoin {
                     MergeJoinRules.Outcome.KEEP_HOST -> continue
                     MergeJoinRules.Outcome.ADD, MergeJoinRules.Outcome.CONFLICT -> {
                         val entry = original.copy(linkedAuthenticatorId = original.linkedAuthenticatorId
-                            .takeIf { it in finalEntries }.orEmpty())
+                            .takeIf { it in finalEntries }.orEmpty(),
+                            network = hostEntries[original.id]?.takeIf { it.type == original.type && it.hasLockMark }?.network ?: original.network)
                         val links = groups.filter { it in finalGroups }.toSet()
                         val previous = hostEntries[entry.id]
                         dao.saveEntryExact(entry, links)

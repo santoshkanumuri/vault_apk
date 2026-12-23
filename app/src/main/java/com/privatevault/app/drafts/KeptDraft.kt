@@ -30,15 +30,21 @@ internal class KeptDraft(private val file: SealedDraftFile) {
         return sealed?.takeIf { found }
     }
 
-    /** Keeps [bytes]; [asCopy] when the editor stays open. False when an earlier draft still waits for its answer. */
-    fun keep(bytes: ByteArray, asCopy: Boolean): Boolean {
+    /**
+     * Keeps [bytes]; [asCopy] when the editor stays open. [memoryOnly]: a locked item's text never goes to the file. False
+     * when an earlier draft still waits for its answer.
+     */
+    fun keep(bytes: ByteArray, asCopy: Boolean, memoryOnly: Boolean = false): Boolean {
         if (waiting) return false
         sealed = bytes
         copy = asCopy
         // Without the file, the copy in memory still serves this run of the app.
-        runCatching { file.write(bytes) }
+        runCatching { if (memoryOnly) file.delete() else file.write(bytes) }
         return true
     }
+
+    /** The item was locked after its draft was kept: the draft stays for this run of the app only. */
+    fun leaveFile() { runCatching { file.delete() } }
 
     /** The vault locked: whatever is kept now waits for the next unlock. */
     fun locked() {

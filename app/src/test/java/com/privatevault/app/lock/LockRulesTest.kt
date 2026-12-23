@@ -43,6 +43,8 @@ class LockRulesTest {
     @Test fun aCoveredNameNeverTellsTheQuestion() {
         assertEquals("Security question", LockRules.coveredName("QUESTION", "First street?", " first street? "))
         assertEquals("Security question", LockRules.coveredName("QUESTION", "", "First street?"))
+        assertEquals("Security question", LockRules.coveredName("QUESTION", "First street? copy", "First street?"))
+        assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", ""))
         assertEquals("Northbank", LockRules.coveredName("QUESTION", "Northbank", "First street?"))
         assertEquals("Note", LockRules.coveredName("NOTE", " ", ""))
         assertEquals("House", LockRules.coveredName("NOTE", "House", ""))

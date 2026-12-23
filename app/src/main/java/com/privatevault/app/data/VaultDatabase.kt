@@ -215,19 +215,26 @@ interface VaultDao {
     @androidx.room.Upsert suspend fun saveSettings(settings: VaultSettings)
     @Transaction
     @Query("SELECT * FROM entries ORDER BY updatedAt DESC")
-    fun observeEntries(): Flow<List<EntryWithDetails>>
-
-    @Transaction
-    @Query("SELECT * FROM entries ORDER BY updatedAt DESC")
     suspend fun allEntries(): List<EntryWithDetails>
 
     /** What the screens hold: every item but PINs, which they list by name only ([pinItems]). */
     @Transaction
     @Query("SELECT * FROM entries WHERE type != 'PIN' ORDER BY updatedAt DESC")
-    suspend fun screenEntries(): List<EntryWithDetails>
+    suspend fun fullScreenEntries(): List<EntryWithDetails>
+
+    /**
+     * [fullScreenEntries] as the screens may hold them, and the one source they read: a locked item is a covered copy, with
+     * its name, tags, groups and times but nothing it holds ([com.privatevault.app.lock.coveredCopy]). What an opened one
+     * holds is read on its own ([com.privatevault.app.lock.VaultLocks]). [state] is whether the lock code is on.
+     */
+    suspend fun screenEntries(state: com.privatevault.app.lock.LockState = com.privatevault.app.lock.LockState.UNKNOWN): List<EntryWithDetails> =
+        com.privatevault.app.lock.coverLocked(fullScreenEntries(), state)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM entries WHERE network = 'LOCKED' AND type IN ('NOTE', 'QUESTION', 'PIN'))")
+    suspend fun hasLockedItems(): Boolean
 
     /** Every PIN by name and link. The PIN itself isn't read. */
-    @Query("SELECT id, title, tertiaryValue AS linkedId, updatedAt FROM entries WHERE type = 'PIN' ORDER BY title COLLATE NOCASE")
+    @Query("SELECT id, title, tertiaryValue AS linkedId, updatedAt, network = 'LOCKED' AS locked FROM entries WHERE type = 'PIN' ORDER BY title COLLATE NOCASE")
     suspend fun pinItems(): List<com.privatevault.app.pins.PinItem>
 
     @Query("SELECT * FROM entries WHERE type = 'PIN' AND tertiaryValue = :linkedId")
@@ -254,9 +261,12 @@ interface VaultDao {
     @Query("SELECT * FROM entries WHERE type IN ('PASSWORD', 'AUTHENTICATOR') ORDER BY title COLLATE NOCASE")
     suspend fun loginAndCodeEntries(): List<VaultEntry>
 
-    /** The Quick copy tile: logins, codes, cards and security questions. Never notes or contact details. */
-    @Query("SELECT * FROM entries WHERE type IN ('PASSWORD', 'AUTHENTICATOR', 'CARD', 'QUESTION') ORDER BY title COLLATE NOCASE")
-    suspend fun quickCopyEntries(): List<VaultEntry>
+    /**
+     * The Quick copy tile: logins, codes, cards and security questions. Never notes or contact details, and no question
+     * that the lock code guards ([withLocked]: the lock code is turned off, so they are like any other).
+     */
+    @Query("SELECT * FROM entries WHERE type IN ('PASSWORD', 'AUTHENTICATOR', 'CARD', 'QUESTION') AND (:withLocked OR type != 'QUESTION' OR network != 'LOCKED') ORDER BY title COLLATE NOCASE")
+    suspend fun quickCopyEntries(withLocked: Boolean = false): List<VaultEntry>
 
     /** Contact details only, for the profile picker: no passwords or authenticator secrets are read. */
     @Query("SELECT * FROM entries WHERE type = 'AUTOFILL' ORDER BY favorite DESC, title COLLATE NOCASE")

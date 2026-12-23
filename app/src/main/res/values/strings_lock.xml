@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The lock code (lock/ and ui/lock/). -->
+<resources>
+    <string name="lock_failed">Couldn\'t change the lock. Try again.</string>
+    <plurals name="lock_done">
+        <item quantity="one">Locked</item>
+        <item quantity="other">%1$d items locked</item>
+    </plurals>
+    <plurals name="lock_removed">
+        <item quantity="one">Lock removed</item>
+        <item quantity="other">%1$d locks removed</item>
+    </plurals>
+    <string name="lock_code_on">Lock code turned on. It\'s the same on every device.</string>
+    <string name="lock_code_changed">Lock code changed. It\'s the same on every device.</string>
+    <string name="lock_code_off">Lock code turned off</string>
+    <string name="lock_code_failed">Couldn\'t save the lock code. Try again.</string>
+</resources>

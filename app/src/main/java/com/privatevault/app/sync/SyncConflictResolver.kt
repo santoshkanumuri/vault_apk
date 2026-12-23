@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.privatevault.app.data.SyncOperationEntity
 import com.privatevault.app.data.VaultDatabase
+import com.privatevault.app.lock.LockRules
 import com.privatevault.app.notes.RichNoteMerge
 import com.privatevault.app.pins.PinRules
 import com.privatevault.app.pins.keepOldPin
@@ -144,10 +145,19 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
             val notChosen = if (useIncoming) operations.first { RecordVersion.parse(it.recordVersionJson) == local }
                 else operations.first { it.hash == conflict.remoteChangeHash }
             keepOtherPin(chosen, notChosen, key)
+            keepLock(chosen, notChosen, key)
             chosen
         } finally { key.wipe() }
         writeChange(selected, state, resolution, chosen, if (selected.kind == "delete") ChangeKind.DELETE else ChangeKind.UPSERT,
             localKey, announce = false)
+    }
+
+    /** Locked if either version is: a choice never unlocks an item. */
+    private fun keepLock(chosen: org.json.JSONObject, other: SyncOperationEntity, key: SyncKeyring) {
+        if (other.entityType != "entry" || other.kind == "delete") return
+        val kept = chosen.optJSONObject("entry")?.takeIf { LockRules.canLock(it.optString("type")) } ?: return
+        val lost = IncomingEntryChangeApplier(database).decrypt(other.toSyncChange(), key).optJSONObject("entry") ?: return
+        kept.put("network", LockRules.merge(kept.optString("network"), lost.optString("network")))
     }
 
     /**
@@ -268,7 +278,7 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                     "tertiaryValue" to if (pin) "Linked item" else "Third value",
                     "fourthValue" to if (type == "NOTE") "Formatting" else "Fourth value",
                     "notes" to if (type == "NOTE") "Note text" else "Notes", "tags" to "Tags", "favorite" to "Favorite",
-                    "sortOrder" to "Order", "color" to "Color", "network" to "Network",
+                    "sortOrder" to "Order", "color" to "Color", "network" to if (LockRules.canLock(type)) "Lock" else "Network",
                     "linkedAuthenticatorId" to "Linked authenticator", "linkedApps" to "Linked apps",
                     "autofillSignatures" to "Autofill signatures", "autofillOrigins" to "Autofill origins",
                     "cardKind" to "Card kind", "totpAlgorithm" to "Code algorithm",
@@ -280,7 +290,10 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
                     payload.optJSONArray("groupIds")?.toString() != IncomingEntryChangeApplier(database)
                         .decrypt(other.toSyncChange(), key).optJSONArray("groupIds")?.toString()
                 buildList {
-                    add(it.getString("title"))
+                    // A locked question that is called by its question isn't told here either.
+                    val locked = LockRules.isMarked(type, it.optString("network")) ||
+                        otherEntry != null && LockRules.isMarked(type, otherEntry.optString("network"))
+                    add(if (locked) LockRules.coveredName(type, it.getString("title"), it.optString("primaryValue")) else it.getString("title"))
                     if (type == "PASSWORD" && it.getString("primaryValue").isNotBlank())
                         add("Username: ${it.getString("primaryValue")}")
                     if (differences.isNotEmpty()) add("Different: ${differences.joinToString()}")

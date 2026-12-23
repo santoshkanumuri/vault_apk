@@ -17,6 +17,8 @@ import com.privatevault.app.drafts.DraftText
 import com.privatevault.app.drafts.EditorDraftData
 import com.privatevault.app.drafts.KeptDraft
 import com.privatevault.app.drafts.SealedDraftFile
+import com.privatevault.app.lock.LockRules
+import com.privatevault.app.lock.isCovered
 import com.privatevault.app.notes.RichNoteDocument
 import com.privatevault.app.notes.RichNoteEditorState
 import com.privatevault.app.notes.RichNotes
@@ -42,6 +44,8 @@ internal class EditorDrafts(
     private val typed: () -> Unit,
     /** A draft was kept at lock. */
     private val kept: () -> Unit,
+    /** Whether the lock code guards an item: its ID (null for a new one), type and mark ([com.privatevault.app.lock.VaultLocks.guards]). */
+    private val guarded: (String?, EntryType, String) -> Boolean,
 ) {
     private val editingState = TargetState<VaultEntry?>(null)
     private val addingState = TargetState<EntryType?>(null)
@@ -70,6 +74,10 @@ internal class EditorDrafts(
     private var warningRun = 0
 
     private val saved = KeptDraft(file)
+    /** The kept draft holds a locked item's text: it is in memory only, and shown only after the lock code. */
+    private var keptGuarded = false
+    /** The [offer] is of a locked item: its name isn't shown, and [restore] waits for the lock code. */
+    val offerGuarded: Boolean get() = offerState.value?.let { keptGuarded || isGuarded(it) } == true
 
     /** The open editor, as VaultHome keys it: `key(addType, editing?.id)`. */
     private fun target() = "${addingState.value?.name}|${editingState.value?.id}"
@@ -85,15 +93,16 @@ internal class EditorDrafts(
 
     /**
      * "Use as template": opens the editor for a new note holding [title] and [document] (spec note-templates.md). Nothing
-     * is saved until Save, and the draft is kept through a lock like any other.
+     * is saved until Save, and the draft is kept through a lock like any other. The copy of a [locked] note is locked.
      */
-    fun addNoteFrom(title: String, document: RichNoteDocument) {
+    fun addNoteFrom(title: String, document: RichNoteDocument, locked: Boolean = false) {
         // The note page shows its menu only while no editor is open; never replace one that is.
         if (addingState.value != null || editingState.value != null) return
         // A note too long for the formatting format still copies its text, as a draft would keep it.
         val json = runCatching { RichNotes.encode(document) }.getOrDefault("")
         draft = null
-        seed = mapOf("title" to title, EditorDraft.NOTE_PLAIN to RichNotes.plainText(document), EditorDraft.NOTE_JSON to json)
+        seed = mapOf("title" to title, EditorDraft.NOTE_PLAIN to RichNotes.plainText(document), EditorDraft.NOTE_JSON to json) +
+            if (locked) mapOf(EditorDraft.NETWORK to LockRules.MARK) else emptyMap()
         addingState.value = EntryType.NOTE
     }
 
@@ -126,18 +135,22 @@ internal class EditorDrafts(
         val plain = runCatching { DraftCipher.open(stored, vaultKey) }.getOrNull()
         val data = plain?.let { try { EditorDraftData.decode(it) } finally { it.fill(0) } }
         if (data == null || EntryType.entries.none { it.name == data.type }) { forgetSaved(); return }
+        if (isGuarded(data)) { keptGuarded = true; saved.leaveFile() }
         offerState.value = data
     }
 
     /**
      * Opens the editor with the offered draft. Returns true when the item was deleted meanwhile, so the changes open
-     * as a new item.
+     * as a new item. [opened]: the locked item the draft edits, opened with the lock code; without it, its draft stays kept.
      */
-    fun restore(entries: List<EntryWithDetails>): Boolean {
+    fun restore(entries: List<EntryWithDetails>, opened: EntryWithDetails? = null): Boolean {
         val data = offerState.value ?: return false
-        forgetSaved()
         val type = EntryType.entries.first { it.name == data.type }
-        val existing = data.entryId?.let { id -> entries.firstOrNull { it.entry.id == id }?.entry?.takeIf { it.type == type } }
+        val existing = data.entryId?.let { id -> (opened?.takeIf { it.entry.id == id } ?: entries.firstOrNull { it.entry.id == id })
+            ?.entry?.takeIf { it.type == type } }
+        // The editor must never start from a covered copy: its blanks would look like what the item holds.
+        if (existing?.isCovered == true) return false
+        forgetSaved()
         editingState.reset(existing)
         addingState.reset(if (existing == null) type else null)
         draft = EditorDraft(target(), existing?.id, type, data.fieldsToRestore(existing != null), typed)
@@ -148,7 +161,13 @@ internal class EditorDrafts(
     /** Deletes the kept draft and its offer: Discard, a new master password, leaving the sync group. */
     fun forgetSaved() {
         offerState.value = null
+        keptGuarded = false
         saved.forget()
+    }
+
+    private fun isGuarded(data: EditorDraftData): Boolean {
+        val type = EntryType.entries.firstOrNull { it.name == data.type } ?: return false
+        return guarded(data.entryId, type, data.fields[EditorDraft.NETWORK].orEmpty())
     }
 
     /** The app goes to the background while unlocked: keep a sealed copy, in case Android closes the app before it locks. */
@@ -182,10 +201,12 @@ internal class EditorDrafts(
     /** False when nothing was kept: the draft couldn't be sealed, or an earlier one still waits for its answer. */
     private fun seal(open: EditorDraft, vaultKey: ByteArray, asCopy: Boolean): Boolean {
         if (saved.waiting) return false
-        val plain = runCatching { open.data().encode() }.getOrNull() ?: return false
+        val data = runCatching { open.data() }.getOrNull() ?: return false
+        val locked = isGuarded(data)
+        val plain = runCatching { data.encode() }.getOrNull() ?: return false
         val bytes = try { runCatching { DraftCipher.seal(plain, vaultKey) }.getOrNull() } finally { plain.fill(0) }
             ?: return false
-        return saved.keep(bytes, asCopy)
+        return saved.keep(bytes, asCopy, memoryOnly = locked).also { if (it) keptGuarded = locked }
     }
 
     /** VaultHome's editor state. Opening another item or closing the editor drops the draft. */
@@ -302,6 +323,7 @@ internal class EditorDraft(
     internal companion object {
         const val NOTE_PLAIN = "note.plain"
         const val NOTE_JSON = "note.json"
+        const val NETWORK = "network"
     }
 }
 

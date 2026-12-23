@@ -322,9 +322,9 @@ private fun CardPin(card: VaultEntry, value: ShownPin?, shows: Int, reduceMotion
 private fun PinSheetWindow(conceal: () -> Unit, close: () -> Unit, viewModel: VaultViewModel, reduceMotion: Boolean,
     content: @Composable (dismiss: () -> Unit) -> Unit) {
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
-    val dismiss = {
+    val dismiss: () -> Unit = {
         conceal()
-        if (reduceMotion) close() else visible.targetState = false
+        if (reduceMotion) close() else { visible.targetState = false }
     }
     LaunchedEffect(visible.isIdle, visible.currentState) { if (visible.isIdle && !visible.currentState) close() }
     // Read outside the dialog window: inside it the insets can read as zero (as in PasswordImportReviewPage).

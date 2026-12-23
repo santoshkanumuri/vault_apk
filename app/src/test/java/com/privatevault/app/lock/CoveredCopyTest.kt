@@ -60,4 +60,23 @@ class CoveredCopyTest {
             stored.copy(fourthValue = "x"), stored.copy(notes = "x"), stored.copy(type = EntryType.QUESTION), stored.copy(color = 9),
             coveredCopy(stored)).forEach { assertFalse(onlyOpenFieldsDiffer(stored, it)) }
     }
+
+    /** Review finding A6: a "covered" mark that another device or a backup sends must not make an item that can't be saved. */
+    @Test fun aCoveredMarkFromElsewhereIsReadAsNone() {
+        LockRules.TYPES.map(EntryType::valueOf).forEach { type ->
+            val stored = full(type).copy(totpAlgorithm = "SHA1", totpDigits = 6, totpPeriod = 30)
+            fun read(network: String) = with(com.privatevault.app.sync.SyncEntryCodec) {
+                parseEntry(stored.copy(network = network).toTrashJson(), stored.id)
+            }
+            assertEquals("", read(LockRules.COVERED).network)
+            assertEquals("SECRET", read(LockRules.COVERED).notes)
+            assertEquals(LockRules.MARK, read(LockRules.MARK).network)
+        }
+    }
+
+    @Test fun aNoteCalledByItsTextIsCoveredByName() {
+        val note = full(EntryType.NOTE).copy(title = "Wifi is swordfish", notes = "\nWifi is swordfish\nmore")
+        assertEquals("Note", coverLocked(listOf(item(note)), LockState.ON).single().entry.title)
+        assertEquals("Wifi is swordfish", coverLocked(listOf(item(note)), LockState.OFF).single().entry.title)
+    }
 }

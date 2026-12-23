@@ -109,8 +109,15 @@ internal class SyncConflictResolver(private val database: VaultDatabase, private
     }
 
     private suspend fun lockedItem(versions: List<SyncOperationEntity>, key: SyncKeyring): String? {
-        val item = versions.firstOrNull()?.takeIf { it.entityType == "entry" }?.entityId ?: return null
-        fun marked(operation: SyncOperationEntity) = operation.kind != "delete" &&
+        // A photo, and which one is the cover, are part of what the item holds.
+        val item = versions.firstOrNull()?.let { change ->
+            when (change.entityType) {
+                "entry", "photo_cover" -> change.entityId
+                "photo" -> database.dao().photo(change.entityId)?.entryId
+                else -> null
+            }
+        } ?: return null
+        fun marked(operation: SyncOperationEntity) = operation.entityType == "entry" && operation.kind != "delete" &&
             IncomingEntryChangeApplier(database).decrypt(operation.toSyncChange(), key).optJSONObject("entry")
                 ?.let { LockRules.isMarked(it.optString("type"), it.optString("network")) } == true
         return item.takeIf { database.dao().entryRow(item)?.hasLockMark == true || versions.any(::marked) }

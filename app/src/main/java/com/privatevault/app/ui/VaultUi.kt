@@ -1190,7 +1190,12 @@ private fun VaultToolbar(title: String, type: EntryType?, count: Pair<Int, Int>?
         if (onPasswordHealth != null) IconButton(onClick = onPasswordHealth, modifier = Modifier.size(48.dp)) {
             Icon(NuvoriIcons.Shield, contentDescription = stringResource(R.string.password_health_title), modifier = Modifier.size(22.dp))
         }
-        if (onSelect != null) TextButton(onClick = onSelect, modifier = Modifier.heightIn(min = 48.dp)) {
+        // With a large font the word would leave no room for the list's name.
+        if (onSelect != null && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f)
+            IconButton(onClick = onSelect, modifier = Modifier.size(48.dp)) {
+                Icon(TemplateIcons.Untick, contentDescription = stringResource(R.string.lock_select), modifier = Modifier.size(22.dp))
+            }
+        else if (onSelect != null) TextButton(onClick = onSelect, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.lock_select), maxLines = 1)
         }
         if (onAdd != null) FilledTonalButton(onClick = onAdd, shape = NuvoriShapes.Control,

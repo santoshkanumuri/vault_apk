@@ -22,7 +22,7 @@ On macOS or Linux, use `sh gradlew` with the same tasks.
 
 The phone app has two release builds:
 
-- **Google Play:** upload the AAB from `:app:bundlePlay` (`app/build/outputs/bundle/play/`). This build has no Auto sync. Google Play allows a foreground service only while a task runs, not one that waits for devices. So this build has no foreground service permission (`app/src/play/AndroidManifest.xml`). Wi-Fi sync runs when Nuvori opens, when a change is saved and when the user taps Sync now. Google Drive sync runs in the background as before.
+- **Google Play:** upload the AAB from `:app:bundlePlay` (`app/build/outputs/bundle/play/`). This build has no Auto sync. Google Play allows a foreground service only while a task runs, not one that waits for devices. So this build has no foreground service permission (`app/src/play/AndroidManifest.xml`). Wi-Fi sync runs when Nuvori opens, when a change is saved and when the user taps Sync now. It also checks in the background, about every 15 minutes unless the user chooses 30 or 60, on Wi-Fi where the devices have synced before (`SyncWindowScheduler`); a setting turns these checks off. Google Drive sync runs in the background as before.
 - **Website APK:** `:app:assembleRelease` (`app/build/outputs/apk/release/`) keeps Auto sync.
 
 Both builds have the same app ID, version and signing key, so either one updates the other. Do not upload `:app:bundleRelease` to Google Play: it has the foreground service. In the Play Console, check every track (internal, closed, open and production). An older bundle with the permissions still in a track triggers the foreground service review again.
@@ -100,3 +100,12 @@ Build and verify the bundle first (see above), then upload that exact file:
 - Release notes come from `app/src/play/play/release-notes/en-US/default.txt` (500 characters at most). Without the file, Play reuses the previous notes.
 - Play refuses a version code it has seen before, so bump `versionCode` for every upload.
 - The upload does not change the store listing.
+
+## Store description: Wi-Fi sync
+
+The Google Play build has no Auto sync, so its description must not mention Auto sync, its notification or its Quick Settings tile. Use this text instead. Nothing sends it to Google Play: paste it by hand in Play Console, in the main store listing's full description.
+
+```text
+Wi-Fi sync
+Pair a device by scanning its QR code. Nuvori then checks your devices over your Wi-Fi when you open the app, save a change or tap Sync now. It also checks in the background, on Wi-Fi networks where your devices have synced before. A Windows PC joins in while Nuvori is unlocked on it, or also while it is locked if you turn that on.
+```

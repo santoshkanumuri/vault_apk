@@ -28,7 +28,7 @@ The watch has one list. Favorites and the most used codes stand first, then the 
 
 A tap opens a code as wide as the screen allows, with the time left around the edge and the next code in the last ten seconds. A tap anywhere on it copies it; just before a change it copies the next one and says so. The screen stays on while a code is read and typed, then the watch's own timeout applies.
 
-The **Tile** shows the first two names of that list with their logos. It never shows a code, a setup key or an account, and no names while the watch is locked. The **watch face shortcut** is a lock that opens the list. It never changes and never runs in the background.
+The **Tile** shows the first two names of that list with their logos. It never shows a code, a setup key or an account. Drawn while the watch is locked it shows no names either, but the watch may keep showing a picture from before the lock. The **watch face shortcut** is a lock that opens the list. It never changes and never runs in the background.
 
 Without a pairing, **Open on phone** opens **Settings > Watch codes** on the phone. It uses `nuvori://watch` (`nuvori://open` only brings Nuvori to the front). Any app or website can open these links, so `WatchLinkActivity` takes nothing from them, and a locked vault still asks for its password.
 

@@ -39,7 +39,7 @@ Sync is optional. You can keep one vault on up to six Android phones or tablets 
 - Pairing. Devices pair on the same Wi-Fi network. You confirm a matching code on both devices before the vault is copied.
 - Changes. Paired devices send each other encrypted and signed changes straight over your local network. No server is in between.
 - Finding each other. Devices announce a random service name on the local network. It does not contain your name or your device's name.
-- When it runs. Nuvori checks your paired devices when you open it, when you save a change and when you tap Sync now. Phones also check in the background, about every 15 minutes unless you choose a longer time, on Wi-Fi your devices have used before, and through Google Drive if you connected it. You can turn off the checks on opening and the Wi-Fi checks in the background. An Android copy that wasn't installed from Google Play can also stay in sync all the time (Auto sync), and Android shows a notification while it does. A PC syncs while Nuvori is unlocked, or also while it is locked if you turn that on.
+- When it runs. Nuvori checks your paired devices when you open it, when you save a change and when you tap Sync now. Phones also check in the background, about every 15 minutes unless you choose a longer time, on Wi-Fi your devices have used before. If you connected Google Drive, they check it about every 15 minutes, unless you chose Sync now only. You can turn off the checks on opening and the Wi-Fi checks in the background. An Android copy that wasn't installed from Google Play can also stay in sync all the time (Auto sync), and Android shows a notification while it does. A PC syncs while Nuvori is unlocked, or also over Wi-Fi while it is locked if you turn that on.
 
 5. Google Drive sync and backup
 
@@ -115,7 +115,8 @@ Passkeys
 - Quick search and auto-type. When you press one of these shortcuts, Nuvori reads the title and app name of the window in front, to find the right login. It keeps them in memory only. Auto-type is off until you turn it on.
 - Reading a QR code on screen. When you choose this to add a code, Nuvori looks at your screens once and saves no picture.
 - Pairing with a camera. To pair, you can scan your phone's QR code with the PC camera. Camera frames are not saved.
-- Activity list. The app shows a list of recent actions, such as "Added a card from the browser", and the websites the extension looked up logins for. It holds at most 500 lines, in memory only, until you quit Nuvori, and never contains passwords, usernames or item names.
+- Activity list. The app shows a list of recent actions, such as "Added a card from the browser", and the websites the extension looked up logins for. It holds at most 500 lines, in memory only, until you quit Nuvori, and never contains passwords, usernames or item names. Technical errors, without anything from your vault, also go to a small log file on your PC.
+- Sync while locked. If you turn on Keep syncing while Nuvori is locked, Nuvori keeps its sync keys on this PC, protected by your Windows account. They cannot open your items.
 
 9. The browser extension
 
@@ -123,12 +124,13 @@ Nuvori Password Fill for Chromium-based and Firefox-based browsers (such as Chro
 
 What it reads
 - It runs on HTTPS pages, including frames inside them, to find sign-in, card, address and authenticator-code fields.
-- It looks at form fields and their labels to know what each field is. It does not collect or send page content or what you type. There are two exceptions. When you submit a form, it keeps those details, encrypted, only to offer to save them. When you sign in with a button such as "Continue with Google", it notices which button you used, and may read the account name shown or typed on that company's page. It asks before it remembers a new one. If you choose Save, Nuvori for Windows keeps the site, the button, the account and when you used them in your vault, and shares them with your devices if you sync. It never keeps a password, code or access token from this. It does nothing in private windows, and you can turn it off in Nuvori for Windows.
+- It looks at form fields and their labels to know what each field is. It does not collect or send page content or what you type. There are two exceptions. When you submit a form, it keeps those details only to offer to save them. When you sign in with a button such as "Continue with Google", it notices which button you used, and may read the account name shown or typed on that company's page. It asks before it remembers a new one. If you choose Save, Nuvori for Windows keeps the site, the button, the account and when you used them in your vault, and shares them with your devices if you sync. It never keeps a password, code or access token from this. It does nothing with sign-in buttons in private windows, and you can turn this off in Nuvori for Windows.
 
 What it exchanges with Nuvori for Windows
 
-The extension talks to Nuvori for Windows through the browser's native messaging, which stays on your PC. So that Nuvori for Windows can look up what you saved, the extension tells it which website you are on, such as https://example.com, but not which page. It does this while you browse, about once a minute for the tab in front, also for websites you have no login for. It also sends the address of a frame with a sign-in form, and your fill or save requests. Nuvori for Windows does not save these website addresses; its Activity list shows them until you quit it (see section 8). It answers with:
-- the account names saved for that website;
+The extension talks to Nuvori for Windows through the browser's native messaging, which stays on your PC. So that Nuvori for Windows can look up what you saved, the extension tells it which website you are on, such as https://example.com, but not which page. It does this when a page loads, and about once a minute for the tab in front, also for websites you have no login for. If you allow the extension in private windows, this includes the websites you visit there. It also sends the address of a frame with a sign-in form, and your fill or save requests. Nuvori for Windows does not save these website addresses; its Activity list shows them until you quit it (see section 8). It answers with:
+- the names and account names of the logins saved for that website, with its icon, and the names of matching authenticator codes (all of them if you choose Show all codes);
+- the sign-in buttons and accounts you asked Nuvori to remember for that website;
 - when you choose Search all logins, the names, usernames and websites of all your logins, so you can pick one;
 - for cards, each card's name, network, last four digits and color; for addresses, the saved address details, so each suggestion can show what it fills;
 - on its welcome page, the names, web addresses and logos of up to eight sites you use most, so you can sign back in;
@@ -137,14 +139,15 @@ The extension talks to Nuvori for Windows through the browser's native messaging
 The extension never receives your master password, your vault key or your vault.
 
 What it stores in your browser
-- Details you submitted and have not yet saved or dismissed, encrypted by Nuvori for Windows, in the browser's session storage.
-- Logins you approved while Nuvori was locked, encrypted, for at most 7 days until Nuvori saves them.
-- Passwords that Nuvori made for you on a page and that you have not saved yet, encrypted, for at most 7 days.
+- Details you submitted and have not yet saved or dismissed, in the browser's session storage. Nuvori for Windows encrypts them. The website, and the names, addresses and other details that the question to save them shows, also stay readable there. Of a card, that is never the full number or the security code.
+- Logins you approved while Nuvori was locked, for at most 7 days until Nuvori saves them. The password is encrypted. The website, the login's name and the username are not.
+- Passwords that Nuvori made for you on a page and that you have not saved yet, for at most 7 days. The password is encrypted. The website is not.
 - The account name you typed on the first page of a sign-in with several pages, in session storage, for up to 10 minutes.
 - Its settings, your "Never save", "Don't suggest" and "Don't ask about sign-in methods" site lists, and its last 20 diagnostic events (action, result, website host and time; never usernames or passwords).
+- In session storage, which of your saved websites it fetched an icon for in the last 6 hours.
 
 Other details
-- Website icons. When you use a website that already has a login or passkey in Nuvori, the extension may fetch that website's icon from the address the page gives for it. It sends no cookies and no referrer, and the browser usually answers from its cache. It does this at most once every 6 hours per website, and never in a private window. The extension turns the icon into a small image and gives only that image to Nuvori for Windows. Nothing about you or your vault is sent. Turn off Website icons in Nuvori for Windows to stop this. The extension makes no other network requests of its own.
+- Website icons. When you use a website that already has a login or passkey in Nuvori, the extension may fetch that website's icon from the address the page gives for it. It sends no cookies and no referrer, and the browser usually answers from its cache. It does this at most once every 6 hours per website, and never in a private window. The extension turns the icon into a small image and gives only that image to Nuvori for Windows, which keeps it in your vault and shares it with your devices if you sync. Nothing about you or your vault is sent. Turn off Website icons in Nuvori for Windows to stop this. The extension makes no other network requests of its own.
 - Copy password puts the password on the clipboard, and the extension tries to clear it after about 30 seconds.
 - If you turn on "Use Nuvori instead of the browser's password manager", the extension asks for the browser's privacy permission and turns off the browser's own password saving and, where the browser allows it, its address and card autofill.
 - Removing the extension deletes everything it stored.

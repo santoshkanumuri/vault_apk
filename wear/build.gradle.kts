@@ -17,8 +17,8 @@ android {
         applicationId = "com.application.private_vault"
         minSdk = 30
         targetSdk = 36
-        versionCode = 360013
-        versionName = "2.1.3"
+        versionCode = 360014
+        versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

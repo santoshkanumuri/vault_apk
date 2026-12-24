@@ -1,6 +1,6 @@
 # Wear OS companion
 
-The phone and watch apps share the package name `com.application.private_vault` and the release signing certificate. Watch version 2.1.2, code 360012, is available as a signed [APK](../downloads/nuvori-v2.1.2-watch.apk?raw=true) with [checksums](../downloads/SHA256SUMS.txt). The AAB and R8 mapping are kept with the private release files.
+The phone and watch apps share the package name `com.application.private_vault` and the release signing certificate. The watch app is in testing. The current version is in `wear/build.gradle.kts`; an older one, 2.1.3, is available as a signed [APK](../downloads/nuvori-v2.1.3-watch.apk?raw=true) with [checksums](../downloads/SHA256SUMS.txt). The AAB and R8 mapping are kept with the private release files.
 
 Build the watch separately:
 
@@ -59,7 +59,7 @@ The watch's Keystore wrapping key does not require an unlocked watch. The watch 
 
 The watch follows the vault's accent, and the tones of its background on the rows. The phone sends only the two ids (not secret, not encrypted) while watch sync is on. The screen itself stays black, and an older watch build ignores what it doesn't know.
 
-## Build verification
+## Build verification (watch 2.1.2, October 5, 2026)
 
 Watch code 360012 keeps the Fragment fix from code 360010. The watch explicitly uses `androidx.fragment:fragment:1.8.2` to upgrade the transitive 1.1.0 dependency from Play Services Wearable. The current AAB dependency metadata confirms 1.8.2.
 

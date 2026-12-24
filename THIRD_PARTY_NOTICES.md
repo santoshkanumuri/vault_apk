@@ -1,6 +1,6 @@
 # Third-party notices
 
-These are the main libraries used by Private Vault. Their code remains subject to their respective licenses; transitive dependencies may have additional notices.
+These are the main libraries used by Nuvori. Their code remains subject to their respective licenses; transitive dependencies may have additional notices.
 
 | Library | Purpose | License |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Versions are in [app/build.gradle.kts](app/build.gradle.kts). Original license t
 - Payment-network vectors are adapted from [svg-credit-card-payment-icons](https://github.com/aaronfagan/svg-credit-card-payment-icons). Its [Apache-2.0 license](docs/licenses/payment-icons-LICENSE.txt) is included.
 - The American Express "blue box" mark uses the `americanexpress` path from [Simple Icons](https://simpleicons.org/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). American Express remains a trademark of American Express.
 - The RuPay logo comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:RuPay.svg), which credits NPCI and marks the artwork as a public-domain text logo. RuPay remains an NPCI trademark.
-- Colors were sampled from [Color Hunt's retro palettes](https://colorhunt.co/palettes/retro), with additional neutral colors. Source palette IDs are in the [1.4.0 notes](docs/RELEASE-1.4.0.md).
+- Colors were sampled from [Color Hunt's retro palettes](https://colorhunt.co/palettes/retro), with additional neutral colors. Source palette IDs are in the 1.4.0 release notes, in this repository's Git history.
 - Launcher artwork is the project owner's supplied `logo.jpg`.
 
 Network names and logos identify stored cards. They do not imply affiliation or endorsement.

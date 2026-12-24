@@ -1,6 +1,6 @@
 # Release builds and downloads
 
-The phone release is version 2.3.3, version code 74, package `com.application.private_vault`. Use the existing release key to keep updates installable over earlier releases.
+The package is `com.application.private_vault`. The phone version and version code are in `app/build.gradle.kts`, the watch ones in `wear/build.gradle.kts`. Use the existing release key to keep updates installable over earlier releases.
 
 ## Signing setup
 
@@ -27,9 +27,7 @@ The phone app has two release builds:
 
 Both builds have the same app ID, version and signing key, so either one updates the other. Do not upload `:app:bundleRelease` to Google Play: it has the foreground service. In the Play Console, check every track (internal, closed, open and production). An older bundle with the permissions still in a track triggers the foreground service review again.
 
-Build the watch companion separately. It uses version 2.1.2, code 360012:
-
-For each new Google Play upload, update `versionCode` in `wear/build.gradle.kts` to an unused, higher number and rebuild. Codes up to 360011 were used by earlier releases, so this watch release uses 360012. `versionName` is the displayed label; the watch is 2.1.2 with the phone at 2.3.3. Renaming an APK or AAB does not change its embedded version. See [Android app versioning](https://developer.android.com/studio/publish/versioning).
+Build the watch companion separately. For each new Google Play upload, update `versionCode` in `wear/build.gradle.kts` to an unused, higher number and rebuild. `versionName` is the displayed label, and the watch has its own numbers, apart from the phone. Renaming an APK or AAB does not change its embedded version. See [Android app versioning](https://developer.android.com/studio/publish/versioning).
 
 ```powershell
 .\scripts\release-build.ps1 :watchcommon:test :wear:testDebugUnitTest :wear:lintRelease :wear:assembleRelease :wear:bundleRelease
@@ -43,7 +41,7 @@ The watch keeps Fragment 1.8.2 to override the old dependency brought in by Play
 .\gradlew.bat :wear:dependencyInsight --dependency androidx.fragment:fragment --configuration releaseRuntimeClasspath
 ```
 
-The dependency report should select `androidx.fragment:fragment:1.8.2`. The AAB's `BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb` was also checked for this release and identifies 1.8.2.
+The dependency report should select `androidx.fragment:fragment:1.8.2`. The AAB's `BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb` shows it too.
 
 Signed outputs:
 
@@ -59,9 +57,9 @@ Run `:app:connectedDebugAndroidTest` with a test device connected. Check autofil
 
 Copy the verified APK to `downloads/nuvori-v<version>-phone.apk`. Keep the AAB and the matching `mapping.txt` (as `nuvori-v<version>-phone-mapping.zip`) outside the repository, for example next to the signing key, because the repository is public and both undo R8's obfuscation (security review L-13). The mapping decodes crash reports after build outputs are cleaned; Play Console also gets it with the AAB.
 
-Keep the watch APK as `downloads/nuvori-v2.1.2-watch.apk`, with its AAB and mapping in the same private place. Each mapping archive must match its own APK and AAB.
+Keep the watch APK as `downloads/nuvori-v<version>-watch.apk`, with its AAB and mapping in the same private place. Each mapping archive must match its own APK and AAB.
 
-Only the current phone release is kept in `downloads/`; earlier packages stay in Git history. Keep the per-release checksum file `downloads/SHA256SUMS-<version>.txt` with them.
+Only the newest website APKs are kept in `downloads/`; earlier packages stay in Git history. They can be older than Google Play: the ones there now are phone 2.3.6 and watch 2.1.3. Keep the per-release checksum file `downloads/SHA256SUMS-<version>.txt` with them.
 
 Refresh `downloads/SHA256SUMS.txt` to list only release files actually present:
 
@@ -101,11 +99,6 @@ Build and verify the bundle first (see above), then upload that exact file:
 - Play refuses a version code it has seen before, so bump `versionCode` for every upload.
 - The upload does not change the store listing.
 
-## Store description: Wi-Fi sync
+## Store description
 
-The Google Play build has no Auto sync, so its description must not mention Auto sync, its notification or its Quick Settings tile. Use this text instead. Nothing sends it to Google Play: paste it by hand in Play Console, in the main store listing's full description.
-
-```text
-Wi-Fi sync
-Pair a device by scanning its QR code. Nuvori then checks your devices over your Wi-Fi when you open the app, save a change or tap Sync now. It also checks in the background, on Wi-Fi networks where your devices have synced before. A Windows PC joins in while Nuvori is unlocked on it, or also while it is locked if you turn that on.
-```
+The texts and answers for the Google Play page are in [GOOGLE-PLAY.md](GOOGLE-PLAY.md). Paste them by hand in Play Console: an upload does not change the listing.

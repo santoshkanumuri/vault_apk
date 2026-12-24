@@ -111,9 +111,11 @@ Passkeys
 - Update check (Microsoft Store version). Nuvori asks the Microsoft Store on your PC whether an update for Nuvori is waiting: once a day while Nuvori runs, and when you select Check now in Settings > About > Check for updates. You can turn off Check automatically there. The Store answers the way it does for its own update checks, under Microsoft's privacy statement; Nuvori sends nothing from your vault. When an update is waiting, Nuvori says so once after you unlock and on a card in Settings. Update opens Nuvori's page in the Microsoft Store app, and the Store installs it.
 - Update check (installer version). Check for updates in Settings > About asks GitHub which version of Nuvori for Windows is the latest. Check for updates once a day does the same once a day while Nuvori runs; it is off until you turn it on. GitHub sees your IP address and that the request comes from Nuvori, under GitHub's privacy statement (https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Nothing from your vault is sent, and nothing is downloaded or installed. The Microsoft Store version doesn't ask GitHub.
 - Windows Hello is optional. Turning it on creates a Windows Hello key; Windows keeps its private key and uses it only after your PIN, face or fingerprint. Nuvori never receives your PIN or biometric data.
-- Passkeys. The Microsoft Store version can be a passkey provider in Windows 11. The private keys stay in the encrypted vault.
+- Passkeys. The Microsoft Store version can be a passkey provider in Windows 11. The private keys stay in the encrypted vault. Nuvori keeps the last 100 passkey requests from Windows (the website, the time and whether Nuvori was offered) in the encrypted vault on that PC. They are never synced or backed up, and you can clear them.
+- Quick search and auto-type. When you press one of these shortcuts, Nuvori reads the title and app name of the window in front, to find the right login. It keeps them in memory only. Auto-type is off until you turn it on.
+- Reading a QR code on screen. When you choose this to add a code, Nuvori looks at your screens once and saves no picture.
 - Pairing with a camera. To pair, you can scan your phone's QR code with the PC camera. Camera frames are not saved.
-- Activity list. The app shows a list of recent actions, such as "Added a card from the browser". It is kept in memory only and never contains passwords, usernames or item names.
+- Activity list. The app shows a list of recent actions, such as "Added a card from the browser", and the websites the extension looked up logins for. It holds at most 500 lines, in memory only, until you quit Nuvori, and never contains passwords, usernames or item names.
 
 9. The browser extension
 
@@ -121,11 +123,11 @@ Nuvori Password Fill for Chromium-based and Firefox-based browsers (such as Chro
 
 What it reads
 - It runs on HTTPS pages, including frames inside them, to find sign-in, card, address and authenticator-code fields.
-- It looks at form fields and their labels to know what each field is. It does not collect or send page content, your browsing history or what you type. There are two exceptions. When you submit a form, it keeps those details, encrypted, only to offer to save them. When you sign in with a button such as "Continue with Google", it notices which button you used, and may read the account name shown or typed on that company's page. It asks before it remembers a new one. If you choose Save, Nuvori for Windows keeps the site, the button, the account and when you used them in your vault, and shares them with your devices if you sync. It never keeps a password, code or access token from this. It does nothing in private windows, and you can turn it off in Nuvori for Windows.
+- It looks at form fields and their labels to know what each field is. It does not collect or send page content or what you type. There are two exceptions. When you submit a form, it keeps those details, encrypted, only to offer to save them. When you sign in with a button such as "Continue with Google", it notices which button you used, and may read the account name shown or typed on that company's page. It asks before it remembers a new one. If you choose Save, Nuvori for Windows keeps the site, the button, the account and when you used them in your vault, and shares them with your devices if you sync. It never keeps a password, code or access token from this. It does nothing in private windows, and you can turn it off in Nuvori for Windows.
 
 What it exchanges with Nuvori for Windows
 
-The extension talks to Nuvori for Windows through the browser's native messaging, which stays on your PC. It sends the website's address (and the address of a frame with a sign-in form) and your fill or save requests. Nuvori for Windows answers with:
+The extension talks to Nuvori for Windows through the browser's native messaging, which stays on your PC. So that Nuvori for Windows can look up what you saved, the extension tells it which website you are on, such as https://example.com, but not which page. It does this while you browse, about once a minute for the tab in front, also for websites you have no login for. It also sends the address of a frame with a sign-in form, and your fill or save requests. Nuvori for Windows does not save these website addresses; its Activity list shows them until you quit it (see section 8). It answers with:
 - the account names saved for that website;
 - when you choose Search all logins, the names, usernames and websites of all your logins, so you can pick one;
 - for cards, each card's name, network, last four digits and color; for addresses, the saved address details, so each suggestion can show what it fills;
@@ -139,7 +141,7 @@ What it stores in your browser
 - Logins you approved while Nuvori was locked, encrypted, for at most 7 days until Nuvori saves them.
 - Passwords that Nuvori made for you on a page and that you have not saved yet, encrypted, for at most 7 days.
 - The account name you typed on the first page of a sign-in with several pages, in session storage, for up to 10 minutes.
-- Its settings, your "Never save" and "Don't suggest" site lists, and its last 20 diagnostic events (action, result, website host and time; never usernames or passwords).
+- Its settings, your "Never save", "Don't suggest" and "Don't ask about sign-in methods" site lists, and its last 20 diagnostic events (action, result, website host and time; never usernames or passwords).
 
 Other details
 - Website icons. When you use a website that already has a login or passkey in Nuvori, the extension may fetch that website's icon from the address the page gives for it. It sends no cookies and no referrer, and the browser usually answers from its cache. It does this at most once every 6 hours per website, and never in a private window. The extension turns the icon into a small image and gives only that image to Nuvori for Windows. Nothing about you or your vault is sent. Turn off Website icons in Nuvori for Windows to stop this. The extension makes no other network requests of its own.

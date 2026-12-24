@@ -67,6 +67,9 @@ class DetailLayoutTest {
         scrolledTo("Codes, 1").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(EntryType.AUTHENTICATOR, opened.value) }
         scrolledTo("Questions, 1").assertIsDisplayed()
+        // PINs have a tile before there is one, as every type of item.
+        scrolledTo("PINs, 0").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(EntryType.PIN, opened.value) }
         scrolledTo("Autofill, 1").assertIsDisplayed()
         scrolledTo("Passkeys, 2").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(passkeysOpened.value) }

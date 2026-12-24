@@ -324,8 +324,8 @@ internal fun HomeScreen(
     onScanImport: () -> Unit = {},
     /** A switch to the managing device's new master password, when one is owed. */
     switchBanner: @Composable () -> Unit = {},
+    /** How many PINs there are; [entries] never holds one. */
     pinCount: Int = 0,
-    openPins: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
@@ -340,7 +340,7 @@ internal fun HomeScreen(
                 "Card ending ${item.entry.primaryValue.filter(Char::isDigit).takeLast(4)}") { open(item.entry.id) })
         }
     }
-    val counts = remember(entries) { EntryType.entries.associateWith { type -> entries.count { it.entry.type == type } } }
+    val counts = remember(entries, pinCount) { homeCounts(entries.map { it.entry.type }, pinCount) }
     val state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(), state = state,
@@ -357,20 +357,14 @@ internal fun HomeScreen(
             item(key = "categories") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(stringResource(R.string.your_vault))
-                    CategoryGrid(listOf(
-                        CategoryTile("Passwords", counts[EntryType.PASSWORD] ?: 0, EntryType.PASSWORD.icon, tint(EntryType.PASSWORD.tintIndex)) { openCategory(EntryType.PASSWORD) },
-                        CategoryTile("Cards", counts[EntryType.CARD] ?: 0, EntryType.CARD.icon, tint(EntryType.CARD.tintIndex)) { openCategory(EntryType.CARD) },
-                        CategoryTile("Codes", counts[EntryType.AUTHENTICATOR] ?: 0, EntryType.AUTHENTICATOR.icon, tint(EntryType.AUTHENTICATOR.tintIndex)) { openCategory(EntryType.AUTHENTICATOR) },
-                        CategoryTile("Notes", counts[EntryType.NOTE] ?: 0, EntryType.NOTE.icon, tint(EntryType.NOTE.tintIndex)) { openCategory(EntryType.NOTE) },
-                        CategoryTile("Questions", counts[EntryType.QUESTION] ?: 0, EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex)) { openCategory(EntryType.QUESTION) },
-                        CategoryTile("Autofill", counts[EntryType.AUTOFILL] ?: 0, EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex)) { openCategory(EntryType.AUTOFILL) },
+                    CategoryGrid(HOME_TYPES.map { type ->
+                        CategoryTile(type.sectionLabel, counts.getValue(type), type.icon, tint(type.tintIndex)) { openCategory(type) }
+                    } + listOf(
                         CategoryTile("Passkeys", passkeyCount, NuvoriIcons.Passkey, neutralTint(), openPasskeys),
                         CategoryTile("Groups", groupCount, NuvoriIcons.Layers, neutralTint(), openGroups),
                     ) + listOfNotNull(
                         // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
                         CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },
-                        // The same for PINs: a tile once there is one.
-                        CategoryTile("PINs", pinCount, EntryType.PIN.icon, tint(EntryType.PIN.tintIndex), openPins).takeIf { pinCount > 0 },
                     ))
                 }
             }

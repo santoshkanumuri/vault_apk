@@ -746,7 +746,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
             groupCount = plainGroups.size, openGroups = openGroups,
             signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
-            pinCount = pins.size, openPins = { openCategory(EntryType.PIN) },
+            pinCount = pins.size,
             sync = homeSync, membershipNotice = membershipNotice,
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },

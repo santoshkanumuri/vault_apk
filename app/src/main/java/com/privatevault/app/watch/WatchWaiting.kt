@@ -32,12 +32,27 @@ internal class WatchLinkStore(context: Context) {
 
     fun unsent(): Boolean = preferences.getBoolean(UNSENT, false)
 
-    fun clear() { preferences.edit().clear().commit() }
+    /** The vault id the watch knows its codes by. A random id: it says nothing about the vault. */
+    fun vaultId(): String? = preferences.getString(VAULT, null)
+
+    fun setVaultId(id: String) { if (id != vaultId() || erasing() != null) preferences.edit().putString(VAULT, id).remove(ERASING).commit() }
+
+    fun forgetStatus() { preferences.edit().remove(STATUS).remove(TOLD).remove(UNSENT).commit() }
+
+    /** The empty copy that erases the watch, until another watch is connected or the same one again. */
+    fun erasing(): String? = preferences.getString(ERASING, null)
+
+    /** Forgets all of the pairing but the copy that ends it. */
+    fun end(erasing: String?) {
+        preferences.edit().clear().apply { if (erasing != null) putString(ERASING, erasing) }.commit()
+    }
 
     private companion object {
         const val STATUS = "status"
         const val TOLD = "told"
         const val UNSENT = "unsent"
+        const val VAULT = "vault"
+        const val ERASING = "erasing"
     }
 }
 

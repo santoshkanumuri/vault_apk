@@ -1336,10 +1336,11 @@ internal fun DeviceSyncSettings(viewModel: VaultViewModel, copyLink: (String) ->
         val canEmpty = remember { viewModel.changesHeldElsewhere() }
         AlertDialog(onDismissRequest = { leaveGroup = false },
         title = { Text(if (isManager) "Start a separate group?" else "Remove this device from the group?") },
-        text = { if (isManager) Text(
-            stringResource(R.string.this_device_keeps_its_vault_and_starts_a))
+        text = { if (isManager) Text(listOfNotNull(stringResource(R.string.this_device_keeps_its_vault_and_starts_a),
+            if (watchOn) stringResource(R.string.lost_watch_again) else null).joinToString("\n\n"))
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.this_device_stops_syncing_with_the_group, managerName.toString()))
+                if (watchOn) Text(stringResource(R.string.lost_watch_again))
                 listOf(false to ("Keep this device's items" to "Everything stays here as a separate vault. You can pair this device again later; its items are added as new copies."),
                     true to ("Leave and empty this device" to "Ready to join a sync group again. Items move to Recently deleted on this device for 30 days. Passkeys and folders are deleted here. Your other devices keep their copies."))
                     .forEach { (empty, labels) ->

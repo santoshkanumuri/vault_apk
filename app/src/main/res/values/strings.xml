@@ -545,8 +545,8 @@
     <string name="mark_as_lost_3">Mark %1$s as lost?</string>
     <string name="this_device_stops_taking_changes_from_yo">This device stops taking changes from %1$s. Your items stay. You can undo this.</string>
     <string name="this_device_keeps_its_items_and_manages">This device keeps its items and manages a new group. Then pair your other devices with it. They keep their items too, with no duplicates. %1$s can\'t read anything you add after that.</string>
-    <string name="this_device_keeps_its_vault_and_starts_a">This device keeps its vault and starts a separate sync group with new keys. The other devices keep their copies, but nobody can add or remove members in the old group until it has a managing device again. Pair the watch again for codes.</string>
-    <string name="this_device_stops_syncing_with_the_group">This device stops syncing with the group. %1$s removes it the next time they connect; no approval is needed. Changes waiting to arrive here must finish first. Pair the watch again for codes.</string>
+    <string name="this_device_keeps_its_vault_and_starts_a">This device keeps its vault and starts a separate sync group with new keys. The other devices keep their copies, but nobody can add or remove members in the old group until it has a managing device again.</string>
+    <string name="this_device_stops_syncing_with_the_group">This device stops syncing with the group. %1$s removes it the next time they connect; no approval is needed. Changes waiting to arrive here must finish first.</string>
     <string name="offer_the_managing_role_to">Offer the managing role to %1$s?</string>
     <string name="step_1_of_3_must_be_up_to_date_and_accep">Step 1 of 3. %1$s must be up to date and accept. Then you complete the handoff here. You can cancel at any step. This device keeps syncing items afterwards.</string>
     <string name="step_2_of_3_this_device_will_add_and_rem">Step 2 of 3. This device will add and remove devices after %1$s completes the signed handoff. Vault items keep syncing on every device.</string>

@@ -64,7 +64,7 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 - Fills logins, cards, addresses and authenticator codes in apps and in Chrome, Firefox, Edge, Brave, Samsung Internet and other verified browsers.
 - Offers to save new sign-ups, update a changed password, and stays quiet when a login is already saved.
 - After a sign-in, the next code screen offers that login's authenticator code.
-- Sign-in reminders show which "Continue with Google", GitHub, Microsoft or Apple account you used on a site, as the provider's logo.
+- Sign-in reminders show which "Continue with Google", GitHub, Microsoft or Apple account you used on a site in your PC's browser, as the provider's logo. They come from Nuvori for Windows and its extension, through sync.
 - Quick copy tile, and keyboard suggestions on supported keyboards.
 
 **Sync and backup, on your terms**
@@ -80,7 +80,7 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 
 ## Security notes
 
-There is no password reset: keep your master password, make a Recovery Kit, and keep a recent encrypted backup. Nuvori is a personal project and has not had an independent audit. It cannot protect data on a compromised phone. Details: [how the vault is protected](https://nuvori.santoshkanumuri.com/faq/).
+Nobody can reset a forgotten master password for you: keep it safe, make a Recovery Kit, and keep a recent encrypted backup. Nuvori is a personal project and has not had an independent audit. It cannot protect data on a compromised phone. Details: [how the vault is protected](https://nuvori.santoshkanumuri.com/faq/).
 
 ## Build from source
 

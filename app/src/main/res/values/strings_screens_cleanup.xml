@@ -60,7 +60,7 @@
     <string name="sc_kit_not_managing">Set a new master password on %1$s first, then open this device with your Recovery Kit again.</string>
     <string name="sc_kit_not_managing_unnamed">Set a new master password on your managing device first, then open this device with your Recovery Kit again.</string>
     <string name="sc_kit_where_title">Where to set it</string>
-    <string name="sc_kit_where_text">On the managing device, open Settings &gt; Security &gt; Forgot your master password?\n\nThen open this device with your Recovery Kit again, and it asks for that password.</string>
+    <string name="sc_kit_where_text">On the managing device, open Settings &gt; Lock &amp; unlock &gt; Forgot master password\n\nThen open this device with your Recovery Kit again, and it asks for that password.</string>
 
     <!-- New master password from the managing device. %1$s is its name. -->
     <string name="sc_switch_body">%1$s changed the master password. Enter the new one to use it here.</string>

@@ -266,10 +266,12 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun copySecret(label: String, value: String) {
-        if (runCatching { com.privatevault.app.security.ClipboardGuard.copy(this, label, value) }.isFailure) {
-            viewModel.notify("Couldn't copy $label.", StatusKind.ERROR)
+        val nextCode = label == NEXT_CODE_COPY_LABEL
+        val name = if (nextCode) CODE_COPY_LABEL else label
+        if (runCatching { com.privatevault.app.security.ClipboardGuard.copy(this, name, value) }.isFailure) {
+            viewModel.notify("Couldn't copy $name.", StatusKind.ERROR)
             return
         }
-        viewModel.notify("$label copied", StatusKind.SUCCESS)
+        viewModel.notify(if (nextCode) getString(R.string.next_code_copied) else "$name copied", StatusKind.SUCCESS)
     }
 }

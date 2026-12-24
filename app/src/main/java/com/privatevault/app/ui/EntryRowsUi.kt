@@ -38,7 +38,6 @@ import com.privatevault.app.data.EntryWithDetails
 import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.lock.LockRules
 import com.privatevault.app.lock.isCovered
-import com.privatevault.app.security.Totp
 
 /** Last four digits with a mask, never the full number. */
 internal fun maskedCardEnding(number: String): String {
@@ -89,10 +88,7 @@ internal fun copyActions(entry: VaultEntry, copy: (String, String) -> Unit, auth
                 if (entry.secondaryValue.isNotBlank()) add("Copy name on card" to { copy("Name on card", entry.secondaryValue) })
                 if (entry.fourthValue.isNotBlank()) add("Copy CVV" to { authenticate { copy("CVV", entry.fourthValue) } })
             }
-            EntryType.AUTHENTICATOR -> add("Copy code" to {
-                runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod) }
-                    .onSuccess { copy("Authenticator code", it) }
-            })
+            EntryType.AUTHENTICATOR -> add("Copy code" to { copyCode(entry, copy); Unit })
             EntryType.QUESTION -> if (entry.secondaryValue.isNotEmpty()) add("Copy answer" to { copy("Answer", entry.secondaryValue) })
             EntryType.NOTE -> if (entry.notes.isNotBlank()) add("Copy note" to { copy("Note", entry.notes) })
             EntryType.AUTOFILL -> entry.autofillProfile()?.let { profile ->

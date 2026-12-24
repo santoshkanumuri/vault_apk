@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A code copied with under 1.5 seconds left is the next one (CodeToCopy), and Nuvori says so. -->
+<resources>
+    <string name="next_code_copied">Next code copied. The current one was about to expire.</string>
+    <!-- Quick copy, when the item has more fields to copy or none left. Toasts show two lines at most. -->
+    <string name="next_code_copied_more">Next code copied, as the old one was expiring. Others are in your notifications.</string>
+    <string name="next_code_copied_all">Next code copied, as the old one was expiring. All fields copied.</string>
+    <string name="next_code_copied_notification">Next code copied. Tap a field to copy it.</string>
+    <!-- After a login is filled. %1$s is the authenticator account whose next code was copied. -->
+    <string name="next_code_login_filled">Login filled. Next code for %1$s copied, as the old one was expiring.</string>
+    <!-- %1$s: the username or email that was filled. %2$s: the authenticator account. -->
+    <string name="next_code_filled_account">Filled %1$s. Next code for %2$s copied, as the old one was expiring.</string>
+    <!-- A code to fill, chosen just before it expires: Nuvori waits up to 1.5 seconds for the next one to start. -->
+    <string name="next_code_waiting">Waiting for the next code. This one is about to expire.</string>
+    <string name="next_code_filled">Next code filled. The last one was about to expire.</string>
+    <string name="next_code_not_filled">The code wasn\'t filled. Choose the login again.</string>
+</resources>

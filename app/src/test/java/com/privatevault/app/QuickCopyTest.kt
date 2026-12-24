@@ -2,6 +2,7 @@ package com.privatevault.app
 
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
+import com.privatevault.app.security.Totp
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,8 +17,20 @@ class QuickCopyTest {
     @Test fun loginOffersUsernamePasswordAndLinkedCode() {
         val values = quickCopyValues(login, listOf(login, code))
         assertEquals(listOf(QuickField.USERNAME, QuickField.PASSWORD, QuickField.CODE), values.keys.toList())
-        assertEquals("s3cret", values.getValue(QuickField.PASSWORD).resolve())
-        assertEquals(6, values.getValue(QuickField.CODE).resolve().length)
+        assertEquals("s3cret", values.getValue(QuickField.PASSWORD).resolve().text)
+        assertEquals(6, values.getValue(QuickField.CODE).resolve().text.length)
+    }
+
+    @Test fun aCodeAboutToExpireGivesWayToTheNextOneAndSaysSo() {
+        val minute = code.copy(totpAlgorithm = "SHA256", totpDigits = 8, totpPeriod = 60)
+        val value = quickCopyValues(login, listOf(login, minute)).getValue(QuickField.CODE)
+        fun at(seconds: Long) = Totp.code(code.secondaryValue, "SHA256", 8, 60, seconds)
+        val current = value.resolve(58_500)
+        assertEquals(at(0) to false, current.text to current.nextCode)
+        val next = value.resolve(58_501)
+        assertEquals(at(60) to true, next.text to next.nextCode)
+        // Other fields never claim it.
+        assertFalse(quickCopyValues(login, listOf(login)).getValue(QuickField.PASSWORD).resolve(58_600).nextCode)
     }
 
     @Test fun loginWithoutItsLinkedCodeLoadedOffersNoCode() {
@@ -27,9 +40,9 @@ class QuickCopyTest {
     @Test fun cardCopiesDigitsOnlyAndNormalizedExpiry() {
         val values = quickCopyValues(card, emptyList())
         assertEquals(listOf(QuickField.CARD_NUMBER, QuickField.EXPIRY, QuickField.NAME, QuickField.CVV), values.keys.toList())
-        assertEquals("4111111111111111", values.getValue(QuickField.CARD_NUMBER).resolve())
-        assertEquals("08/29", values.getValue(QuickField.EXPIRY).resolve())
-        assertEquals("123", values.getValue(QuickField.CVV).resolve())
+        assertEquals("4111111111111111", values.getValue(QuickField.CARD_NUMBER).resolve().text)
+        assertEquals("08/29", values.getValue(QuickField.EXPIRY).resolve().text)
+        assertEquals("123", values.getValue(QuickField.CVV).resolve().text)
     }
 
     @Test fun emptyFieldsAreLeftOut() {

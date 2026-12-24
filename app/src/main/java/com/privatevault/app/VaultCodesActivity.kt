@@ -71,6 +71,7 @@ import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.sync.AndroidDeviceIdentityStore
 import com.privatevault.app.sync.captureEntryUpserts
 import com.privatevault.app.security.BiometricGate
+import com.privatevault.app.security.CodeToCopy
 import com.privatevault.app.security.Totp
 import com.privatevault.app.security.VaultKeyManager
 import com.privatevault.app.security.recentCodeApp
@@ -148,6 +149,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var pickerVisible by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf<String?>(null)
+    /** A code was chosen just before it expired: it fills when the next one starts ([CodeToCopy.waitBeforeFillMs]). */
+    private var waitingForNextCode by mutableStateOf(false)
     private var unlockFailed by mutableStateOf(false)
     private var savingId by mutableStateOf<String?>(null)
     private var authentication: Job? = null
@@ -496,10 +499,11 @@ class VaultCodesActivity : FragmentActivity() {
         val values = quickCopyValues(entry, entries)
         val value = values[field]?.let { runCatching { it.resolve() }.getOrNull() }
             ?: run { message = "Couldn't copy this field. Check it in Nuvori."; return }
-        copySensitive(field.clipLabel, value)
+        copySensitive(field.clipLabel, value.text)
         com.privatevault.app.security.ItemUsageStore.record(applicationContext, entry.id)
-        val more = QuickCopySession.start(applicationContext, entry.title, values, field)
-        toast(if (more) "${field.done}. The other fields are in your notifications." else field.done, long = more)
+        val more = QuickCopySession.start(applicationContext, entry.title, values, field, value.nextCode)
+        if (value.nextCode) toast(getString(if (more) R.string.next_code_copied_more else R.string.next_code_copied), long = true)
+        else toast(if (more) "${field.done}. The other fields are in your notifications." else field.done, long = more)
         dismissPicker()
     }
 
@@ -516,14 +520,14 @@ class VaultCodesActivity : FragmentActivity() {
         return true
     }
 
-    /** Optional fallback (off by default): copy the linked code for a code field Nuvori cannot fill. Returns the code's account name. */
-    private fun copyLinkedCode(entry: VaultEntry): String? {
+    /** Optional fallback (off by default): copy the linked code for a code field Nuvori cannot fill. Returns the code's account name, and whether the next code was copied ([CodeToCopy]). */
+    private fun copyLinkedCode(entry: VaultEntry): Pair<String, Boolean>? {
         if (entry.linkedAuthenticatorId.isEmpty() || !AutofillPreferences.copyLinkedCode(this)) return null
         val authenticator = entries.firstOrNull { it.type == EntryType.AUTHENTICATOR && it.id == entry.linkedAuthenticatorId } ?: return null
         return runCatching {
-            copySensitive("Authenticator code",
-                Totp.code(authenticator.secondaryValue, authenticator.totpAlgorithm, authenticator.totpDigits, authenticator.totpPeriod))
-            authenticator.title.ifBlank { "linked authenticator" }
+            val code = CodeToCopy.at(authenticator.secondaryValue, authenticator.totpAlgorithm, authenticator.totpDigits, authenticator.totpPeriod)
+            copySensitive(CODE_COPY_LABEL, code.value)
+            authenticator.title.ifBlank { "linked authenticator" } to code.isNext
         }.getOrNull()
     }
 
@@ -822,8 +826,11 @@ class VaultCodesActivity : FragmentActivity() {
         confirmedDialogAction: Boolean = false,
         grant: PickerFillGrant = PickerFillGrant.LINKED,
         announce: Boolean = false,
+        waitedForNextCode: Boolean = false,
     ) {
         val request = loginFill ?: return
+        // Another tap during the wait changes nothing; Cancel still closes the picker.
+        if (waitingForNextCode) return
         if (!pickerVisible || !unlocked || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
             !com.privatevault.app.security.trustedFillFocus(hasWindowFocus(), confirmedDialogAction, generated != null)) return
         // A one-time fill writes no link, so nothing later can catch a mistake: it is for a plain login request only,
@@ -877,6 +884,24 @@ class VaultCodesActivity : FragmentActivity() {
             longPasswordFill = entry to { fillLogin(entry, null, null, confirmedDialogAction = true, grant = grant, announce = announce) }
             return
         }
+        // A code about to expire: wait for the next one, then make every check above again and fill it. It is never
+        // filled early, because many pages send a code at once and some sites refuse one before its time.
+        if (request.otp != null && !waitedForNextCode) {
+            val wait = entries.firstOrNull { it.type == EntryType.AUTHENTICATOR && it.id == entry?.linkedAuthenticatorId }
+                ?.let { CodeToCopy.waitBeforeFillMs(System.currentTimeMillis(), it.totpPeriod) } ?: 0L
+            if (wait > 0) {
+                message = null
+                waitingForNextCode = true
+                // Closing the picker, also by locking or leaving it, removes this (dismissPicker).
+                handler.postDelayed({
+                    waitingForNextCode = false
+                    fillLogin(entry, grant = grant, announce = announce, waitedForNextCode = true)
+                    // Still open, for example with the notification shade pulled down: say that nothing was filled.
+                    if (pickerVisible && message == null) message = getString(R.string.next_code_not_filled)
+                }, wait)
+                return
+            }
+        }
         val result = runCatching {
             val presentation = RemoteViews(packageName, R.layout.autofill_suggestion)
             val dataset = Dataset.Builder(presentation)
@@ -918,6 +943,7 @@ class VaultCodesActivity : FragmentActivity() {
         if (request.otp != null) {
             // Single use: this sign-in's code step is done.
             entry?.let { RecentLoginFills.consume(it.id) }
+            if (waitedForNextCode) toast(getString(R.string.next_code_filled), long = true)
         } else if (request.password != null && request.newPasswords.isEmpty() && entry != null && generated == null) {
             // The next sign-in screen usually asks for the linked code: Nuvori offers it there after unlock.
             val codeNext = rememberForCodeStep(entry, request)
@@ -925,7 +951,15 @@ class VaultCodesActivity : FragmentActivity() {
             val copied = copyLinkedCode(entry)
             // AF-4: a fill nobody tapped names the account it used.
             val account = entry.primaryValue.ifBlank { entry.title }
-            if (copied != null) toast(if (announce) getString(R.string.fewer_taps_filled_code_copied, account, copied) else "Login filled. Code for $copied copied.", long = true)
+            if (copied != null) {
+                val (codeAccount, nextCode) = copied
+                toast(when {
+                    nextCode && announce -> getString(R.string.next_code_filled_account, account, codeAccount)
+                    nextCode -> getString(R.string.next_code_login_filled, codeAccount)
+                    announce -> getString(R.string.fewer_taps_filled_code_copied, account, codeAccount)
+                    else -> "Login filled. Code for $codeAccount copied."
+                }, long = true)
+            }
             else if (codeNext) toast(if (announce) getString(R.string.fewer_taps_filled_code_next, account) else "Login filled. If the next screen asks for a code, choose Nuvori there.", long = true)
             else if (announce) toast(getString(R.string.fewer_taps_filled, account))
         } else {
@@ -1150,6 +1184,7 @@ class VaultCodesActivity : FragmentActivity() {
                     } else {
                         UnlockContent(password, { password = it }, submit) { password = ""; authenticate(null) }
                     }
+                    if (unlocked && waitingForNextCode) StatusBanner(StatusKind.PROGRESS, stringResource(R.string.next_code_waiting))
                     if (unlocked) message?.let { StatusBanner(StatusKind.ERROR, it) }
                     TextButton(onClick = ::dismissPicker, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.cancel)) }
                 }

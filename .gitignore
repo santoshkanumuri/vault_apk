@@ -33,6 +33,7 @@ captures/
 !docs/RELEASE-*.md
 !docs/PERSONAL-DEVICE-SYNC.md
 !docs/PUBLISHING.md
+!docs/GOOGLE-PLAY.md
 !docs/WATCH-COMPANION.md
 !docs/RICH-NOTES-PLAN.md
 __pycache__/

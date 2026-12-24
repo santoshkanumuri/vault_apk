@@ -52,7 +52,7 @@
     <string name="devices_layout_1_hour">1 hour</string>
     <string name="devices_layout_n_min">%1$d min</string>
     <string name="devices_layout_wifi_sync">Wi-Fi sync</string>
-    <string name="devices_layout_wifi_sync_info">Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, and in the background, at times your devices agree on. A Windows PC joins only while Nuvori is unlocked on it.\n\nGoogle Drive sync also keeps devices in sync when they aren\'t on the same Wi-Fi.</string>
+    <string name="devices_layout_wifi_sync_info">Nuvori checks your paired devices on Wi-Fi when you open it, save a change or tap Sync now, and in the background, at times your devices agree on. A Windows PC joins while Nuvori is unlocked on it, or also while it\'s locked if you turn that on there.\n\nGoogle Drive sync also keeps devices in sync when they aren\'t on the same Wi-Fi.</string>
     <string name="devices_layout_background_switch">Sync on Wi-Fi in the background</string>
     <string name="devices_layout_background_on">Runs on Wi-Fi your devices used before</string>
     <string name="devices_layout_background_info">Background checks run on Wi-Fi where your devices have synced before, even while your phone is locked. On a new Wi-Fi, open Nuvori or tap Sync now there once. If no device answers for a while, it checks once an hour until you open Nuvori.\n\nWhen this is off, Nuvori checks your devices on Wi-Fi only when you open it, save a change or tap Sync now.</string>

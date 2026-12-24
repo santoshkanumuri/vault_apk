@@ -118,8 +118,8 @@
     <!-- The new master password after a kit unlock (SPEC 5.2) -->
     <string name="recovery_kit_reset_title">Set a new master password</string>
     <string name="recovery_kit_reset_subtitle">Your Recovery Kit opened the vault. Set a new master password to finish. Your items stay hidden until then.</string>
-    <string name="recovery_kit_reset_not_managing">Set a new master password on %1$s first (Settings > Security > Forgot your master password?). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
-    <string name="recovery_kit_reset_not_managing_unnamed">Set a new master password on your managing device first (Settings > Security > Forgot your master password?). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
+    <string name="recovery_kit_reset_not_managing">Set a new master password on %1$s first (Settings > Lock &amp; unlock > Forgot master password). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
+    <string name="recovery_kit_reset_not_managing_unnamed">Set a new master password on your managing device first (Settings > Lock &amp; unlock > Forgot master password). Then open this device with your Recovery Kit again, and it will ask for that password.</string>
     <string name="recovery_kit_reset_not_managing_note">While this screen stays open, it asks for that password as soon as it arrives.</string>
     <string name="recovery_kit_reset_try_again">Try again</string>
     <string name="recovery_kit_reset_lock">Lock</string>

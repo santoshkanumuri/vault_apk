@@ -45,10 +45,10 @@ All screenshots show demo data only.
 
 | Platform | Get it |
 |---|---|
-| Android 10 or newer | [Google Play](https://play.google.com/store/apps/details?id=com.application.private_vault) · [direct APK](downloads/) ([checksums](downloads/SHA256SUMS.txt)) |
-| Wear OS | [Watch APK](downloads/nuvori-v2.1.3-watch.apk?raw=true) · [setup guide](docs/WATCH-COMPANION.md) |
+| Android 10 or newer | [Google Play](https://play.google.com/store/apps/details?id=com.application.private_vault) (latest) · [older APK, 2.3.6](downloads/) ([checksums](downloads/SHA256SUMS.txt)) |
+| Wear OS | In testing. [Older watch APK, 2.1.3](downloads/nuvori-v2.1.3-watch.apk?raw=true) · [setup guide](docs/WATCH-COMPANION.md) |
 | Windows 10 and 11 | [Microsoft Store](https://apps.microsoft.com/detail/9MWN4TC0RWQK) (latest) · [older installer on GitHub](https://github.com/santoshkanumuri/vault_apk_windows/releases/latest) |
-| Chrome, Edge, Brave | [Chrome Web Store](https://chromewebstore.google.com/detail/lpohaakdindhljdhpofnfmggbfllgdil) (needs Nuvori for Windows) |
+| Chrome, Edge, Brave and other Chromium browsers | [Chrome Web Store](https://chromewebstore.google.com/detail/lpohaakdindhljdhpofnfmggbfllgdil) (needs Nuvori for Windows) |
 | Firefox | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/nuvori-password-fill/) (needs Nuvori for Windows) |
 
 Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https://nuvori.santoshkanumuri.com/faq/) · [privacy policy](https://nuvori.santoshkanumuri.com/privacy/)
@@ -56,7 +56,7 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 ## Features
 
 **Everything in one vault**
-- Passwords, credit and debit cards, authenticator codes (TOTP), passkeys (Android 14+), security questions, notes, photos, and your contact and address details.
+- Passwords, credit and debit cards, authenticator codes (TOTP), passkeys (Android 14+), security questions, notes, photos, PINs, other cards such as library cards, and your contact and address details.
 - Groups and folders keep a bank's cards, logins, codes and notes together.
 - Password and passphrase generator. Last 10 passwords per login, and Recently deleted for 30 days.
 
@@ -64,11 +64,11 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 - Fills logins, cards, addresses and authenticator codes in apps and in Chrome, Firefox, Edge, Brave, Samsung Internet and other verified browsers.
 - Offers to save new sign-ups, update a changed password, and stays quiet when a login is already saved.
 - After a sign-in, the next code screen offers that login's authenticator code.
-- Sign-in reminders show which "Continue with Google", GitHub, Microsoft or Apple account you used on a site, as the provider's logo.
+- Sign-in reminders show which "Continue with Google", GitHub, Microsoft or Apple account you used on a site in your PC's browser, as the provider's logo. They come from Nuvori for Windows and its extension, through sync.
 - Quick copy tile, and keyboard suggestions on supported keyboards.
 
 **Sync and backup, on your terms**
-- Sync up to six phones and two Windows PCs over your Wi-Fi, end-to-end encrypted.
+- Sync up to six phones and two Windows PCs over your Wi-Fi, end-to-end encrypted. The Google Play build checks in the background about every 15 minutes; it has no Auto sync, which only the older APK here has.
 - Optional sync and scheduled backups through your own Google Drive. Google stores only encrypted files.
 - Encrypted `.pvault` backups to move to a new phone.
 - Import from Chrome, Firefox, Safari, 1Password, LastPass, Dashlane and Bitwarden, and authenticator codes from Google Authenticator and OneAuth.
@@ -80,7 +80,7 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 
 ## Security notes
 
-There is no password reset: keep your master password and a recent encrypted backup. Nuvori is a personal project and has not had an independent audit. It cannot protect data on a compromised phone. Details: [how the vault is protected](https://nuvori.santoshkanumuri.com/faq/).
+Nobody can reset a forgotten master password for you: keep it safe, make a Recovery Kit, and keep a recent encrypted backup. Nuvori is a personal project and has not had an independent audit. It cannot protect data on a compromised phone. Details: [how the vault is protected](https://nuvori.santoshkanumuri.com/faq/).
 
 ## Build from source
 

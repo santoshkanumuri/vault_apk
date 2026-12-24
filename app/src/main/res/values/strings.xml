@@ -109,7 +109,7 @@
     <string name="master_password">Master password</string>
     <string name="verify_and_connect">Verify and connect</string>
     <string name="check_google_drive_every">Check Google Drive every</string>
-    <string name="your_drive_stores_encrypted_changes_only">Your Drive stores encrypted changes only. On your other devices, connect the same Google account. Changes then sync through Drive whenever a device is unlocked and online.</string>
+    <string name="your_drive_stores_encrypted_changes_only">Your Drive stores encrypted changes only. On your other devices, connect the same Google account. Phones and tablets then sync through Drive when they\'re online. A PC does while Nuvori is unlocked on it.</string>
     <string name="disconnect_google_drive_on_this_device">Disconnect Google Drive on this device?</string>
     <string name="this_device_stops_syncing_through_google">This device stops syncing through Google Drive. Sync over Wi-Fi keeps working. The encrypted files stay in your Drive for your other devices.</string>
     <string name="disconnect">Disconnect</string>
@@ -597,7 +597,7 @@
     <string name="on_by_default_payment_forms_in_apps_and">On by default. Payment forms in apps and supported browsers show \"Unlock to fill a card\". After you unlock, you pick a card, and Nuvori fills its number, name and expiry. The security code fills only while its switch is on, and needs your fingerprint if Nuvori was unlocked over a minute ago.</string>
     <string name="on_by_default_address_and_contact_forms">On by default. Address and contact forms show \"Unlock to fill your details\". After you unlock, you choose which saved details to fill. The suggestion itself shows none of your details.</string>
     <string name="offer_saved_details_without_vault_unlock">Offer saved details without vault unlock</string>
-    <string name="off_by_default_when_on_email_phone_name">Off by default. When on, email, phone, name and address profiles get a separate device-encrypted copy, and forms fill them without unlocking. When off, Nuvori asks you to unlock first. Profiles sync through the vault, then the copy refreshes here after this device unlocks.</string>
+    <string name="off_by_default_when_on_email_phone_name">Off by default. When on, email, phone, name, birth date and address profiles get a separate device-encrypted copy, and forms fill them without unlocking. When off, Nuvori asks you to unlock first. Profiles sync through the vault, then the copy refreshes here after this device unlocks.</string>
     <string name="anyone_using_your_unlocked_phone_can_cho">Anyone using your unlocked phone can choose these details without the vault password. Passwords and authenticator codes still require unlock.</string>
     <string name="browsers_and_in_app_pages">Browsers and in-app pages</string>
     <string name="open_browser_autofill_settings">Open browser autofill settings</string>

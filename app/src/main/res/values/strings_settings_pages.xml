@@ -56,7 +56,7 @@
     <string name="pages_cards_info">Payment forms in apps and supported browsers show \"Unlock to fill a card\". After you unlock, you pick a card, and Nuvori fills its number, name and expiry. The security code fills only while its switch is on, and needs your fingerprint if Nuvori was unlocked over a minute ago.</string>
     <string name="pages_contact_supporting">Address and contact forms</string>
     <string name="pages_contact_info">Address and contact forms show \"Unlock to fill your details\". After you unlock, you choose which saved details to fill. The suggestion itself shows none of your details.</string>
-    <string name="pages_without_unlock_info">When on, email, phone, name and address profiles get a separate device-encrypted copy, and forms fill them without unlocking. When off, Nuvori asks you to unlock first.\n\nProfiles sync through the vault, then the copy refreshes here after this device unlocks.</string>
+    <string name="pages_without_unlock_info">When on, email, phone, name, birth date and address profiles get a separate device-encrypted copy, and forms fill them without unlocking. When off, Nuvori asks you to unlock first.\n\nProfiles sync through the vault, then the copy refreshes here after this device unlocks.</string>
     <string name="pages_nfc_supporting">Scan a card\'s number by tapping it</string>
     <string name="pages_nfc_info">When on, tap the NFC icon in the Card label field and hold the card to the phone to read its number. Nuvori never reads the security code and makes no payments.</string>
     <string name="pages_nfc_no_reader">This phone has no NFC reader. You can still enter cards manually.</string>

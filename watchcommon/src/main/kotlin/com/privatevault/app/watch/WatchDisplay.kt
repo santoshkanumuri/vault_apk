@@ -8,8 +8,6 @@ enum class CodeUrgency { CALM, SOON, EXPIRING }
 
 /** Display rules for codes on small screens. Pure functions so they run in plain JVM tests. */
 object WatchDisplay {
-    /** Above this many accounts the watch opens a letter index first; smaller lists open straight to the codes. */
-    const val DIRECT_LIST_LIMIT = 8
     /** In the last seconds of a period the next code is shown too, so a slow typist is not caught out. */
     const val NEXT_CODE_SECONDS = 10
     const val RECENT_LIMIT = 4

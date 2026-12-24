@@ -65,6 +65,12 @@ dependencies {
     implementation("androidx.wear.compose:compose-foundation:1.4.1")
     implementation("androidx.wear.compose:compose-material:1.4.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
+    // The Tile, the watch face shortcut, and "Open on phone".
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout:1.4.2")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.3.0")
+    implementation("androidx.wear:wear-remote-interactions:1.2.0")
     debugImplementation("androidx.compose.ui:ui-tooling:1.7.5")
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.5")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

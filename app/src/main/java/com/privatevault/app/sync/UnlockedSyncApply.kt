@@ -44,12 +44,13 @@ internal object UnlockedSyncApply {
     private suspend fun republishWatchLater(context: Context, database: VaultDatabase, vaultKey: ByteArray) {
         val settings = runCatching { database.dao().settings() }.getOrNull() ?: return
         if (!settings.watchSyncEnabled) return
+        val turn = com.privatevault.app.watch.WatchSyncPublisher.nextTurn()
         // Logins too: a linked login gives a code its logo on the watch. Only codes are sent.
         val accounts = runCatching { database.dao().loginAndCodeEntries() }.getOrNull() ?: return
         val key = vaultKey.copyOf()
         scope.launch {
             try {
-                if (com.privatevault.app.watch.WatchSyncPublisher(context).publish(settings.vaultId, key, accounts))
+                if (com.privatevault.app.watch.WatchSyncPublisher(context).publish(settings.vaultId, key, accounts, turn))
                     context.getSharedPreferences("vault_preferences", Context.MODE_PRIVATE).edit()
                         .putLong("watch_last_sent_at", System.currentTimeMillis()).apply()
             } catch (_: Exception) { }

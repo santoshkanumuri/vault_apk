@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Above a long list: opens the letters. Then the letters' title, and what a screen reader says for "#". -->
+    <string name="watch_find">Find</string>
+    <string name="watch_jump_to">Jump to</string>
+    <string name="watch_other_letters">Numbers and other letters</string>
+
+    <!-- The open code. The next code shows in the last 10 seconds. -->
+    <string name="watch_seconds">%1$d s left</string>
+    <string name="watch_next_code">Next %1$s</string>
+    <string name="watch_code_spoken">Code %1$s</string>
+    <string name="copy_code">Copy code</string>
+    <string name="watch_copy">Copy</string>
+    <string name="watch_copied">Copied</string>
+    <!-- Copied with under 1.5 seconds left, so the copy still works when it is pasted. -->
+    <string name="watch_copied_next">Next code copied</string>
+    <string name="watch_copied_next_why">The current one was expiring.</string>
+
+    <!-- How new the codes are. The first two stand above the list and open Nuvori on the phone. -->
+    <string name="watch_waiting">Unlock Nuvori on your phone to update</string>
+    <string name="watch_waiting_no_answer">Your phone didn\'t answer. Unlock Nuvori there.</string>
+    <string name="watch_old_copy">These codes are from %1$s</string>
+    <string name="watch_up_to_date">Up to date with your phone</string>
+    <string name="watch_codes_from">Codes from %1$s</string>
+
+    <!-- Nothing to show: a title, a short reason and one button. -->
+    <string name="watch_connect">Connect your phone</string>
+    <string name="watch_connect_where">In Nuvori on your phone, open Settings, then Watch.</string>
+    <string name="watch_open_on_phone">Open on phone</string>
+    <string name="watch_look_at_phone">Continue on your phone.</string>
+    <string name="watch_phone_no_answer">Your phone didn\'t answer. Open Nuvori there, then Settings and Watch.</string>
+    <string name="watch_add_lock">Add a screen lock</string>
+    <string name="watch_add_lock_why">Codes need a PIN or pattern.</string>
+    <string name="watch_open_settings">Open settings</string>
+    <string name="watch_locked">Watch is locked</string>
+    <string name="watch_unlock">Unlock</string>
+    <string name="watch_no_codes">No codes yet</string>
+    <string name="watch_no_codes_yet">Codes you add on your phone show up here.</string>
+
+    <!-- The Tile. It shows two names, never a code or an account. -->
+    <string name="watch_tile_name">Your codes</string>
+    <string name="watch_tile_about">Opens one of your top two codes</string>
+    <!-- What a screen reader says for a code on the Tile. -->
+    <string name="watch_tile_row">Open the code for %1$s</string>
+    <string name="watch_tile_all">All codes</string>
+    <string name="watch_tile_open">Open</string>
+    <string name="watch_tile_locked">Unlock your watch to pick a code</string>
+    <string name="watch_tile_empty">Open Nuvori to set up codes</string>
+
+    <!-- The watch face shortcut. -->
+    <string name="watch_shortcut_name">Open codes</string>
+    <string name="watch_shortcut_text">Codes</string>
+</resources>

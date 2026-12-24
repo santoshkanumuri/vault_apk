@@ -11,5 +11,7 @@ class VaultApplication : Application() {
         com.privatevault.app.backup.DriveBackupCheck.sweepLeftovers(this)
         // Paused sync no longer posts a notification. Remove one that an older version left behind.
         com.privatevault.app.sync.LanSyncService.clearLegacyNotifications(this)
+        // A change from another device that waits for unlock: the watch says so.
+        com.privatevault.app.watch.WatchWaiting.start(this)
     }
 }

@@ -339,6 +339,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val watchSyncPublisher = com.privatevault.app.watch.WatchSyncPublisher(application)
     private var lastWatchAccounts: List<com.privatevault.app.watch.WatchAccount>? = null
     private var watchPublishJob: Job? = null
+    private var watchSends = 0L
+    /** While Connect runs, a refresh neither sends nor takes anything back. */
+    private var watchConnecting = false
+    private val watchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val _watchConnection = MutableStateFlow(com.privatevault.app.watch.WatchConnection(null, 0L))
     val watchConnection = _watchConnection.asStateFlow()
     private var preparedRestore: com.privatevault.app.backup.PreparedRestore? = null
@@ -768,15 +772,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Accent and background ids. Device-only copy; see [com.privatevault.app.appearance.AppearanceStore]. */
     internal val appearance = com.privatevault.app.appearance.AppearanceStore.flow(application)
-    // The watch follows the vault accent while watch sync is on and the vault is unlocked. Colors are not secret.
+    // The watch follows the vault accent and background while watch sync is on and the vault is unlocked. Colors are not secret.
     private val watchAppearanceJob = viewModelScope.launch {
         kotlinx.coroutines.flow.combine(
-            appearance.map { it.appearance.accent },
+            appearance.map { it.appearance },
             _securitySettings.map { it.watchSyncEnabled },
             _status.map { it is VaultStatus.Unlocked },
-        ) { accent, enabled, unlocked -> accent.takeIf { enabled && unlocked } }
+        ) { colors, enabled, unlocked -> colors.takeIf { enabled && unlocked } }
             .filterNotNull().distinctUntilChanged()
-            .collect { accent -> runCatching { watchSyncPublisher.publishAppearance(accent) } }
+            .collect { colors -> runCatching { watchSyncPublisher.publishAppearance(colors.accent, colors.surface) } }
+    }
+
+    // An open vault applies waiting changes itself, so only a locked one has news for the watch.
+    private val watchWaitingJob = viewModelScope.launch {
+        _status.collect { com.privatevault.app.watch.WatchWaiting.vaultOpen = it is VaultStatus.Unlocked }
     }
 
     /** Applies at once on this device, then [publishAppearance] shares it with the sync group when the group allows it. */
@@ -995,22 +1004,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         watchPublishJob?.cancel()
         val db = requireNotNull(database)
         val key = requireNotNull(sessionKey).copyOf()
+        watchConnecting = true
         try {
             val current = requireNotNull(db.dao().settings())
-            val accounts = db.dao().authenticatorEntries()
             // Logins too: a linked login gives a code its logo on the watch. Only codes are sent.
-            val delivered = watchSyncPublisher.pair(current.vaultId, key, db.dao().loginAndCodeEntries(), appearance.value.appearance.accent)
+            val entries = db.dao().loginAndCodeEntries()
+            val delivered = watchSyncPublisher.pair(current.vaultId, key, entries,
+                appearance.value.appearance.let { it.accent to it.surface })
+            val accounts = watchSyncPublisher.accountsFor(entries)
             if (database !== db || _status.value !is VaultStatus.Unlocked) return@securedLaunch
             val updated = current.copy(watchSyncEnabled = true)
             db.dao().saveSettings(updated)
             _securitySettings.value = updated
-            lastWatchAccounts = accounts.map(::watchAccount)
+            lastWatchAccounts = accounts
             recordWatchSent()
+            watchConnecting = false
             refresh()
-            refreshWatchConnection()
             if (delivered) notify("Codes saved on the watch.", StatusKind.SUCCESS)
             else notify("Watch paired. Codes are queued; open Nuvori on the watch to receive them.", StatusKind.INFO)
-        } finally { key.fill(0) }
+        } finally { watchConnecting = false; key.fill(0) }
     }
 
     fun removeWatchCodes() = securedLaunch("Couldn't remove the watch codes.") {
@@ -1038,20 +1050,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         preferences.edit().putLong("watch_last_sent_at", now).apply()
         _watchConnection.value = _watchConnection.value.copy(lastSentAt = now)
+        refreshWatchConnection()
     }
 
     fun refreshWatchConnection() {
         viewModelScope.launch {
             val names = watchSyncPublisher.connectedWatches()
+            val (delivery, arrivedAt) = watchSyncPublisher.delivery()
             _watchConnection.value = com.privatevault.app.watch.WatchConnection(names, preferences.getLong("watch_last_sent_at", 0L),
-                watchSyncPublisher.usesLegacyKey())
+                watchSyncPublisher.usesLegacyKey(), delivery, arrivedAt)
         }
     }
 
-    private fun watchAccount(entry: VaultEntry) = com.privatevault.app.watch.WatchAccount(
-        entry.id, entry.title, entry.primaryValue, entry.secondaryValue,
-        entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod, favorite = entry.favorite.takeIf { it },
-    )
+    /** Keeps the Watch page true while it's open: it changes when the watch confirms a copy. */
+    suspend fun followWatch() {
+        refreshWatchConnection()
+        runCatching { watchSyncPublisher.answers().collect { refreshWatchConnection() } }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
 
     private fun updateSecuritySettings(background: Long?, inactivity: Long?, master: Long?) {
         if (background != null) require(background in com.privatevault.app.security.backgroundTimeouts)
@@ -3967,6 +3983,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { notify("Autofill details could not be updated on this device.", StatusKind.WARNING) }
         _groups.value = groups
         _loaded.value = true
+        // Before the other devices' part below, which can fail on its own: the watch gets the change either way.
+        sendToWatch()
         _pairedDevices.value = paired
         _localSyncDevice.value = members.firstOrNull { it.deviceId == self }
         _canRemoveOnlyPeer.value = canRemoveOnlyPeer
@@ -4003,28 +4021,68 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     .onFailure { notify("Open Devices & sync to resume automatic sync.", StatusKind.WARNING) }
             }
         }
-        val current = _entries.value.map { it.entry }.filter { it.type == com.privatevault.app.data.EntryType.AUTHENTICATOR }
-        val watchAccounts = current.map(::watchAccount)
-        if (_securitySettings.value.watchSyncEnabled && watchAccounts != lastWatchAccounts) {
-            lastWatchAccounts = watchAccounts
-            watchPublishJob?.cancel()
-            val activeDatabase = database
-            val key = sessionKey?.copyOf() ?: return
-            // Logins too, for the codes' logos on the watch (codeIconSites).
-            val withLogins = _entries.value.map { it.entry }.filter { it.type == com.privatevault.app.data.EntryType.PASSWORD } + current
-            watchPublishJob = viewModelScope.launch {
-                try {
-                    if (database === activeDatabase && _status.value is VaultStatus.Unlocked) {
-                        if (watchSyncPublisher.publish(_securitySettings.value.vaultId, key, withLogins)) recordWatchSent()
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    if (database === activeDatabase && _status.value is VaultStatus.Unlocked)
-                        notify("Watch sync did not complete. Reconnect the watch and tap Sync codes.", StatusKind.WARNING)
-                    lastWatchAccounts = null
-                } finally { key.fill(0) }
+    }
+
+    /**
+     * Sends the codes to the watch when it would show something new: a code, a name, a favorite, the most used order
+     * or a logo. One send at a time, and only the newest of those that wait. It isn't tied to this screen: a lock or
+     * closing Nuvori right after a change doesn't stop the send, which then wipes its key and forgets the codes.
+     */
+    private fun sendToWatch() {
+        if (watchConnecting) return
+        if (!_securitySettings.value.watchSyncEnabled) {
+            // Off without "Remove codes", such as after joining a group: this phone no longer speaks for the watch's copy.
+            watchScope.launch { runCatching { watchSyncPublisher.forgetStatus() } }
+            return
+        }
+        val activeDatabase = database ?: return
+        val key = sessionKey?.copyOf() ?: return
+        val vaultId = _securitySettings.value.vaultId
+        val turn = com.privatevault.app.watch.WatchSyncPublisher.nextTurn()
+        // Logins too, for the codes' logos on the watch (codeIconSites), but not their passwords.
+        val shown = _entries.value.mapNotNull { row ->
+            when (row.entry.type) {
+                com.privatevault.app.data.EntryType.AUTHENTICATOR -> row.entry
+                com.privatevault.app.data.EntryType.PASSWORD -> row.entry.copy(secondaryValue = "")
+                else -> null
             }
+        }
+        val otherIds = _entries.value.mapNotNull { row ->
+            row.entry.id.takeIf { row.entry.type != com.privatevault.app.data.EntryType.AUTHENTICATOR }
+        } + _pins.value.map { it.id }
+        val before = watchPublishJob
+        val mine = ++watchSends
+        // A locked vault is still this one; another database means that it was replaced.
+        fun sameVault() = database === activeDatabase || database == null
+        fun open() = database === activeDatabase && _status.value is VaultStatus.Unlocked
+        watchPublishJob = watchScope.launch {
+            try {
+                before?.join()
+                if (mine != watchSends || !sameVault()) return@launch
+                val accounts = watchSyncPublisher.accountsFor(shown)
+                if (!sameVault()) return@launch
+                watchSyncPublisher.keepOtherIds(otherIds)
+                if (open() && accounts == lastWatchAccounts) {
+                    // A change that waited may have left the codes as they were: nothing waits now.
+                    watchSyncPublisher.publishWaiting(false)
+                    return@launch
+                }
+                // Known again only once it went out, so a failed send is repeated by the next refresh.
+                lastWatchAccounts = null
+                val sent = watchSyncPublisher.publishAccounts(vaultId, key, accounts, turn)
+                // Not after a lock: the list holds the setup keys.
+                if (sent && open()) {
+                    lastWatchAccounts = accounts
+                    recordWatchSent()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (open()) {
+                    refreshWatchConnection()
+                    notify("Watch sync did not complete. Reconnect the watch and tap Sync codes.", StatusKind.WARNING)
+                }
+            } finally { key.fill(0) }
         }
     }
 
@@ -4710,6 +4768,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        com.privatevault.app.watch.WatchWaiting.vaultOpen = false
         incomingSyncJob?.cancel()
         cloudSyncJob?.cancel()
         driveBackupJob?.cancel()

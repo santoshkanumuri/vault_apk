@@ -74,7 +74,8 @@ import kotlinx.coroutines.launch
 internal enum class WatchLock { NO_SCREEN_LOCK, LOCKED, OPEN }
 
 /**
- * Everything the screens show. [made] is when the phone made this copy, such as "Dec 12" or "9:12 AM", and [arrived] the
+ * Everything the screens show. [connected] is false when no phone vouches for the copy: an older phone, or one that
+ * removed its codes from this watch. [made] is when the phone made this copy, such as "Dec 12" or "9:12 AM", and [arrived] the
  * whole line for a phone that doesn't say, such as "Synced 3 h ago".
  */
 internal data class WatchUi(
@@ -82,6 +83,7 @@ internal data class WatchUi(
     val snapshot: WatchSnapshot? = null,
     val recentIds: List<String> = emptyList(),
     val freshness: WatchFreshness = WatchFreshness.ARRIVED,
+    val connected: Boolean = false,
     val made: String = "",
     val arrived: String = "",
 )
@@ -149,15 +151,18 @@ private fun WatchCodeList(rows: List<WatchRow>, state: ScalingLazyListState, ui:
     find: () -> Unit, open: (WatchAccount) -> Unit) {
     val colors = LocalWatchColors.current
     val scope = rememberCoroutineScope()
+    var silent by remember(ui.freshness) { mutableStateOf(false) }
     val passing = rememberPassingLetter(state, rows, if (notice) 1 else 0)
     Box(Modifier.fillMaxSize()) {
         WatchList(state, Modifier.testTag("codeList")) {
             if (notice) item(key = "notice") {
                 val waiting = ui.freshness == WatchFreshness.WAITING
-                WatchPill({ scope.launch { actions.openPhone(false) } }, WatchColors.notice, leading = {
+                // An old copy is only said while the phone is out of reach, so there is nothing to open.
+                val openPhone = { scope.launch { silent = !actions.openPhone(false) }; Unit }
+                WatchPill(openPhone.takeIf { waiting }, WatchColors.notice, leading = {
                     WatchIcon(painterResource(if (waiting) R.drawable.ic_watch_phone else R.drawable.ic_watch_clock), 22.dp, WatchColors.onNotice)
                 }) {
-                    Text(if (waiting) stringResource(R.string.watch_waiting) else stringResource(R.string.watch_old_copy, ui.made),
+                    Text(if (waiting) stringResource(if (silent) R.string.watch_waiting_no_answer else R.string.watch_waiting) else stringResource(R.string.watch_old_copy, ui.made),
                         fontSize = 13.sp, color = WatchColors.onNotice)
                 }
             }
@@ -318,7 +323,9 @@ private fun WatchCode(account: WatchAccount, copy: (WatchAccount) -> Boolean?) {
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.12f))) {
         Box(Modifier.fillMaxSize().background(Color.Black).testTag("codeDetail")
             .clickable(onClickLabel = stringResource(R.string.copy_code), role = Role.Button) {
-                copy(account)?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); copied = Copied(it) }
+                // A second tap takes the message away, so a brush of the screen doesn't keep the digits hidden.
+                if (copied != null) copied = null
+                else copy(account)?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); copied = Copied(it) }
             }, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(progress = remaining.toFloat() / account.period, indicatorColor = colors.countdown(remaining),
                 trackColor = colors.track, strokeWidth = 6.dp, startAngle = 270f,
@@ -386,7 +393,9 @@ private fun WatchMessage(ui: WatchUi, actions: WatchActions) {
     val colors = LocalWatchColors.current
     val scope = rememberCoroutineScope()
     var phone by remember { mutableStateOf<Int?>(null) }
-    val connect = ui.lock == WatchLock.OPEN && ui.snapshot == null
+    val connect = ui.lock == WatchLock.OPEN && (ui.snapshot == null || !ui.connected)
+    // The button counts most: a small screen or large text gives it the picture's place.
+    val roomy = watchHeight() >= 210.dp && LocalDensity.current.fontScale <= 1.1f
     val title = when {
         ui.lock == WatchLock.NO_SCREEN_LOCK -> R.string.watch_add_lock
         ui.lock == WatchLock.LOCKED -> R.string.watch_locked
@@ -400,7 +409,7 @@ private fun WatchMessage(ui: WatchUi, actions: WatchActions) {
         else -> R.string.watch_no_codes_yet
     }
     WatchList(rememberScalingLazyListState(initialCenterItemIndex = 0), Modifier.testTag("message")) {
-        item(key = "icon") {
+        if (roomy || ui.lock == WatchLock.OPEN && !connect) item(key = "icon") {
             if (connect) Image(painterResource(R.drawable.nuvori_logo_transparent), contentDescription = null, modifier = Modifier.size(38.dp))
             else Box(Modifier.size(40.dp).clip(CircleShape).background(colors.container), contentAlignment = Alignment.Center) {
                 WatchIcon(painterResource(if (ui.lock == WatchLock.OPEN) R.drawable.ic_watch_plus else R.drawable.ic_watch_codes), 22.dp,

@@ -40,6 +40,8 @@ internal object PhoneLink {
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(if (toConnect) "nuvori://watch" else "nuvori://open"))
                 .addCategory(Intent.CATEGORY_BROWSABLE)
+                // Both apps share one package name. Another app on the phone that claims these links isn't asked.
+                .setPackage(context.packageName)
             RemoteActivityHelper(context).startRemoteActivity(intent, paired).get(10, TimeUnit.SECONDS)
         }.isSuccess
     }

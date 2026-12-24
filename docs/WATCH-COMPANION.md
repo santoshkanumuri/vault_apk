@@ -30,11 +30,11 @@ A tap opens a code as wide as the screen allows, with the time left around the e
 
 The **Tile** shows the first two names of that list with their logos. It never shows a code, a setup key or an account. Drawn while the watch is locked it shows no names either, but the watch may keep showing a picture from before the lock. The **watch face shortcut** is a lock that opens the list. It never changes and never runs in the background.
 
-Without a pairing, **Open on phone** opens **Settings > Watch codes** on the phone. It uses `nuvori://watch` (`nuvori://open` only brings Nuvori to the front). Any app or website can open these links, so `WatchLinkActivity` takes nothing from them, and a locked vault still asks for its password.
+Without a pairing, **Open on phone** opens **Settings > Watch codes** on the phone. It uses `nuvori://watch` (`nuvori://open` only brings Nuvori to the front). Any app or website can open these links, so `WatchLinkActivity` takes nothing from them, forgets the request after 5 minutes, and a locked vault still asks for its password.
 
 ## Staying in sync
 
-The phone sends the codes after each change that the watch would show, and after each unlock when something is new. Closing Nuvori right after a change doesn't stop a send that has started. Nothing polls.
+The phone sends the codes after each change that the watch would show, and once after each unlock. Closing Nuvori right after a change doesn't stop a send that has started. Nothing polls.
 
 Beside the encrypted snapshot there are two small plain items. Neither holds a name, a code or a key, and older versions ignore both paths:
 

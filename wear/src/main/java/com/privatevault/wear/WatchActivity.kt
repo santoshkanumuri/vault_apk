@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.WindowManager
@@ -31,6 +32,8 @@ import com.privatevault.app.watch.WatchFreshness
 import com.privatevault.app.watch.WatchItem
 import com.privatevault.app.watch.WatchItems
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -41,8 +44,10 @@ class WatchActivity : ComponentActivity() {
     private var colors by mutableStateOf<Pair<String?, String?>>(null to null)
     /** The code a tap on the Tile asked for, until the list has loaded. */
     private var startId by mutableStateOf<String?>(null)
+    private var startAt = 0L
     /** Whether the paired phone is in reach; null until this opening of the app has asked. */
     private var phoneNear: Boolean? = null
+    private var lockCheck: Job? = null
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { reload() }
     }
@@ -51,7 +56,7 @@ class WatchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         store = WatchStore.get(this)
-        if (savedInstanceState == null) startId = intent?.getStringExtra(EXTRA_CODE_ID)
+        if (savedInstanceState == null) start(intent)
         val actions = WatchActions(opened = ::markUsed, copy = ::copyCode, unlock = ::unlock, openLockSettings = ::openLockSettings,
             openPhone = { toConnect -> PhoneLink.open(this, store.pairedNode(), toConnect) })
         setContent {
@@ -62,7 +67,12 @@ class WatchActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        startId = intent.getStringExtra(EXTRA_CODE_ID)
+        start(intent)
+    }
+
+    private fun start(intent: Intent?) {
+        startId = intent?.getStringExtra(EXTRA_CODE_ID)
+        startAt = SystemClock.elapsedRealtime()
     }
 
     override fun onStart() {
@@ -75,31 +85,49 @@ class WatchActivity : ComponentActivity() {
         super.onResume()
         reload()
         lifecycleScope.launch {
-            val near = withContext(Dispatchers.IO) {
-                runCatching {
-                    val items = Tasks.await(Wearable.getDataClient(this@WatchActivity).dataItems, 10, TimeUnit.SECONDS)
-                    try {
-                        val waiting = items.map { WatchItem(it.uri.host, it.uri.path, it.data) }
-                        val paired = store.pairedNode()
-                        WatchItems.applySnapshots(waiting, paired, store::apply)
-                        store.setStatus(WatchItems.status(waiting, paired))
-                        // A queued appearance item. No item means the phone removed it, so the defaults apply.
-                        store.setAppearance(WatchItems.accent(waiting, paired), WatchItems.surface(waiting, paired))
-                    } finally { items.release() }
-                }
+            // First, because it is quick and decides whether an old copy is worth a warning.
+            phoneNear = withContext(Dispatchers.IO) { PhoneLink.isNear(this@WatchActivity, store.pairedNode()) }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reload()
+            withContext(Dispatchers.IO) {
+                runCatching { store.delivering(::takeWaiting) }
                 PhoneLink.confirm(this@WatchActivity)
                 WatchTile.update(this@WatchActivity)
-                PhoneLink.isNear(this@WatchActivity, store.pairedNode())
             }
-            phoneNear = near
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reload()
         }
+        lockCheck = lifecycleScope.launch {
+            // Some watches lock off the wrist without leaving the app: the codes go within a second.
+            while (true) {
+                delay(1_000)
+                if (ui.lock == WatchLock.OPEN && (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked) reload()
+            }
+        }
+    }
+
+    override fun onPause() {
+        lockCheck?.cancel()
+        super.onPause()
+    }
+
+    /** Applies what the phone sent while this watch couldn't listen. */
+    private fun takeWaiting() {
+        val items = Tasks.await(Wearable.getDataClient(this).dataItems, 10, TimeUnit.SECONDS)
+        try {
+            val waiting = items.map { WatchItem(it.uri.host, it.uri.path, it.data) }
+            val paired = store.pairedNode()
+            WatchItems.applySnapshots(waiting, paired, store::apply)
+            store.setStatus(WatchItems.status(waiting, paired))
+            // A queued appearance item. No item means the phone removed it, so the defaults apply.
+            store.setAppearance(WatchItems.accent(waiting, paired), WatchItems.surface(waiting, paired))
+        } finally { items.release() }
     }
 
     override fun onStop() {
         unregisterReceiver(updateReceiver)
         ui = WatchUi(WatchLock.LOCKED)
         phoneNear = null
+        // Its two names follow the codes opened just now.
+        WatchTile.update(this)
         super.onStop()
     }
 
@@ -111,11 +139,13 @@ class WatchActivity : ComponentActivity() {
             else -> WatchLock.OPEN
         }
         colors = store.accent() to store.surface()
+        // The code asked for on a locked watch opens after its PIN, not at some later opening.
+        if (startId != null && SystemClock.elapsedRealtime() - startAt > START_WITHIN_MS) startId = null
         ui = if (lock != WatchLock.OPEN) WatchUi(lock) else {
             val now = System.currentTimeMillis()
             val status = store.status()
             WatchUi(lock, store.read(), store.recentIds(), WatchFreshness.of(now, status, store.digest(), phoneNear),
-                made = status?.let { madeAt(now, it.made) }.orEmpty(), arrived = WatchDisplay.syncedLabel(now, store.syncedAt()).orEmpty())
+                connected = status != null, made = status?.let { madeAt(now, it.made) }.orEmpty(), arrived = WatchDisplay.syncedLabel(now, store.syncedAt()).orEmpty())
         }
     }
 
@@ -162,6 +192,7 @@ class WatchActivity : ComponentActivity() {
     companion object {
         /** The id of the code to open, from the Tile. It opens nothing on a locked watch, and an unknown id is ignored. */
         const val EXTRA_CODE_ID = "code"
+        private const val START_WITHIN_MS = 60_000L
     }
 }
 

@@ -45,6 +45,8 @@ class WatchLinkTest {
         assertEquals("near and nothing waiting: a quiet week isn't an old copy", WatchFreshness.CURRENT, of(old, a, true))
         assertEquals(WatchFreshness.WAITING, of(old.copy(waiting = true), a, true))
         assertEquals(WatchFreshness.WAITING, of(fresh.copy(waiting = true), a, false))
+        assertEquals("a status about another copy says nothing", WatchFreshness.ARRIVED, of(fresh.copy(waiting = true), b, true))
+        assertEquals("no warning before the phone was asked", WatchFreshness.DATED, of(old, a, null))
         assertEquals("an older phone", WatchFreshness.ARRIVED, of(null, a, true))
         assertEquals("about another copy", WatchFreshness.ARRIVED, of(fresh, b, true))
         assertEquals("the phone's clock is ahead", WatchFreshness.DATED, of(fresh.copy(made = now + day), a, false))
@@ -57,7 +59,7 @@ class WatchLinkTest {
         assertEquals(WatchDelivery.UNCONFIRMED, WatchDelivery.of(null, WatchAck(a, 1, true)))
         assertEquals("erased, then a lock was added", WatchDelivery.RECONNECT, WatchDelivery.of(a, WatchAck("", 0, true)))
         assertEquals(WatchDelivery.ERASED, WatchDelivery.of(a, WatchAck("", 0, false)))
-        assertEquals(WatchDelivery.HIDDEN, WatchDelivery.of(a, WatchAck(a, 1, false)))
+        assertEquals("erased with the next copy", WatchDelivery.ERASED, WatchDelivery.of(a, WatchAck(a, 1, false)))
     }
 
     @Test fun anAnswerLeftByAnotherWatchDoesNotHideTheOneAboutTheLastCopy() {

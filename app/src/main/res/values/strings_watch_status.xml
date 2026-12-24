@@ -11,7 +11,6 @@
     <string name="watch_status_has_from">The ones it has arrived %1$s.</string>
     <string name="watch_status_no_lock">Your watch has no screen lock</string>
     <string name="watch_status_erased">It removed its codes. Add a lock on the watch, then tap Connect.</string>
-    <string name="watch_status_hidden">Its codes stay hidden until you add a lock on the watch.</string>
     <string name="watch_status_reconnect">Connect your watch again</string>
     <string name="watch_status_reconnect_why">It has no codes now. Tap Connect with the watch near this phone.</string>
     <!-- "How watch sync works" (i). -->

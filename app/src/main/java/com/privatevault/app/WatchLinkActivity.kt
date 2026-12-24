@@ -3,6 +3,7 @@ package com.privatevault.app
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,8 +12,15 @@ import kotlinx.coroutines.flow.asStateFlow
 internal object WatchSettingsRequest {
     private val pending = MutableStateFlow(false)
     val requested: StateFlow<Boolean> = pending.asStateFlow()
-    fun request() { pending.value = true }
-    fun consume() { pending.value = false }
+    private var askedAt = 0L
+
+    fun request() { askedAt = SystemClock.elapsedRealtime(); pending.value = true }
+
+    /** False for a request that waited over 5 minutes for the unlock: nobody expects the page then. */
+    fun consume(): Boolean {
+        pending.value = false
+        return SystemClock.elapsedRealtime() - askedAt <= 5 * 60_000L
+    }
 }
 
 /**
@@ -29,7 +37,8 @@ class WatchLinkActivity : Activity() {
         finish()
     }
 
-    // No action, so MainActivity keeps the page it shows.
+    // As the launcher does, so Nuvori keeps the page it shows and a later tap on its icon finds the same screen.
     private fun openNuvori() = startActivity(Intent(this, MainActivity::class.java)
+        .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 }

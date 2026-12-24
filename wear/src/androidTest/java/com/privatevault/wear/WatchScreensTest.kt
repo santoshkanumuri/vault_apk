@@ -1,6 +1,10 @@
 package com.privatevault.wear
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -129,13 +133,36 @@ class WatchScreensTest {
         assertEquals(false, toConnect)
     }
 
+    @Test fun anOldCopyIsSaidWithoutAButton() {
+        show(open(short).copy(freshness = WatchFreshness.OLD, made = "Dec 12"))
+        compose.onNodeWithText("These codes are from Dec 12").assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    @Test fun anEmptyVaultAndRemovedCodesReadDifferently() {
+        var ui by mutableStateOf(open(emptyList()))
+        compose.setContent { WatchTheme { WatchApp(ui, WatchActions()) } }
+        compose.onNodeWithText("No codes yet").assertExists()
+        ui = ui.copy(connected = false)
+        compose.onNodeWithText("Connect your phone").assertExists()
+    }
+
+    @Test fun aSecondTapTakesCopiedAwayAndCopiesOnce() {
+        compose.mainClock.autoAdvance = false
+        var copies = 0
+        show(open(short), WatchActions(copy = { copies++; false }), startId = "a")
+        compose.mainClock.advanceTimeBy(500)
+        repeat(2) { compose.onNodeWithTag("codeDetail").performClick(); compose.mainClock.advanceTimeBy(100) }
+        compose.onNodeWithTag("copied").assertDoesNotExist()
+        assertEquals(1, copies)
+    }
+
     @Test fun theEndOfTheListSaysHowNewTheCodesAre() {
         show(open(short).copy(freshness = WatchFreshness.DATED, made = "9:12 AM"))
         compose.onNodeWithTag("codeList").performScrollToNode(hasText("Codes from 9:12 AM"))
         compose.onNodeWithText("Codes from 9:12 AM").assertExists()
     }
 
-    private fun open(accounts: List<WatchAccount>) = WatchUi(WatchLock.OPEN, WatchSnapshot("sample", accounts), freshness = WatchFreshness.CURRENT)
+    private fun open(accounts: List<WatchAccount>) = WatchUi(WatchLock.OPEN, WatchSnapshot("sample", accounts), freshness = WatchFreshness.CURRENT, connected = true)
 
     private fun show(ui: WatchUi, actions: WatchActions = WatchActions(), startId: String? = null) =
         compose.setContent { WatchTheme { WatchApp(ui, actions, startId) } }

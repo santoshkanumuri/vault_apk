@@ -82,10 +82,10 @@ enum class WatchFreshness {
          */
         fun of(nowMs: Long, status: WatchStatus?, has: String?, phoneNear: Boolean?): WatchFreshness = when {
             status == null || has == null -> ARRIVED
-            status.waiting -> WAITING
             status.of != has -> ARRIVED
+            status.waiting -> WAITING
             phoneNear == true -> CURRENT
-            nowMs - status.made >= OLD_AFTER_MS -> OLD
+            phoneNear == false && nowMs - status.made >= OLD_AFTER_MS -> OLD
             else -> DATED
         }
     }
@@ -99,8 +99,6 @@ enum class WatchDelivery {
     ON_ITS_WAY,
     /** No screen lock on the watch, and it erased its codes: it has to be connected again. */
     ERASED,
-    /** No screen lock on the watch: the codes are there but stay hidden. */
-    HIDDEN,
     /** The watch has a screen lock but no codes and no pairing: it lost them, and has to be connected again. */
     RECONNECT,
     /** A watch app that doesn't confirm: the page says only when the last copy was sent, as before. */
@@ -110,7 +108,7 @@ enum class WatchDelivery {
         /** [sent] is the last copy this phone sent, null when an older version sent it. */
         fun of(sent: String?, ack: WatchAck?): WatchDelivery = when {
             ack == null -> UNCONFIRMED
-            !ack.lock -> if (ack.has.isEmpty()) ERASED else HIDDEN
+            !ack.lock -> ERASED
             sent == null -> UNCONFIRMED
             ack.has.isEmpty() -> RECONNECT
             ack.has == sent -> CURRENT

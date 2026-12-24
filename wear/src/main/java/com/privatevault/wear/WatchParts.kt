@@ -94,12 +94,13 @@ internal fun WatchLogo(account: WatchAccount, size: Dp) {
     }
 }
 
-/** A whole-width row with round ends, at least 52 dp high. It grows with the text size. */
+/** A whole-width row with round ends, at least 52 dp high. It grows with the text size. Without [onClick] it only says something. */
 @Composable
-internal fun WatchPill(onClick: () -> Unit, color: Color, modifier: Modifier = Modifier, leading: @Composable () -> Unit,
+internal fun WatchPill(onClick: (() -> Unit)?, color: Color, modifier: Modifier = Modifier, leading: @Composable () -> Unit,
     content: @Composable () -> Unit) {
+    val press = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(color)
-        .clickable(role = Role.Button, onClick = onClick).padding(start = 9.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        .then(press).padding(start = 9.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         leading()
         Column(Modifier.weight(1f)) { content() }

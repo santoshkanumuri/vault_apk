@@ -46,6 +46,14 @@ internal class WatchStore private constructor(private val context: Context) {
         linkPrefs.edit().clear().commit()
     }
 
+    private val deliveries = Any()
+
+    /**
+     * Reads what waits and applies it without another delivery in between, so an older copy can't come back after a
+     * newer one, or after a removal. It may wait for the Data Layer: never on the main thread.
+     */
+    fun <T> delivering(block: () -> T): T = synchronized(deliveries, block)
+
     @Synchronized fun apply(payload: ByteArray): Boolean {
         if (!isSecure()) { clear(); return false }
         val key = readKey() ?: return false

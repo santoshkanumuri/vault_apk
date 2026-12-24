@@ -25,6 +25,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * What the phone knows about its watch: names Wear OS can reach now (null when unavailable), the last send time,
@@ -94,15 +95,25 @@ class WatchSyncPublisher(private val context: Context) {
         }
     }
 
-    /** Sends a new snapshot with the stored watch key. Returns false and sends nothing after the codes were removed. */
-    suspend fun publish(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>): Boolean =
-        publishAccounts(vaultId, vaultKey, accountsFor(entries))
+    /**
+     * Sends a new snapshot with the stored watch key. Returns false and sends nothing after the codes were removed, or
+     * when codes read later ([turn], from [nextTurn] just before [entries] were read) went out already.
+     */
+    suspend fun publish(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>, turn: Long): Boolean =
+        publishAccounts(vaultId, vaultKey, accountsFor(entries), turn)
 
     /** [publish] for codes already prepared by [accountsFor]. */
-    suspend fun publishAccounts(vaultId: String, vaultKey: ByteArray, accounts: List<WatchAccount>): Boolean = mutex.withLock {
+    suspend fun publishAccounts(vaultId: String, vaultKey: ByteArray, accounts: List<WatchAccount>, turn: Long): Boolean = mutex.withLock {
         withContext(Dispatchers.IO) {
+            if (turn < lastTurn) return@withContext false
             val key = currentKey(vaultId, vaultKey) ?: return@withContext false
-            try { publishLocked(vaultId, key, accounts); true } finally { key.fill(0) }
+            // Until it went out, neither side may say that the watch is up to date.
+            link.setUnsent(true)
+            try { publishLocked(vaultId, key, accounts) }
+            catch (failure: Exception) { link.status()?.let { putStatus(it.copy(waiting = true)) }; throw failure }
+            finally { key.fill(0) }
+            lastTurn = turn
+            true
         }
     }
 
@@ -145,6 +156,7 @@ class WatchSyncPublisher(private val context: Context) {
     suspend fun forgetStatus(): Unit = mutex.withLock { withContext(Dispatchers.IO) { forgetStatusLocked() } }
 
     private fun forgetStatusLocked() {
+        WatchOtherItems(context).delete()
         if (link.status() == null) return
         deleteItems(WatchLink.STATUS_PATH)
         link.clear()
@@ -157,7 +169,7 @@ class WatchSyncPublisher(private val context: Context) {
     suspend fun publishWaiting(waiting: Boolean): Unit = mutex.withLock {
         withContext(Dispatchers.IO) {
             val last = link.status() ?: return@withContext
-            if (last.waiting == waiting || pairing.state() == WatchPairingStore.State.REMOVED) return@withContext
+            if ((last.waiting == waiting && link.told()) || pairing.state() == WatchPairingStore.State.REMOVED) return@withContext
             putStatus(last.copy(waiting = waiting))
         }
     }
@@ -175,7 +187,8 @@ class WatchSyncPublisher(private val context: Context) {
         }.getOrDefault(emptyList())
         val sent = link.status()?.of
         val ack = WatchDelivery.pick(sent, acks)
-        WatchDelivery.of(sent, ack) to (ack?.at ?: 0L)
+        val delivery = WatchDelivery.of(sent, ack)
+        (if (delivery == WatchDelivery.CURRENT && link.unsent()) WatchDelivery.ON_ITS_WAY else delivery) to (ack?.at ?: 0L)
     }
 
     /** Ticks each time the watch says something new, while someone listens. */
@@ -197,7 +210,7 @@ class WatchSyncPublisher(private val context: Context) {
     private fun putStatus(status: WatchStatus) {
         runCatching { Tasks.await(Wearable.getDataClient(context).putDataItem(
             PutDataRequest.create(WatchLink.STATUS_PATH).setData(status.encode()).setUrgent()), 15, TimeUnit.SECONDS) }
-            .onSuccess { link.save(status) }
+            .onSuccess { link.save(status, told = true) }
     }
 
     private fun currentKey(vaultId: String, vaultKey: ByteArray): ByteArray? = when (val stored = pairing.load(vaultId, vaultKey)) {
@@ -215,9 +228,10 @@ class WatchSyncPublisher(private val context: Context) {
             require(payload.size <= 100_000)
             val request = PutDataRequest.create(WatchSync.SNAPSHOT_PATH).setData(payload).setUrgent()
             Tasks.await(Wearable.getDataClient(context).putDataItem(request), 15, TimeUnit.SECONDS)
-            // Kept before it is sent: this copy went out, whatever becomes of its status.
+            // Kept before it is told: this copy went out, whatever becomes of its status.
             val status = WatchStatus(System.currentTimeMillis(), WatchLink.digest(payload), waiting = false)
-            link.save(status)
+            link.save(status, told = false)
+            link.setUnsent(false)
             putStatus(status)
             return payload
         } finally { plaintext.fill(0) }
@@ -245,8 +259,14 @@ class WatchSyncPublisher(private val context: Context) {
         }
     }
 
-    private companion object {
-        /** One for the whole app: the open vault and Quick copy each make a publisher, and an older list must not land last. */
-        val mutex = Mutex()
+    companion object {
+        /** One for the whole app: the open vault and Quick copy each make a publisher. */
+        private val mutex = Mutex()
+        private val turns = AtomicLong()
+        /** The newest codes that went out. Only touched inside [mutex]. */
+        private var lastTurn = 0L
+
+        /** Take one just before reading the codes to send, so an older list never lands after a newer one. */
+        fun nextTurn(): Long = turns.incrementAndGet()
     }
 }

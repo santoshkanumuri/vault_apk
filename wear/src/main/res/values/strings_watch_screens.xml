@@ -18,6 +18,7 @@
 
     <!-- How new the codes are. The first two stand above the list and open Nuvori on the phone. -->
     <string name="watch_waiting">Unlock Nuvori on your phone to update</string>
+    <string name="watch_waiting_no_answer">Your phone didn\'t answer. Unlock Nuvori there.</string>
     <string name="watch_old_copy">These codes are from %1$s</string>
     <string name="watch_up_to_date">Up to date with your phone</string>
     <string name="watch_codes_from">Codes from %1$s</string>

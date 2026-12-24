@@ -46,7 +46,7 @@ internal class WatchTile private constructor(val top: List<WatchAccount>, val ma
                 WatchMarks.resolve(accounts), if (accounts.isEmpty()) R.string.watch_tile_empty else null, false)
         }
 
-        /** Draws the Tile again after the codes, their order or the colors changed. It never asks on a timer. */
+        /** Draws the Tile again after the codes, their order or the colors changed. */
         fun update(context: Context) {
             runCatching { TileService.getUpdater(context).requestUpdate(WatchTileService::class.java) }
         }
@@ -63,8 +63,9 @@ class WatchTileService : TileService() {
         val tile = WatchTile.load(this)
         TileBuilders.Tile.Builder()
             .setResourcesVersion(tile.pictures)
-            // Drawn while locked, it looks again when it's next in view. Otherwise it waits for WatchTile.update.
-            .setFreshnessIntervalMillis(if (tile.locked) 60_000L else 0L)
+            // WatchTile.update draws changes at once. In view, the names also go within 15 minutes of a lock, and come
+            // back within one of an unlock.
+            .setFreshnessIntervalMillis(if (tile.locked) 60_000L else 15 * 60_000L)
             .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout(tile, requestParams.deviceConfiguration.screenWidthDp)))
             .build()
     }

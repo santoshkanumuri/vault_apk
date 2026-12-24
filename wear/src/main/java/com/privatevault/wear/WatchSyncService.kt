@@ -21,8 +21,10 @@ class WatchSyncService : WearableListenerService() {
     override fun onRequest(nodeId: String, path: String, request: ByteArray): com.google.android.gms.tasks.Task<ByteArray>? {
         if (path == WatchSync.PROBE_PATH) return Tasks.forResult(byteArrayOf((if (request.isEmpty() && WatchStore.get(this).isSecure()) 1 else 0).toByte()))
         if (path == WatchSync.SNAPSHOT_PATH) {
-            val applied = runCatching { WatchStore.get(this).apply(request) }.getOrDefault(false)
-            if (applied) updated()
+            val store = WatchStore.get(this)
+            val applied = runCatching { store.delivering { store.apply(request) } }.getOrDefault(false)
+            // Also when it wasn't: a watch that lost its screen lock has just erased its codes.
+            updated()
             PhoneLink.confirm(this)
             return Tasks.forResult(byteArrayOf((if (applied) 1 else 0).toByte()))
         }
@@ -45,12 +47,14 @@ class WatchSyncService : WearableListenerService() {
             val vaultId = stream.readUTF()
             stream.readFully(key)
             require(stream.available() == 0)
-            store.pair(vaultId, key, nodeId)
-            // A queued DataItem can arrive before the pairing message.
-            runCatching {
-                val items = Tasks.await(Wearable.getDataClient(this).dataItems, 10, TimeUnit.SECONDS)
-                try { WatchItems.applySnapshots(items.map { WatchItem(it.uri.host, it.uri.path, it.data) }, nodeId, store::apply) }
-                finally { items.release() }
+            store.delivering {
+                store.pair(vaultId, key, nodeId)
+                // A queued DataItem can arrive before the pairing message.
+                runCatching {
+                    val items = Tasks.await(Wearable.getDataClient(this).dataItems, 10, TimeUnit.SECONDS)
+                    try { WatchItems.applySnapshots(items.map { WatchItem(it.uri.host, it.uri.path, it.data) }, nodeId, store::apply) }
+                    finally { items.release() }
+                }
             }
             updated()
             true
@@ -69,7 +73,7 @@ class WatchSyncService : WearableListenerService() {
             when (event.dataItem.uri.path) {
                 WatchSync.SNAPSHOT_PATH -> if (data != null) {
                     copy = true
-                    if (runCatching { store.apply(data) }.getOrDefault(false)) changed = true
+                    runCatching { store.delivering { store.apply(data) } }
                 }
                 WatchLink.STATUS_PATH -> {
                     // Another phone's word says nothing about this watch's codes.
@@ -85,7 +89,8 @@ class WatchSyncService : WearableListenerService() {
                 // Other paths stay ignored, so older phones and watches keep working.
             }
         }
-        if (changed) updated()
+        // After any copy: a watch that lost its screen lock has just erased its codes.
+        if (changed || copy) updated()
         // Also when the copy couldn't be used, so the phone learns that this watch still has the one before.
         if (copy) PhoneLink.confirm(this)
     }

@@ -20,11 +20,25 @@ internal class WatchLinkStore(context: Context) {
 
     fun status(): WatchStatus? = preferences.getString(STATUS, null)?.let { WatchStatus.parse(it.toByteArray()) }
 
-    fun save(status: WatchStatus) { preferences.edit().putString(STATUS, status.encode().toString(Charsets.UTF_8)).commit() }
+    /** [told]: whether the watch was sent this status too, not only its copy. */
+    fun save(status: WatchStatus, told: Boolean) {
+        preferences.edit().putString(STATUS, status.encode().toString(Charsets.UTF_8)).putBoolean(TOLD, told).commit()
+    }
+
+    fun told(): Boolean = preferences.getBoolean(TOLD, false)
+
+    /** Codes changed here and have not gone out: the send runs or failed. */
+    fun setUnsent(unsent: Boolean) { preferences.edit().putBoolean(UNSENT, unsent).commit() }
+
+    fun unsent(): Boolean = preferences.getBoolean(UNSENT, false)
 
     fun clear() { preferences.edit().clear().commit() }
 
-    private companion object { const val STATUS = "status" }
+    private companion object {
+        const val STATUS = "status"
+        const val TOLD = "told"
+        const val UNSENT = "unsent"
+    }
 }
 
 /**
@@ -41,6 +55,8 @@ internal class WatchOtherItems(context: Context) {
         try { output.write(bytes); file.finishWrite(output) } catch (failure: Exception) { file.failWrite(output); throw failure }
     }
 
+    @Synchronized fun delete() = file.delete()
+
     /** Null when nothing was kept yet. */
     @Synchronized fun load(): Set<Long>? = runCatching { OtherItemIds.decode(file.readFully()) }.getOrNull()
 }
@@ -52,6 +68,8 @@ internal class WatchOtherItems(context: Context) {
 internal object WatchWaiting {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean()
+    /** Whether the vault is open in Nuvori, which then applies changes as they come. */
+    @Volatile var vaultOpen = false
 
     fun start(context: Context) {
         if (!started.compareAndSet(false, true)) return
@@ -66,8 +84,7 @@ internal object WatchWaiting {
     }
 
     private suspend fun check(context: Context) {
-        val status = WatchLinkStore(context).status() ?: return
-        if (status.waiting) return
+        if (vaultOpen || WatchLinkStore(context).status() == null) return
         val others = WatchOtherItems(context).load() ?: return
         if (LanSyncService.store(context).queuesEntryChange { OtherItemIds.of(it) !in others })
             WatchSyncPublisher(context).publishWaiting(true)

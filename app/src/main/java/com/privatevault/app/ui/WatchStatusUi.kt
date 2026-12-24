@@ -17,7 +17,7 @@ import com.privatevault.app.watch.WatchDisplay
 internal fun WatchLinkEffects(openWatchSettings: () -> Unit) {
     val requested by WatchSettingsRequest.requested.collectAsStateWithLifecycle()
     val latest by rememberUpdatedState(openWatchSettings)
-    LaunchedEffect(requested) { if (requested) { WatchSettingsRequest.consume(); latest() } }
+    LaunchedEffect(requested) { if (requested && WatchSettingsRequest.consume()) latest() }
 }
 
 /** Whether the watch lost its pairing, so the page's button connects it again instead of sending the codes. */
@@ -36,8 +36,6 @@ internal fun WatchStatusBanner(watch: WatchConnection) {
                 watch.arrivedAt.takeIf { it > 0 }?.let { stringResource(R.string.watch_status_has_from, arrived(it)) }).joinToString(" "))
         WatchDelivery.ERASED -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.watch_status_no_lock),
             message = stringResource(R.string.watch_status_erased))
-        WatchDelivery.HIDDEN -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.watch_status_no_lock),
-            message = stringResource(R.string.watch_status_hidden))
         WatchDelivery.RECONNECT -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.watch_status_reconnect),
             message = stringResource(R.string.watch_status_reconnect_why))
         WatchDelivery.UNCONFIRMED -> WatchSentBanner(watch)

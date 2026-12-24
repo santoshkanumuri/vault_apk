@@ -151,8 +151,9 @@ private fun faceScale(width: Dp): FaceScale {
  *
  * [bandSpread] is for a card behind another in a stack: its spread fraction, 0 while stacked and 1 when spread out.
  * While stacked only its band (the top slice) shows, and there the kind word gives way to the network's mark and the
- * last four digits, so two cards from one bank are told apart. Read only while drawing, so the face never recomposes
- * as the stack moves.
+ * last four digits, so two cards from one bank are told apart. [edgeSpread] is the same fraction for every card in a
+ * stack, the front one too: while stacked a thin edge parts cards of one color. Both are read only while drawing, so
+ * the face never recomposes as the stack moves.
  */
 @Composable
 internal fun WalletCardFront(
@@ -166,6 +167,7 @@ internal fun WalletCardFront(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     bandSpread: (() -> Float)? = null,
+    edgeSpread: (() -> Float)? = null,
     codeSlot: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.aspectRatio(WALLET_CARD_RATIO)) {
@@ -175,7 +177,7 @@ internal fun WalletCardFront(
         val network = cardNetworkOf(face.network)
         val logo = networkLogoResource(network, palette.ink)
         CardSurface(palette, network, unit, muted, selected, description, onClick, onLongClick = onLongClick,
-            onLongClickLabel = onLongClickLabel) {
+            onLongClickLabel = onLongClickLabel, edgeSpread = edgeSpread) {
             Column(Modifier.fillMaxSize().padding(start = unit * 6.4f, end = unit * 6.4f, top = unit * 5.8f, bottom = unit * 5.4f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     val titleSize = scale.text(5.6f, 13f, 24f)
@@ -368,6 +370,10 @@ internal fun WalletBlankFace(face: FaceInfo, modifier: Modifier = Modifier, corn
     }
 }
 
+/** How strongly the thin edge of a stacked card shows, in the card's ink; more on an expired face, which is see-through. */
+private const val STACK_EDGE_ALPHA = .16f
+private const val STACK_EDGE_ALPHA_MUTED = .23f
+
 /** The face's background, light, texture, outline and click target. */
 @Composable
 private fun CardSurface(
@@ -381,6 +387,7 @@ private fun CardSurface(
     corner: Dp = unit * 4.4f,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    edgeSpread: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(corner)
@@ -406,6 +413,9 @@ private fun CardSurface(
             }
         }
         if (palette.outlined) Box(Modifier.fillMaxSize().border(1.dp, outline, shape))
+        // Light on a dark card, dark on a light one: the shadow alone is too faint between two cards of one color.
+        else if (edgeSpread != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edgeSpread() }
+            .border(1.dp, palette.ink.copy(alpha = if (muted) STACK_EDGE_ALPHA_MUTED else STACK_EDGE_ALPHA), shape))
         Box(Modifier.fillMaxSize().clearAndSetSemantics { }) { content() }
     }
 }

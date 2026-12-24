@@ -399,7 +399,7 @@ private fun BoxScope.StackFaceContent(view: WalletView, card: WalletCard, entry:
         description = label, onClick = { view.select(card.id) },
         onLongClick = if (canCopyNumber || canCopyCode) {{ menu = true }} else null,
         onLongClickLabel = stringResource(R.string.cw_copy_options),
-        bandSpread = if (behind) fraction else null)
+        bandSpread = if (behind) fraction else null, edgeSpread = if (inStack) fraction else null)
     Box(if (menuAnchor != null) Modifier.fillMaxWidth().height(menuAnchor) else Modifier.matchParentSize()) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (canCopyNumber) DropdownMenuItem(text = { Text(stringResource(R.string.cw_copy_number)) },

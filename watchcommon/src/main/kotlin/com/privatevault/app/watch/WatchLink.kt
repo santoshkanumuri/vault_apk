@@ -115,6 +115,9 @@ enum class WatchDelivery {
             else -> ON_ITS_WAY
         }
 
+        /** Whether a watch that answered still has codes, after the empty [copy] that erases them was sent. */
+        fun erasing(copy: String, acks: List<WatchAck>): Boolean = acks.isNotEmpty() && acks.none { it.has == copy || it.has.isEmpty() }
+
         /** The answer that counts when another watch left one behind: the one about [sent], else the newest. */
         fun pick(sent: String?, acks: List<WatchAck>): WatchAck? = acks.firstOrNull { it.has == sent } ?: acks.maxByOrNull { it.at }
     }

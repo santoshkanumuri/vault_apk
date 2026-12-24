@@ -62,6 +62,13 @@ class WatchLinkTest {
         assertEquals("erased with the next copy", WatchDelivery.ERASED, WatchDelivery.of(a, WatchAck(a, 1, false)))
     }
 
+    @Test fun codesCountAsErasedOnlyOnceTheWatchSaysSo() {
+        assertTrue(WatchDelivery.erasing(b, listOf(WatchAck(a, 1, true))))
+        assertTrue(!WatchDelivery.erasing(b, listOf(WatchAck(b, 2, true))))
+        assertTrue("it erased them itself", !WatchDelivery.erasing(b, listOf(WatchAck("", 0, false))))
+        assertTrue("an older watch app never says", !WatchDelivery.erasing(b, emptyList()))
+    }
+
     @Test fun anAnswerLeftByAnotherWatchDoesNotHideTheOneAboutTheLastCopy() {
         val left = WatchAck(b, 9, true)
         assertEquals(WatchAck(a, 1, true), WatchDelivery.pick(a, listOf(left, WatchAck(a, 1, true))))

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- After joining a sync group, when the watch had codes. lost_watch_again says it before leaving one. -->
-    <string name="watch_group_joined">The old codes on your watch are erased. Connect it again in Settings, under Watch.</string>
+    <string name="watch_group_joined">The old codes on your watch are erased when it\'s near this phone. Then connect it again in Settings, under Watch.</string>
     <!-- The sync group changed while the watch was connecting. -->
     <string name="watch_group_changed_connecting">Your sync group changed while the watch was connecting. Connect it again.</string>
+    <!-- Settings > Watch while watch codes are off, until the watch says that its codes are gone. -->
+    <string name="watch_group_erasing">Your watch still has codes. They\'re erased when it\'s near this phone. Until then, don\'t connect another watch.</string>
+    <!-- A Connect that a lock cut short, finished at the next unlock. -->
+    <string name="watch_group_connect_finished">Your watch is connected.</string>
 </resources>

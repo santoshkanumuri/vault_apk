@@ -213,6 +213,9 @@ data class LoginImportRequest(
 interface VaultDao {
     @Query("SELECT * FROM vault_settings WHERE id = 1") suspend fun settings(): VaultSettings?
     @androidx.room.Upsert suspend fun saveSettings(settings: VaultSettings)
+    /** Turns watch codes on or off for the vault of [vaultId] only. 0 when the sync group changed meanwhile, and with it the id. */
+    @Query("UPDATE vault_settings SET watchSyncEnabled = :enabled WHERE id = 1 AND vaultId = :vaultId")
+    suspend fun setWatchSync(enabled: Boolean, vaultId: String): Int
     @Transaction
     @Query("SELECT * FROM entries ORDER BY updatedAt DESC")
     suspend fun allEntries(): List<EntryWithDetails>

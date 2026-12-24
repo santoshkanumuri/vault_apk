@@ -47,6 +47,9 @@ internal object UnlockedSyncApply {
         val turn = com.privatevault.app.watch.WatchSyncPublisher.nextTurn()
         // Logins too: a linked login gives a code its logo on the watch. Only codes are sent.
         val accounts = runCatching { database.dao().loginAndCodeEntries() }.getOrNull() ?: return
+        // Read after the codes: a sync group joined or left meanwhile has other codes, and the watch isn't connected to it.
+        val now = runCatching { database.dao().settings() }.getOrNull() ?: return
+        if (!now.watchSyncEnabled || now.vaultId != settings.vaultId) return
         val key = vaultKey.copyOf()
         scope.launch {
             try {

@@ -2607,7 +2607,8 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                 // Live status: kept in view.
                 if (security.watchSyncEnabled) WatchStatusBanner(watchConnection)
                 else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_off),
-                    message = if (!watches.isNullOrEmpty()) stringResource(R.string.pages_watch_connected_off, watches.joinToString())
+                    message = if (watchConnection.erasing) stringResource(R.string.watch_group_erasing)
+                        else if (!watches.isNullOrEmpty()) stringResource(R.string.pages_watch_connected_off, watches.joinToString())
                         else stringResource(R.string.pages_watch_connect_hint))
                 SettingsPrimaryButton(stringResource(if (security.watchSyncEnabled && !watchConnection.needsConnect) R.string.pages_watch_sync_now
                     else R.string.pages_watch_connect),

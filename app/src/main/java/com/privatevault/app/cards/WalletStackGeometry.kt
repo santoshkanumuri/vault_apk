@@ -13,10 +13,6 @@ internal const val STACK_BAND_MIN_DP = 52f
 /** A band shows at least this share of the card's height. */
 internal const val STACK_BAND_SHARE = .25f
 
-/** Each card further back narrows by this much, so the stack reads as cards seen from slightly above. */
-internal const val STACK_DEPTH_STEP = .012f
-internal const val STACK_DEPTH_MIN_SCALE = .95f
-
 /** Deal-out stagger: each card starts this much after the one before it, and the whole stagger stays within the cap. */
 internal const val STACK_STAGGER_MS = 24L
 internal const val STACK_STAGGER_CAP_MS = 160L
@@ -30,10 +26,6 @@ internal const val STACK_ONLY_UNTIL = .4f
 /** The band: at least [minBand], at least a quarter of the card, and always room for the face's title line. */
 internal fun stackBand(cardHeight: Float, titleBand: Float, minBand: Float): Float =
     maxOf(minBand, cardHeight * STACK_BAND_SHARE, titleBand)
-
-/** Card [index] of [count] narrows a little for each card in front of it, never below 95%. The front card is whole. */
-internal fun stackScale(index: Int, count: Int): Float =
-    (1f - STACK_DEPTH_STEP * (count - 1 - index)).coerceAtLeast(STACK_DEPTH_MIN_SCALE)
 
 /** The time between two cards' starts: 24 ms, less in a big stack so the whole stagger stays within 160 ms. */
 internal fun staggerStepMillis(count: Int): Long =
@@ -70,10 +62,10 @@ internal fun walletCellWidth(width: Float, columns: Int, gap: Float, maxSingle: 
     if (columns <= 1) minOf(width, maxSingle) else ((width - gap * (columns - 1)) / columns).coerceAtLeast(0f)
 
 /**
- * One group laid out at the cards' current [fractions]. Stacked, card i's top sits i bands down in one centred column,
- * narrowed by depth; spread, the cards sit in today's gallery: one column, or rows of [columns] with [columnGap]
- * between cells and [rowGap] under each row. Each card's cell is its face, then [captions] (shown in both states by
- * the front card), then [extras] (hand-offs, shown only when spread).
+ * One group laid out at the cards' current [fractions]. Stacked, card i's top sits i bands down in one centred column;
+ * spread, the cards sit in today's gallery: one column, or rows of [columns] with [columnGap] between cells and
+ * [rowGap] under each row. Every card is [cell] wide in both states and on the way. Each card's cell is its face,
+ * then [captions] (shown in both states by the front card), then [extras] (hand-offs, shown only when spread).
  */
 internal class WalletStackLayout(
     width: Float,
@@ -125,12 +117,10 @@ internal class WalletStackLayout(
 
     fun y(index: Int): Float = lerp(index * band, spreadY[index], fraction[index])
 
-    fun scale(index: Int): Float = lerp(stackScale(index, count), 1f, fraction[index])
+    /** The caption follows the face's bottom edge. */
+    fun captionTop(index: Int): Float = y(index) + faces[index]
 
-    /** The caption follows the face's visible bottom edge. */
-    fun captionTop(index: Int): Float = y(index) + faces[index] * scale(index)
-
-    fun extraTop(index: Int): Float = captionTop(index) + captions[index] * scale(index)
+    fun extraTop(index: Int): Float = captionTop(index) + captions[index]
 
     /** The front card's caption shows in both states; the others' only as they spread. */
     fun captionAlpha(index: Int): Float = if (index == count - 1) 1f else spreadOnlyAlpha(fraction[index])

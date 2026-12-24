@@ -35,14 +35,6 @@ class WalletStackGeometryTest {
         assertTrue(STACK_BAND_MIN_DP >= 48f)
     }
 
-    @Test fun cardsBehindNarrowALittleNeverBelowNinetyFivePercent() {
-        assertEquals(1f, stackScale(2, 3), epsilon)
-        assertEquals(.988f, stackScale(1, 3), epsilon)
-        assertEquals(.976f, stackScale(0, 3), epsilon)
-        assertEquals(.95f, stackScale(0, 10), epsilon)
-        assertEquals(1f, stackScale(0, 1), epsilon)
-    }
-
     @Test fun staggerIsTwentyFourMillisecondsCappedAtOneHundredSixty() {
         assertEquals(0L, staggerStepMillis(1))
         assertEquals(24L, staggerStepMillis(2))
@@ -99,7 +91,8 @@ class WalletStackGeometryTest {
         for (i in 0 until 4) {
             assertEquals(i * 52f, stack.y(i), epsilon)
             assertEquals(0f, stack.x(i), epsilon)
-            assertEquals(stackScale(i, 4), stack.scale(i), epsilon)
+            // Every card is as wide and as tall as the front one: its caption starts a whole face below its top.
+            assertEquals(stack.y(i) + cell, stack.captionTop(i), epsilon)
         }
         assertEquals(3 * 52f + cell + 28f + 20f, stack.height(), epsilon)
         assertEquals(stack.stackHeight, stack.height(), epsilon)
@@ -119,7 +112,6 @@ class WalletStackGeometryTest {
         assertEquals(3 * cell + 68f + 60f, stack.height(), epsilon)
         assertEquals(stack.spreadHeight, stack.height(), epsilon)
         for (i in 0 until 3) {
-            assertEquals(1f, stack.scale(i), epsilon)
             assertEquals(1f, stack.captionAlpha(i), epsilon)
             assertEquals(stack.y(i) + cell, stack.captionTop(i), epsilon)
         }
@@ -190,7 +182,7 @@ class WalletStackGeometryTest {
             val stack = layout(4, 0f, captions = captions, extras = extras, fractions = fractions)
             val height = stack.height()
             assertTrue("step $step", kotlin.math.abs(height - previous) < 40f)
-            for (i in 0 until 4) assertTrue("step $step card $i", height >= stack.y(i) + stack.scale(i) * width / 1.586f)
+            for (i in 0 until 4) assertTrue("step $step card $i", height >= stack.captionTop(i))
             previous = height
         }
     }
@@ -201,7 +193,6 @@ class WalletStackGeometryTest {
         // One card looks the same either way: it is whole, at the top, with its caption.
         val one = layout(1, 0f)
         assertEquals(0f, one.y(0), epsilon)
-        assertEquals(1f, one.scale(0), epsilon)
         assertEquals(1f, one.captionAlpha(0), epsilon)
         assertEquals(layout(1, 1f).height(), one.height(), epsilon)
     }

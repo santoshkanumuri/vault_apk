@@ -57,6 +57,35 @@ class WatchPairingStoreTest {
         assertFalse(File(file.path + ".new").exists())
     }
 
+    @Test fun aNewVaultIdStillFindsTheKeyOfTheWatchPairedBefore() {
+        val store = WatchPairingStore(File(folder.root, "watch-pairing"))
+        assertEquals("never paired", null, store.find(listOf("vault-1"), vaultKey, legacyId = null))
+        // Paired before random keys: the watch holds the key derived from the vault key.
+        val legacy = requireNotNull(store.find(emptyList(), vaultKey, legacyId = "vault-1"))
+        assertEquals("vault-1", legacy.first)
+        assertArrayEquals(WatchSync.keyFromVault(vaultKey), legacy.second)
+
+        store.savePaired("vault-1", vaultKey, watchKey)
+        assertEquals("the new id alone", null, store.find(listOf("vault-2"), vaultKey, legacyId = "vault-2"))
+        assertEquals("another vault key", null, store.find(listOf("vault-1"), ByteArray(32), legacyId = "vault-1"))
+        val found = requireNotNull(store.find(listOf("vault-2", "vault-1"), vaultKey, legacyId = "vault-2"))
+        assertEquals("vault-1", found.first)
+        assertArrayEquals(watchKey, found.second)
+
+        store.markRemoved()
+        assertEquals("erased once", null, store.find(listOf("vault-1"), vaultKey, legacyId = "vault-1"))
+    }
+
+    /** What the released watch app checks before it takes a copy: its key, and the vault id it was paired with. */
+    @Test fun theEmptyCopyUnderTheOldIdIsOneTheWatchTakes() {
+        val store = WatchPairingStore(File(folder.root, "watch-pairing"))
+        store.savePaired("old", vaultKey, watchKey)
+        val (id, key) = requireNotNull(store.find(listOf("old"), vaultKey, legacyId = null))
+        val received = WatchSync.decode(WatchSync.decrypt(watchKey, WatchSync.encrypt(key, WatchSync.encode(WatchSnapshot(id, emptyList())))))
+        assertEquals("old", received.vaultId)
+        assertTrue(received.accounts.isEmpty())
+    }
+
     @Test fun unreadableStoredKeyNeverFallsBackToTheLegacyKey() {
         val file = File(folder.root, "watch-pairing")
         val store = WatchPairingStore(file)

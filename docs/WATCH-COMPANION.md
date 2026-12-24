@@ -51,6 +51,8 @@ Each **Connect watch and sync codes** or **Sync codes now** sends the watch a ne
 
 **Remove codes from watch** sends an empty snapshot with the current key, then deletes that key on the phone. Later edits send nothing to the watch until it is connected again with a new key. A disconnected watch retains its current codes until it reconnects. If a watch is lost, also revoke the affected TOTP setup keys with each account provider; remote removal cannot reach a disconnected watch, and anyone who unlocks it can read the codes it already holds.
 
+Joining or leaving a sync group, being removed from one, and restoring a backup give the vault a new id and turn watch codes off. The next refresh or unlock then erases the watch the same way: it sends an empty snapshot with the old key, under the vault id the watch was paired with, so released watch apps accept it too, and a watch that is out of reach erases its codes when it reconnects. If that fails, the next refresh tries again. The phone keeps that id, which says nothing about the vault, beside what it last told the watch. **Connect watch and sync codes** then brings the new group's codes. Only the last snapshot waits for a watch, so if you connect a different watch before the first one was in reach again, the first one keeps its old codes: erase them there, or uninstall Nuvori on it.
+
 The watch's Keystore wrapping key does not require an unlocked watch. The watch often receives snapshots while locked or off the wrist, and an empty snapshot must still erase codes on a locked watch.
 
 ## Appearance

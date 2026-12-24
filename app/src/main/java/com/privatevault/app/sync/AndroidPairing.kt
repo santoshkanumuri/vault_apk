@@ -257,6 +257,8 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                             mutableState.value = PairingUiState("transferring", message = "Receiving the encrypted vault copy…")
                             val snapshot = SyncSnapshot(context, database, EncryptedPhotoStore(context))
                             var merged: Pair<MergeJoin.Summary, List<com.privatevault.app.data.VaultPhoto>>? = null
+                            // Joining turns watch codes off, and the open vault then erases them from the watch.
+                            val watchOn = database.dao().settings()?.watchSyncEnabled == true
                             snapshot.prepare(SyncChannelInput(channel), key, result.key, invitation.vault, identity.deviceId,
                                 result.peer, result.peerFeatures).use { prepared ->
                                 // A merge writes into a populated vault: a local backup comes first.
@@ -281,7 +283,8 @@ class AndroidPairing(private val context: Context) : AutoCloseable {
                                     invitation.address)
                             }
                             mutableState.value = PairingUiState("paired", message = listOfNotNull(
-                                "Vault received. Both devices use the same master password.", merged?.first?.describe())
+                                "Vault received. Both devices use the same master password.", merged?.first?.describe(),
+                                if (watchOn) context.getString(com.privatevault.app.R.string.watch_group_joined) else null)
                                 .joinToString(" "))
                         }
                     } finally { result.key.fill(0) }

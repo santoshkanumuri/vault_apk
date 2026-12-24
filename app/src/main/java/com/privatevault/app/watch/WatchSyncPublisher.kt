@@ -82,6 +82,7 @@ class WatchSyncPublisher(private val context: Context) {
                 } finally { message.fill(0) }
                 // Stored only after the watch accepted it, so a failed attempt keeps the previous pairing working.
                 pairing.savePaired(vaultId, vaultKey, key)
+                link.setVaultId(vaultId)
                 // What this or another watch said before belongs to the old pairing.
                 deleteItems(WatchLink.ACK_PATH)
                 val payload = publishLocked(vaultId, key, watchAccounts(entries))
@@ -107,6 +108,8 @@ class WatchSyncPublisher(private val context: Context) {
         withContext(Dispatchers.IO) {
             if (turn < lastTurn) return@withContext false
             val key = currentKey(vaultId, vaultKey) ?: return@withContext false
+            // For [eraseLeftover]. Also for a watch paired by a version that didn't keep it.
+            link.setVaultId(vaultId)
             // Until it went out, neither side may say that the watch is up to date.
             link.setUnsent(true)
             try { publishLocked(vaultId, key, accounts) }
@@ -145,21 +148,47 @@ class WatchSyncPublisher(private val context: Context) {
         withContext(Dispatchers.IO) {
             val key = currentKey(vaultId, vaultKey) ?: return@withContext
             try { publishLocked(vaultId, key, emptyList()) } finally { key.fill(0) }
-            pairing.markRemoved()
-            // The watch returns to the default colors. A failed delete must not undo the removal.
-            deleteItems(WatchSync.APPEARANCE_PATH)
-            forgetStatusLocked()
+            finishRemoval()
         }
     }
 
-    /** Takes back what this phone said about the watch's copy. Does nothing when it said nothing. */
-    suspend fun forgetStatus(): Unit = mutex.withLock { withContext(Dispatchers.IO) { forgetStatusLocked() } }
+    /**
+     * Erases the codes of a vault that watch codes were on for before its sync group changed: joining, leaving, being
+     * removed or restoring a backup gives the vault a new id and turns watch codes off. The empty copy goes out under the
+     * id the watch knows, so older watch apps take it too, and it waits for a watch that is out of reach. Call it only
+     * while watch codes are off. [earlierVaultIds]: where this vault came from, for a phone that didn't keep the id yet.
+     * Does nothing once done. A failure changes nothing here, so the next refresh tries again.
+     */
+    suspend fun eraseLeftover(vaultKey: ByteArray, earlierVaultIds: List<String>): Boolean = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val known = link.vaultId()
+            val found = pairing.find(listOfNotNull(known) + earlierVaultIds, vaultKey, legacyId = known)
+            if (found == null) {
+                forgetStatus()
+                return@withContext false
+            }
+            val (vaultId, key) = found
+            try { publishLocked(vaultId, key, emptyList()) } finally { key.fill(0) }
+            finishRemoval()
+            true
+        }
+    }
 
-    private fun forgetStatusLocked() {
+    /** After the empty copy went out: no later copy can be made for that watch until it is connected again. */
+    private fun finishRemoval() {
+        pairing.markRemoved()
+        // The watch returns to the default colors. A failed delete must not undo the removal.
+        deleteItems(WatchSync.APPEARANCE_PATH)
+        forgetStatus()
+        link.clear()
+    }
+
+    /** Takes back what this phone said about the watch's copy. Does nothing when it said nothing. */
+    private fun forgetStatus() {
         WatchOtherItems(context).delete()
         if (link.status() == null) return
         deleteItems(WatchLink.STATUS_PATH)
-        link.clear()
+        link.forgetStatus()
     }
 
     /**

@@ -79,6 +79,19 @@ class WatchPairingStore(private val file: File) {
         } finally { bytes.fill(0) }
     }
 
+    /**
+     * The key of a watch that was paired under one of [vaultIds], with that id. Joining or leaving a sync group gives the
+     * vault a new id, and the key opens only with the one it was stored under. Null after a removal and when none fits.
+     * [legacyId] is the id of a watch that may still hold the key derived from the vault key, for which there's no record.
+     */
+    @Synchronized fun find(vaultIds: List<String>, vaultKey: ByteArray, legacyId: String?): Pair<String, ByteArray>? = when (state()) {
+        State.REMOVED -> null
+        State.NONE -> legacyId?.let { it to WatchSync.keyFromVault(vaultKey) }
+        State.PAIRED -> vaultIds.firstNotNullOfOrNull { id ->
+            (runCatching { load(id, vaultKey) }.getOrNull() as? WatchPairing.Paired)?.let { id to it.key }
+        }
+    }
+
     @Synchronized fun savePaired(vaultId: String, vaultKey: ByteArray, watchKey: ByteArray) {
         val blob = WatchKeyWrap.wrap(vaultId, vaultKey, watchKey)
         try { write(blob) } finally { blob.fill(0) }

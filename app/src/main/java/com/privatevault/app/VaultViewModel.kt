@@ -1013,7 +1013,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 appearance.value.appearance.let { it.accent to it.surface })
             val accounts = watchSyncPublisher.accountsFor(entries)
             if (database !== db || _status.value !is VaultStatus.Unlocked) return@securedLaunch
-            val updated = current.copy(watchSyncEnabled = true)
+            // Read again: connecting takes a while, and the sync group may have changed meanwhile. The refresh then
+            // erases what went to the watch under the old group.
+            val latest = requireNotNull(db.dao().settings())
+            if (latest.vaultId != current.vaultId) {
+                _securitySettings.value = latest
+                watchConnecting = false
+                refresh()
+                notify(kitText(R.string.watch_group_changed_connecting), StatusKind.WARNING)
+                return@securedLaunch
+            }
+            val updated = latest.copy(watchSyncEnabled = true)
             db.dao().saveSettings(updated)
             _securitySettings.value = updated
             lastWatchAccounts = accounts
@@ -1034,9 +1044,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _securitySettings.value = current.copy(watchSyncEnabled = false)
             // Sends the empty snapshot with the current key, then deletes that key on this phone.
             try { watchSyncPublisher.remove(current.vaultId, key) }
-            catch (failure: Exception) { _securitySettings.value = current; throw failure }
+            catch (failure: Exception) { _securitySettings.value = db.dao().settings() ?: current; throw failure }
             if (database !== db || _status.value !is VaultStatus.Unlocked) return@securedLaunch
-            val updated = current.copy(watchSyncEnabled = false)
+            val updated = requireNotNull(db.dao().settings()).copy(watchSyncEnabled = false)
             db.dao().saveSettings(updated)
             _securitySettings.value = updated
             lastWatchAccounts = null
@@ -4030,13 +4040,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun sendToWatch() {
         if (watchConnecting) return
-        if (!_securitySettings.value.watchSyncEnabled) {
-            // Off without "Remove codes", such as after joining a group: this phone no longer speaks for the watch's copy.
-            watchScope.launch { runCatching { watchSyncPublisher.forgetStatus() } }
-            return
-        }
         val activeDatabase = database ?: return
         val key = sessionKey?.copyOf() ?: return
+        if (!_securitySettings.value.watchSyncEnabled) {
+            eraseWatchLeftover(activeDatabase, key)
+            return
+        }
         val vaultId = _securitySettings.value.vaultId
         val turn = com.privatevault.app.watch.WatchSyncPublisher.nextTurn()
         // Logins too, for the codes' logos on the watch (codeIconSites), but not their passwords.
@@ -4082,6 +4091,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     refreshWatchConnection()
                     notify("Watch sync did not complete. Reconnect the watch and tap Sync codes.", StatusKind.WARNING)
                 }
+            } finally { key.fill(0) }
+        }
+    }
+
+    /**
+     * Watch codes are off. When that came with a change of sync group, or a Connect that a lock cut short, the watch may
+     * still hold codes: they go now, or when a failed try is repeated by the next refresh. Wipes [key].
+     */
+    private fun eraseWatchLeftover(activeDatabase: com.privatevault.app.data.VaultDatabase, key: ByteArray) {
+        lastWatchAccounts = null
+        watchScope.launch {
+            try {
+                // What is stored counts: Connect and Remove change the setting on screen first.
+                if (activeDatabase.dao().settings()?.watchSyncEnabled != false) return@launch
+                val earlier = listOfNotNull(activeDatabase.syncDao().lineageVaultId())
+                // A Connect that started meanwhile replaces the watch's codes itself.
+                if (watchConnecting || _securitySettings.value.watchSyncEnabled) return@launch
+                if (watchSyncPublisher.eraseLeftover(key, earlier)) refreshWatchConnection()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Google Play services didn't take it, or the vault locked: the next refresh or unlock tries again.
             } finally { key.fill(0) }
         }
     }

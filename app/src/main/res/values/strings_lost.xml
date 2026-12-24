@@ -22,7 +22,7 @@
     <!-- While sync conflicts are open: under the lost banner, and in both questions that start a new group -->
     <string name="lost_conflicts_first">Review your sync conflicts first. For an item you leave open, this device\'s version stays and the other one goes to Recently deleted.</string>
     <string name="lost_conflicts_open">For items in an open sync conflict, this device\'s version stays. The other one goes to Recently deleted for 30 days.</string>
-    <string name="lost_watch_again">Pair your watch again for codes.</string>
+    <string name="lost_watch_again">The codes on your watch are erased. Connect it again to get them back.</string>
 
     <!-- Scan QR on a device with items, when the managing device uses another master password -->
     <string name="lost_join_password_take_over">If this device uses another master password, make it the managing device first and change its password to the one on the other device. Then scan again.</string>

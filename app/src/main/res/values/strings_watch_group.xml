@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- After joining a sync group, when the watch had codes. lost_watch_again says it before leaving one. -->
+    <string name="watch_group_joined">The old codes on your watch are erased. Connect it again in Settings, under Watch.</string>
+    <!-- The sync group changed while the watch was connecting. -->
+    <string name="watch_group_changed_connecting">Your sync group changed while the watch was connecting. Connect it again.</string>
+</resources>

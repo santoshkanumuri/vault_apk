@@ -32,12 +32,20 @@ internal class WatchLinkStore(context: Context) {
 
     fun unsent(): Boolean = preferences.getBoolean(UNSENT, false)
 
+    /** The vault id the watch knows its codes by. A random id: it says nothing about the vault. */
+    fun vaultId(): String? = preferences.getString(VAULT, null)
+
+    fun setVaultId(id: String) { if (id != vaultId()) preferences.edit().putString(VAULT, id).commit() }
+
+    fun forgetStatus() { preferences.edit().remove(STATUS).remove(TOLD).remove(UNSENT).commit() }
+
     fun clear() { preferences.edit().clear().commit() }
 
     private companion object {
         const val STATUS = "status"
         const val TOLD = "told"
         const val UNSENT = "unsent"
+        const val VAULT = "vault"
     }
 }
 

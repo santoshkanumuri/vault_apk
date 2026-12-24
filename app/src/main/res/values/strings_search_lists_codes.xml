@@ -76,7 +76,6 @@
     <!-- %1$s is one item's name in lower case, such as "password". -->
     <string name="lists_add_item">Add %1$s</string>
 
-    <string name="codes_tile_clip_label">Authenticator code</string>
     <string name="codes_tile_copy_action">Copy code</string>
     <string name="codes_tile_open">Open %1$s</string>
     <string name="codes_tile_untitled">Untitled</string>

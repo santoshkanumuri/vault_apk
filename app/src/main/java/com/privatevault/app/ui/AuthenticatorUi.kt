@@ -86,12 +86,9 @@ internal fun TotpTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
     val code = remember(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period, current?.div(period)) {
         if (current == null) null else runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period, current) }.getOrNull()
     }
-    // Recompute on tap so a code at a time-step boundary isn't copied stale.
+    // Worked out again on tap, so a code at a time-step boundary isn't copied stale (copyCode).
     val copyCurrent: () -> Unit = {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period) }
-                .onSuccess { copy("Authenticator code", it) }
-        }
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) copyCode(entry, copy)
     }
     val scheme = MaterialTheme.colorScheme
     val periodMs = period * 1000L

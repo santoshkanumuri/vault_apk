@@ -74,16 +74,12 @@ internal fun CodeTile(entry: VaultEntry, copy: (String, String) -> Unit, open: (
         if (!showNext || step == null) null
         else runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period, CodeWindow.stepStartSeconds(step + 1, period)) }.getOrNull()
     }
-    val clipLabel = stringResource(R.string.codes_tile_clip_label)
-    // Worked out again on tap, so a code at a step boundary isn't copied stale.
+    // Worked out again on tap, so a code at a step boundary isn't copied stale (copyCode).
     val copyCurrent: () -> Unit = {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, period) }.onSuccess { value ->
-                copy(clipLabel, value)
-                view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                    else HapticFeedbackConstants.VIRTUAL_KEY)
-                ItemUsageStore.record(context, entry.id)
-            }
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && copyCode(entry, copy)) {
+            view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                else HapticFeedbackConstants.VIRTUAL_KEY)
+            ItemUsageStore.record(context, entry.id)
         }
     }
     val scheme = MaterialTheme.colorScheme

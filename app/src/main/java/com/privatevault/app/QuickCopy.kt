@@ -16,7 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.privatevault.app.data.EntryType
 import com.privatevault.app.data.VaultEntry
-import com.privatevault.app.security.Totp
+import com.privatevault.app.security.CodeToCopy
 import java.util.Locale
 import java.util.UUID
 
@@ -24,7 +24,7 @@ import java.util.UUID
 internal enum class QuickField(val button: String, val clipLabel: String, val done: String) {
     USERNAME("Username", "Username", "Username copied"),
     PASSWORD("Password", "Password", "Password copied"),
-    CODE("Code", "Authenticator code", "Code copied"),
+    CODE("Code", CODE_COPY_LABEL, "Code copied"),
     CARD_NUMBER("Number", "Card number", "Card number copied"),
     EXPIRY("Expiry", "Expiry", "Expiry copied"),
     NAME("Name", "Name on card", "Name copied"),
@@ -32,16 +32,19 @@ internal enum class QuickField(val button: String, val clipLabel: String, val do
     ANSWER("Answer", "Answer", "Answer copied"),
 }
 
+/** What a copy puts on the clipboard. [nextCode]: a code that was about to expire gave way to the next one, and the message says so. */
+internal class QuickCopied(val text: String, val nextCode: Boolean = false)
+
 /** A field's value. A code is made when it is copied, so a later copy from the notification is never stale. */
 internal sealed interface QuickValue {
-    fun resolve(): String
+    fun resolve(nowMs: Long = System.currentTimeMillis()): QuickCopied
 
     class Text(private val text: String) : QuickValue {
-        override fun resolve() = text
+        override fun resolve(nowMs: Long) = QuickCopied(text)
     }
 
     class Code(private val secret: String, private val algorithm: String, private val digits: Int, private val period: Int) : QuickValue {
-        override fun resolve() = Totp.code(secret, algorithm, digits, period)
+        override fun resolve(nowMs: Long) = CodeToCopy.at(secret, algorithm, digits, period, nowMs).let { QuickCopied(it.value, it.isNext) }
     }
 }
 
@@ -162,13 +165,13 @@ internal object QuickCopySession {
 
     /** Starts a session for an item with more than one field. Returns true when the notification shows. */
     @MainThread
-    fun start(context: Context, title: String, values: Map<QuickField, QuickValue>, copied: QuickField): Boolean {
+    fun start(context: Context, title: String, values: Map<QuickField, QuickValue>, copied: QuickField, nextCode: Boolean = false): Boolean {
         val app = context.applicationContext
         if (values.size < 2 || !canNotify(app)) return false
         end(app)
         val session = store.start(title, values, DURATION_MS)
         store.markCopied(session, copied)
-        if (!post(app, session, copied)) { end(app); return false }
+        if (!post(app, session, copied, nextCode)) { end(app); return false }
         handler.postDelayed({ end(app, session.token) }, DURATION_MS)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) = end(app)
@@ -198,15 +201,17 @@ internal object QuickCopySession {
             Toast.makeText(app, "Couldn't copy this field. Open Quick copy again.", Toast.LENGTH_SHORT).show()
             return
         }
-        copySensitive(app, field.clipLabel, value)
+        copySensitive(app, field.clipLabel, value.text)
         if (store.markCopied(session, field)) {
             // Every field is copied: nothing is left to offer, so the notification goes away now.
             end(app, session.token)
-            Toast.makeText(app, "${field.done}. All fields copied.", Toast.LENGTH_SHORT).show()
+            if (value.nextCode) Toast.makeText(app, R.string.next_code_copied_all, Toast.LENGTH_LONG).show()
+            else Toast.makeText(app, "${field.done}. All fields copied.", Toast.LENGTH_SHORT).show()
             return
         }
-        Toast.makeText(app, field.done, Toast.LENGTH_SHORT).show()
-        post(app, session, field)
+        if (value.nextCode) Toast.makeText(app, R.string.next_code_copied, Toast.LENGTH_LONG).show()
+        else Toast.makeText(app, field.done, Toast.LENGTH_SHORT).show()
+        post(app, session, field, value.nextCode)
     }
 
     /** Ends the session and removes the notification. With a [token], only when it is still that session. */
@@ -220,7 +225,7 @@ internal object QuickCopySession {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
-    private fun post(app: Context, session: QuickCopyStore.Session, copied: QuickField): Boolean {
+    private fun post(app: Context, session: QuickCopyStore.Session, copied: QuickField, nextCode: Boolean): Boolean {
         val remaining = store.remainingMs(session)
         if (remaining <= 0) return false
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(app,
@@ -244,7 +249,7 @@ internal object QuickCopySession {
         val builder = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_vault_codes)
             .setContentTitle(session.title.ifBlank { "Quick copy" })
-            .setContentText("${copied.done}. Tap a field to copy it.")
+            .setContentText(if (nextCode) app.getString(R.string.next_code_copied_notification) else "${copied.done}. Tap a field to copy it.")
             .setSubText("Quick copy")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

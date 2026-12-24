@@ -71,6 +71,7 @@ import com.privatevault.app.data.VaultPasskey
 import com.privatevault.app.sync.AndroidDeviceIdentityStore
 import com.privatevault.app.sync.captureEntryUpserts
 import com.privatevault.app.security.BiometricGate
+import com.privatevault.app.security.CodeToCopy
 import com.privatevault.app.security.Totp
 import com.privatevault.app.security.VaultKeyManager
 import com.privatevault.app.security.recentCodeApp
@@ -496,10 +497,11 @@ class VaultCodesActivity : FragmentActivity() {
         val values = quickCopyValues(entry, entries)
         val value = values[field]?.let { runCatching { it.resolve() }.getOrNull() }
             ?: run { message = "Couldn't copy this field. Check it in Nuvori."; return }
-        copySensitive(field.clipLabel, value)
+        copySensitive(field.clipLabel, value.text)
         com.privatevault.app.security.ItemUsageStore.record(applicationContext, entry.id)
-        val more = QuickCopySession.start(applicationContext, entry.title, values, field)
-        toast(if (more) "${field.done}. The other fields are in your notifications." else field.done, long = more)
+        val more = QuickCopySession.start(applicationContext, entry.title, values, field, value.nextCode)
+        if (value.nextCode) toast(getString(if (more) R.string.next_code_copied_more else R.string.next_code_copied), long = true)
+        else toast(if (more) "${field.done}. The other fields are in your notifications." else field.done, long = more)
         dismissPicker()
     }
 
@@ -516,14 +518,14 @@ class VaultCodesActivity : FragmentActivity() {
         return true
     }
 
-    /** Optional fallback (off by default): copy the linked code for a code field Nuvori cannot fill. Returns the code's account name. */
-    private fun copyLinkedCode(entry: VaultEntry): String? {
+    /** Optional fallback (off by default): copy the linked code for a code field Nuvori cannot fill. Returns the code's account name, and whether the next code was copied ([CodeToCopy]). */
+    private fun copyLinkedCode(entry: VaultEntry): Pair<String, Boolean>? {
         if (entry.linkedAuthenticatorId.isEmpty() || !AutofillPreferences.copyLinkedCode(this)) return null
         val authenticator = entries.firstOrNull { it.type == EntryType.AUTHENTICATOR && it.id == entry.linkedAuthenticatorId } ?: return null
         return runCatching {
-            copySensitive("Authenticator code",
-                Totp.code(authenticator.secondaryValue, authenticator.totpAlgorithm, authenticator.totpDigits, authenticator.totpPeriod))
-            authenticator.title.ifBlank { "linked authenticator" }
+            val code = CodeToCopy.at(authenticator.secondaryValue, authenticator.totpAlgorithm, authenticator.totpDigits, authenticator.totpPeriod)
+            copySensitive(CODE_COPY_LABEL, code.value)
+            authenticator.title.ifBlank { "linked authenticator" } to code.isNext
         }.getOrNull()
     }
 
@@ -925,7 +927,15 @@ class VaultCodesActivity : FragmentActivity() {
             val copied = copyLinkedCode(entry)
             // AF-4: a fill nobody tapped names the account it used.
             val account = entry.primaryValue.ifBlank { entry.title }
-            if (copied != null) toast(if (announce) getString(R.string.fewer_taps_filled_code_copied, account, copied) else "Login filled. Code for $copied copied.", long = true)
+            if (copied != null) {
+                val (codeAccount, nextCode) = copied
+                toast(when {
+                    nextCode && announce -> getString(R.string.next_code_filled_account, account, codeAccount)
+                    nextCode -> getString(R.string.next_code_login_filled, codeAccount)
+                    announce -> getString(R.string.fewer_taps_filled_code_copied, account, codeAccount)
+                    else -> "Login filled. Code for $codeAccount copied."
+                }, long = true)
+            }
             else if (codeNext) toast(if (announce) getString(R.string.fewer_taps_filled_code_next, account) else "Login filled. If the next screen asks for a code, choose Nuvori there.", long = true)
             else if (announce) toast(getString(R.string.fewer_taps_filled, account))
         } else {

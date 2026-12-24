@@ -93,21 +93,16 @@ internal fun rememberSearchCopy(entry: VaultEntry, kind: SearchCopy, copy: (Stri
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val codeLabel = stringResource(R.string.codes_tile_clip_label)
-    return remember(entry, kind, copy, codeLabel) {
+    return remember(entry, kind, copy) {
         {
             when (kind) {
                 SearchCopy.PASSWORD -> copy("Password", entry.secondaryValue)
                 SearchCopy.CARD_NUMBER -> copy(CARD_NUMBER_COPY_LABEL, entry.primaryValue)
                 SearchCopy.ANSWER -> copy("Answer", entry.secondaryValue)
-                SearchCopy.CODE -> if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    runCatching { Totp.code(entry.secondaryValue, entry.totpAlgorithm, entry.totpDigits, entry.totpPeriod.coerceAtLeast(1)) }
-                        .onSuccess { value ->
-                            copy(codeLabel, value)
-                            view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                                else HapticFeedbackConstants.VIRTUAL_KEY)
-                            ItemUsageStore.record(context, entry.id)
-                        }
+                SearchCopy.CODE -> if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && copyCode(entry, copy)) {
+                    view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                        else HapticFeedbackConstants.VIRTUAL_KEY)
+                    ItemUsageStore.record(context, entry.id)
                 }
             }
             Unit

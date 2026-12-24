@@ -97,6 +97,7 @@ import com.privatevault.app.appearance.AccentTones
 import com.privatevault.app.appearance.AppearancePalette
 import com.privatevault.app.watch.WatchSync
 import com.privatevault.app.watch.parseWatchAppearance
+import com.privatevault.app.security.CodeToCopy
 import com.privatevault.app.security.Totp
 import com.privatevault.app.watch.WatchAccount
 import com.privatevault.app.watch.WatchDisplay
@@ -178,14 +179,16 @@ class WatchActivity : ComponentActivity() {
         if (!secure) return
         val guard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         if (guard.isKeyguardLocked) { reload(); return }
-        val code = Totp.code(account.secret, account.algorithm, account.digits, account.period)
+        val copied = CodeToCopy.at(account.secret, account.algorithm, account.digits, account.period)
+        val code = copied.value
         val clip = ClipData.newPlainText("Authenticator code", code)
         if (Build.VERSION.SDK_INT >= 33)
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         val clipboard = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(clip)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ clearCopiedCode(clipboard, code) }, CLIP_CLEAR_MILLIS)
-        Toast.makeText(this, "Code copied", Toast.LENGTH_SHORT).show()
+        if (copied.isNext) Toast.makeText(this, R.string.watch_next_code_copied, Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Code copied", Toast.LENGTH_SHORT).show()
     }
 }
 

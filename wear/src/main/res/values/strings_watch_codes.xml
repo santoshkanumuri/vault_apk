@@ -6,4 +6,6 @@
     <string name="watch_other_codes">Other codes</string>
     <string name="watch_favorite">Favorite</string>
     <string name="watch_most_used">Most used</string>
+    <!-- Copied with under 1.5 seconds left, so the copy still works when it is pasted. -->
+    <string name="watch_next_code_copied">Next code copied. The current one was expiring.</string>
 </resources>

@@ -54,7 +54,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -273,9 +272,6 @@ private fun LazyListScope.walletSection(view: WalletView, id: String, title: Int
     item(key = "stack-$id") { WalletStack(view, cards, handoff = false) }
 }
 
-/** Scaled from the top centre, so cards further back narrow without moving their band. */
-private val TopCenter = TransformOrigin(.5f, 0f)
-
 /**
  * One group as a stack of real faces (WalletStackGeometry.kt). Stacked, each card behind another shows only its band
  * and the front card is whole with its caption; spread, the cards sit in today's gallery with every caption and, for
@@ -350,20 +346,17 @@ private fun WalletStack(view: WalletView, group: List<WalletCard>, handoff: Bool
         )
         layout(width, stack.height().roundToInt()) {
             for (index in 0 until count) {
-                // Later cards draw on top; each card's caption and hand-off move, narrow and fade with its face.
+                // Later cards draw on top; each card's caption and hand-off move and fade with its face.
                 val x = stack.x(index).roundToInt()
                 val z = index.toFloat()
-                val scale = stack.scale(index)
                 val captionAlpha = stack.captionAlpha(index)
                 val extraAlpha = stack.extraAlpha(index)
-                parts[3 * index].placeWithLayer(x, stack.y(index).roundToInt(), z) {
-                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter
-                }
+                parts[3 * index].placeWithLayer(x, stack.y(index).roundToInt(), z)
                 parts[3 * index + 1].placeWithLayer(x, stack.captionTop(index).roundToInt(), z) {
-                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter; alpha = captionAlpha
+                    alpha = captionAlpha
                 }
                 parts[3 * index + 2].placeWithLayer(x, stack.extraTop(index).roundToInt(), z) {
-                    scaleX = scale; scaleY = scale; transformOrigin = TopCenter; alpha = extraAlpha
+                    alpha = extraAlpha
                 }
             }
         }
@@ -406,7 +399,7 @@ private fun BoxScope.StackFaceContent(view: WalletView, card: WalletCard, entry:
         description = label, onClick = { view.select(card.id) },
         onLongClick = if (canCopyNumber || canCopyCode) {{ menu = true }} else null,
         onLongClickLabel = stringResource(R.string.cw_copy_options),
-        bandSpread = if (behind) fraction else null)
+        bandSpread = if (behind) fraction else null, edgeSpread = if (inStack) fraction else null)
     Box(if (menuAnchor != null) Modifier.fillMaxWidth().height(menuAnchor) else Modifier.matchParentSize()) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (canCopyNumber) DropdownMenuItem(text = { Text(stringResource(R.string.cw_copy_number)) },

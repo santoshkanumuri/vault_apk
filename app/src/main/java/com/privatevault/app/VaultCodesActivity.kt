@@ -149,6 +149,8 @@ class VaultCodesActivity : FragmentActivity() {
     private var pickerVisible by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf<String?>(null)
+    /** A code was chosen just before it expired: it fills when the next one starts ([CodeToCopy.waitBeforeFillMs]). */
+    private var waitingForNextCode by mutableStateOf(false)
     private var unlockFailed by mutableStateOf(false)
     private var savingId by mutableStateOf<String?>(null)
     private var authentication: Job? = null
@@ -824,8 +826,11 @@ class VaultCodesActivity : FragmentActivity() {
         confirmedDialogAction: Boolean = false,
         grant: PickerFillGrant = PickerFillGrant.LINKED,
         announce: Boolean = false,
+        waitedForNextCode: Boolean = false,
     ) {
         val request = loginFill ?: return
+        // Another tap during the wait changes nothing; Cancel still closes the picker.
+        if (waitingForNextCode) return
         if (!pickerVisible || !unlocked || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
             !com.privatevault.app.security.trustedFillFocus(hasWindowFocus(), confirmedDialogAction, generated != null)) return
         // A one-time fill writes no link, so nothing later can catch a mistake: it is for a plain login request only,
@@ -879,6 +884,24 @@ class VaultCodesActivity : FragmentActivity() {
             longPasswordFill = entry to { fillLogin(entry, null, null, confirmedDialogAction = true, grant = grant, announce = announce) }
             return
         }
+        // A code about to expire: wait for the next one, then make every check above again and fill it. It is never
+        // filled early, because many pages send a code at once and some sites refuse one before its time.
+        if (request.otp != null && !waitedForNextCode) {
+            val wait = entries.firstOrNull { it.type == EntryType.AUTHENTICATOR && it.id == entry?.linkedAuthenticatorId }
+                ?.let { CodeToCopy.waitBeforeFillMs(System.currentTimeMillis(), it.totpPeriod) } ?: 0L
+            if (wait > 0) {
+                message = null
+                waitingForNextCode = true
+                // Closing the picker, also by locking or leaving it, removes this (dismissPicker).
+                handler.postDelayed({
+                    waitingForNextCode = false
+                    fillLogin(entry, grant = grant, announce = announce, waitedForNextCode = true)
+                    // Still open, for example with the notification shade pulled down: say that nothing was filled.
+                    if (pickerVisible && message == null) message = getString(R.string.next_code_not_filled)
+                }, wait)
+                return
+            }
+        }
         val result = runCatching {
             val presentation = RemoteViews(packageName, R.layout.autofill_suggestion)
             val dataset = Dataset.Builder(presentation)
@@ -920,6 +943,7 @@ class VaultCodesActivity : FragmentActivity() {
         if (request.otp != null) {
             // Single use: this sign-in's code step is done.
             entry?.let { RecentLoginFills.consume(it.id) }
+            if (waitedForNextCode) toast(getString(R.string.next_code_filled), long = true)
         } else if (request.password != null && request.newPasswords.isEmpty() && entry != null && generated == null) {
             // The next sign-in screen usually asks for the linked code: Nuvori offers it there after unlock.
             val codeNext = rememberForCodeStep(entry, request)
@@ -1160,6 +1184,7 @@ class VaultCodesActivity : FragmentActivity() {
                     } else {
                         UnlockContent(password, { password = it }, submit) { password = ""; authenticate(null) }
                     }
+                    if (unlocked && waitingForNextCode) StatusBanner(StatusKind.PROGRESS, stringResource(R.string.next_code_waiting))
                     if (unlocked) message?.let { StatusBanner(StatusKind.ERROR, it) }
                     TextButton(onClick = ::dismissPicker, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.cancel)) }
                 }

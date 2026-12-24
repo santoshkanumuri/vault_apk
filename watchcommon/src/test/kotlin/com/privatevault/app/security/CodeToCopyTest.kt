@@ -41,6 +41,23 @@ class CodeToCopyTest {
         assertEquals("46119246", CodeToCopy.at(sha256, "SHA256", 8, 30, 57_000).value)
     }
 
+    @Test fun aFillWaitsForTheNextCodeOnlyWhenACopyWouldTakeIt() {
+        for (period in listOf(15, 30, 60, 90, 300)) {
+            val change = (1_111_111_200L / period + 1) * period * 1000
+            for (left in listOf(period * 1000L, 5_000L, 1_501L, 1_500L))
+                assertEquals("$period s period, $left ms left", 0L, CodeToCopy.waitBeforeFillMs(change - left, period))
+            for (left in listOf(1_499L, 700L, 1L)) {
+                val filledAt = change - left + CodeToCopy.waitBeforeFillMs(change - left, period)
+                assertTrue("$left ms left: just past the change", filledAt in change until change + 100)
+                // Then it is an ordinary current code, with nearly its whole period left.
+                assertEquals(0L, CodeToCopy.waitBeforeFillMs(filledAt, period))
+                assertEquals(Totp.code(sha1, "SHA1", 6, period, change / 1000), Totp.code(sha1, "SHA1", 6, period, filledAt / 1000))
+            }
+        }
+        assertEquals(0L, CodeToCopy.waitBeforeFillMs(29_000, 0))
+        assertEquals("a one second code waits once, at most a second", 1_020L, CodeToCopy.waitBeforeFillMs(29_000, 1))
+    }
+
     @Test fun badSettingsThrowAndTheCodeIsNeverPrinted() {
         assertThrows(IllegalArgumentException::class.java) { CodeToCopy.at(sha1, "SHA1", 6, 0, 29_000) }
         assertThrows(IllegalArgumentException::class.java) { CodeToCopy.at("not base32!", "SHA1", 6, 30, 29_000) }

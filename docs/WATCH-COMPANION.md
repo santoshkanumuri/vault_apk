@@ -22,9 +22,30 @@ Upload the phone AAB from the private release files to the mobile track. In the 
 
 On the phone, unlock Nuvori and open **Settings > Watch codes > Connect watch and sync codes**. The watch needs a screen lock and Nuvori installed. Nuvori sends an encrypted full snapshot of authenticator accounts through the Wear OS Data Layer. Later edits and deletions replace that snapshot when the devices connect; no periodic polling is needed. A disconnected watch keeps its last list. The Data Layer may use Google's encrypted relay when Bluetooth is unavailable.
 
-Watches with up to eight codes open straight to the list. Larger lists show occupied first letters, **All**, and a **Recent** group. A rotary dial moves through the index; pausing on a letter for two seconds opens it. In the code list, the dial scrolls normally. Tap a code to open its full-screen detail with a countdown ring, the next code in the last ten seconds, and **Copy code** with haptic feedback. The pause action is disabled when touch exploration is on, so screen reader users open letters by tapping.
+## On the watch
 
-The watch shows when it last received codes. The phone's **Settings > Watch codes** shows the connected watch and when codes were last sent. The sync format is unchanged.
+The watch has one list. Favorites and the most used codes stand first, then the others A to Z. A list of more than eight codes also has the codes opened last at the top, a letter above each group and **Find**, which jumps to a letter. A quick turn of the crown shows the letter passing by.
+
+A tap opens a code as wide as the screen allows, with the time left around the edge and the next code in the last ten seconds. A tap anywhere on it copies it; just before a change it copies the next one and says so. The screen stays on while a code is read and typed, then the watch's own timeout applies.
+
+The **Tile** shows the first two names of that list with their logos. It never shows a code, a setup key or an account, and no names while the watch is locked. The **watch face shortcut** is a lock that opens the list. It never changes and never runs in the background.
+
+Without a pairing, **Open on phone** opens **Settings > Watch codes** on the phone. It uses `nuvori://watch` (`nuvori://open` only brings Nuvori to the front). Any app or website can open these links, so `WatchLinkActivity` takes nothing from them, and a locked vault still asks for its password.
+
+## Staying in sync
+
+The phone sends the codes after each change that the watch would show, and after each unlock when something is new. Closing Nuvori right after a change doesn't stop a send that has started. Nothing polls.
+
+Beside the encrypted snapshot there are two small plain items. Neither holds a name, a code or a key, and older versions ignore both paths:
+
+| Path | From | Content |
+| --- | --- | --- |
+| `/nuvori/watch-status/v1` | phone | `made`: when the last copy was made. `of`: the start of its SHA-256. `waiting`: changes wait on the locked phone. |
+| `/nuvori/watch-ack/v1` | watch | `has`: the copy it holds, empty for none. `at`: when that arrived. `lock`: whether it has a screen lock. |
+
+So the watch can say that it's up to date, that Nuvori has to be unlocked on the phone, or how old its codes are. **Settings > Watch codes** on the phone says whether the watch confirmed the last copy, and what to do when it lost its codes because its screen lock was removed. With an older app on either side, both fall back to the times they showed before.
+
+Changes from other devices reach a locked phone encrypted, and the queue shows only which item changed. The phone keeps short hashes of the ids of items that are not codes (`noBackupFilesDir/watch-other-items`), so a changed login or note doesn't tell the watch that codes are waiting. A new item can be either, so that counts.
 
 Each **Connect watch and sync codes** or **Sync codes now** sends the watch a new random 32-byte key in the existing pairing message, so released watch builds keep working. The phone keeps that key in a no-backup app file, encrypted with AES-GCM under a key derived from the vault key and bound to the vault id. It is readable only while the vault is unlocked and never enters backups or device transfer. Watches paired before this change keep receiving updates with the old key derived from the vault key until the next **Sync codes now** replaces it.
 
@@ -34,7 +55,7 @@ The watch's Keystore wrapping key does not require an unlocked watch. The watch 
 
 ## Appearance
 
-The watch follows the vault's accent color: the phone sends only the color id (not secret, not encrypted) while watch sync is on. The background stays black, and an older watch build ignores the message and stays green.
+The watch follows the vault's accent, and the tones of its background on the rows. The phone sends only the two ids (not secret, not encrypted) while watch sync is on. The screen itself stays black, and an older watch build ignores what it doesn't know.
 
 ## Build verification
 

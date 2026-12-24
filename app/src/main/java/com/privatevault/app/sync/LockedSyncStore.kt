@@ -1339,6 +1339,10 @@ internal class LockedSyncStore(private val context: Context,
     @Synchronized fun queuesPasskeyChange(): Boolean =
         queuedCount() > 0 && incomingPointers().any { it.meta.entityType == "passkey" && it.meta.kind != "delete" }
 
+    /** Whether a waiting change is about an item that [matches] by its id. The change itself stays unread until unlock. */
+    @Synchronized fun queuesEntryChange(matches: (String) -> Boolean): Boolean =
+        queuedCount() > 0 && incomingPointers().any { it.meta.entityType == "entry" && matches(it.meta.entityId) }
+
     @Synchronized fun rejectedCount(): Int = rejected.listFiles().orEmpty().count {
         it.name.matches(HASH)
     }

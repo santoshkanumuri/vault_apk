@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Watch: what the watch said about its copy of the codes. -->
+    <string name="watch_status_current">Your watch has the latest codes</string>
+    <!-- %1$s is the watch\'s name. -->
+    <string name="watch_status_current_named">%1$s confirmed them.</string>
+    <string name="watch_status_current_away">Your watch confirmed them.</string>
+    <string name="watch_status_on_its_way">Not on your watch yet</string>
+    <string name="watch_status_on_its_way_why">It gets the latest codes when it\'s near this phone.</string>
+    <!-- %1$s is a date, such as "Dec 12", or a time today, such as "9:12 AM". -->
+    <string name="watch_status_has_from">The ones it has arrived %1$s.</string>
+    <string name="watch_status_no_lock">Your watch has no screen lock</string>
+    <string name="watch_status_erased">It removed its codes. Add a lock on the watch, then tap Connect.</string>
+    <string name="watch_status_hidden">Its codes stay hidden until you add a lock on the watch.</string>
+    <string name="watch_status_reconnect">Connect your watch again</string>
+    <string name="watch_status_reconnect_why">It has no codes now. Tap Connect with the watch near this phone.</string>
+    <!-- "How watch sync works" (i). -->
+    <string name="watch_status_info">The watch tells this phone which codes it has. Changes from your other devices reach the watch after you unlock Nuvori here, and the watch says when some are waiting.</string>
+    <string name="watch_tile_and_shortcut_info">On the watch you can add the Nuvori Tile, which shows two names and never a code, and a shortcut on the watch face.</string>
+</resources>

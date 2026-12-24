@@ -55,9 +55,16 @@ class WatchLinkTest {
         assertEquals(WatchDelivery.ON_ITS_WAY, WatchDelivery.of(b, WatchAck(a, 1, true)))
         assertEquals(WatchDelivery.UNCONFIRMED, WatchDelivery.of(a, null))
         assertEquals(WatchDelivery.UNCONFIRMED, WatchDelivery.of(null, WatchAck(a, 1, true)))
-        assertEquals(WatchDelivery.UNCONFIRMED, WatchDelivery.of(a, WatchAck("", 0, true)))
+        assertEquals("erased, then a lock was added", WatchDelivery.RECONNECT, WatchDelivery.of(a, WatchAck("", 0, true)))
         assertEquals(WatchDelivery.ERASED, WatchDelivery.of(a, WatchAck("", 0, false)))
         assertEquals(WatchDelivery.HIDDEN, WatchDelivery.of(a, WatchAck(a, 1, false)))
+    }
+
+    @Test fun anAnswerLeftByAnotherWatchDoesNotHideTheOneAboutTheLastCopy() {
+        val left = WatchAck(b, 9, true)
+        assertEquals(WatchAck(a, 1, true), WatchDelivery.pick(a, listOf(left, WatchAck(a, 1, true))))
+        assertEquals(left, WatchDelivery.pick("0".repeat(16), listOf(WatchAck(a, 1, true), left)))
+        assertEquals(null, WatchDelivery.pick(a, emptyList()))
     }
 
     @Test fun onlyThePairedPhonesWordCounts() {

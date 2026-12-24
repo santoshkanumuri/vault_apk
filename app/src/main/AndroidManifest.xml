@@ -110,6 +110,19 @@
                 <data android:scheme="otpauth" android:host="totp" />
             </intent-filter>
         </activity>
+        <!-- "Open on phone" on the watch (nuvori://watch and nuvori://open): opens Nuvori and nothing else. -->
+        <activity android:name=".WatchLinkActivity" android:exported="true"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nuvori" />
+                <data android:host="watch" />
+                <data android:host="open" />
+            </intent-filter>
+        </activity>
         <!-- The note behind a sign-in reminder in Autofill: a toast, then finish. Fills nothing. -->
         <activity android:name=".autofill.SignInReminderActivity" android:exported="false"
             android:excludeFromRecents="true" android:noHistory="true"

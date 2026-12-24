@@ -101,6 +101,8 @@ enum class WatchDelivery {
     ERASED,
     /** No screen lock on the watch: the codes are there but stay hidden. */
     HIDDEN,
+    /** The watch has a screen lock but no codes and no pairing: it lost them, and has to be connected again. */
+    RECONNECT,
     /** A watch app that doesn't confirm: the page says only when the last copy was sent, as before. */
     UNCONFIRMED;
 
@@ -109,9 +111,13 @@ enum class WatchDelivery {
         fun of(sent: String?, ack: WatchAck?): WatchDelivery = when {
             ack == null -> UNCONFIRMED
             !ack.lock -> if (ack.has.isEmpty()) ERASED else HIDDEN
-            sent == null || ack.has.isEmpty() -> UNCONFIRMED
+            sent == null -> UNCONFIRMED
+            ack.has.isEmpty() -> RECONNECT
             ack.has == sent -> CURRENT
             else -> ON_ITS_WAY
         }
+
+        /** The answer that counts when another watch left one behind: the one about [sent], else the newest. */
+        fun pick(sent: String?, acks: List<WatchAck>): WatchAck? = acks.firstOrNull { it.has == sent } ?: acks.maxByOrNull { it.at }
     }
 }

@@ -1,7 +1,9 @@
 package com.privatevault.app.watch
 
 import android.content.Context
+import android.net.Uri
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import com.privatevault.app.SiteIconSettings
@@ -12,6 +14,9 @@ import com.privatevault.app.data.VaultEntry
 import com.privatevault.app.security.ItemUsageStore
 import com.privatevault.app.security.UsageSnapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,10 +30,13 @@ import java.util.concurrent.TimeUnit
  * What the phone knows about its watch: names Wear OS can reach now (null when unavailable), the last send time,
  * and whether the watch still uses the key derived from the vault key (paired before random watch keys).
  */
-data class WatchConnection(val names: List<String>?, val lastSentAt: Long, val legacyKey: Boolean = false)
+data class WatchConnection(val names: List<String>?, val lastSentAt: Long, val legacyKey: Boolean = false,
+    /** What the watch said about the last copy, and the last copy it has: its arrival by the watch's clock, or 0. */
+    val delivery: WatchDelivery = WatchDelivery.UNCONFIRMED, val arrivedAt: Long = 0L)
 
 class WatchSyncPublisher(private val context: Context) {
     private val pairing = WatchPairingStore(File(context.noBackupFilesDir, "watch-pairing"))
+    private val link = WatchLinkStore(context)
 
     /** True when no random watch key is stored yet. Reads the record type only; no vault key is needed. */
     suspend fun usesLegacyKey(): Boolean = withContext(Dispatchers.IO) {
@@ -42,7 +50,7 @@ class WatchSyncPublisher(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun pair(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>, appearanceAfterPair: String? = null) = mutex.withLock {
+    suspend fun pair(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>, appearanceAfterPair: Pair<String, String>? = null) = mutex.withLock {
         withContext(Dispatchers.IO) {
             val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 10, TimeUnit.SECONDS)
             require(nodes.isNotEmpty()) { "No Wear OS watch is connected through Google Play services. Check the phone's watch companion app, then try again." }
@@ -73,10 +81,12 @@ class WatchSyncPublisher(private val context: Context) {
                 } finally { message.fill(0) }
                 // Stored only after the watch accepted it, so a failed attempt keeps the previous pairing working.
                 pairing.savePaired(vaultId, vaultKey, key)
+                // What this or another watch said before belongs to the old pairing.
+                deleteItems(WatchLink.ACK_PATH)
                 val payload = publishLocked(vaultId, key, watchAccounts(entries))
-                appearanceAfterPair?.let { accent -> runCatching {
+                appearanceAfterPair?.let { (accent, surface) -> runCatching {
                     Tasks.await(Wearable.getDataClient(context).putDataItem(
-                        PutDataRequest.create(WatchSync.APPEARANCE_PATH).setData(encodeWatchAppearance(accent)).setUrgent()), 15, TimeUnit.SECONDS)
+                        PutDataRequest.create(WatchSync.APPEARANCE_PATH).setData(encodeWatchAppearance(accent, surface)).setUrgent()), 15, TimeUnit.SECONDS)
                 } }
                 runCatching { Tasks.await(messages.sendRequest(ready.single().id, WatchSync.SNAPSHOT_PATH, payload),
                     15, TimeUnit.SECONDS).contentEquals(byteArrayOf(1)) }.getOrDefault(false)
@@ -104,13 +114,13 @@ class WatchSyncPublisher(private val context: Context) {
     suspend fun accountsFor(entries: List<VaultEntry>): List<WatchAccount> = withContext(Dispatchers.IO) { watchAccounts(entries) }
 
     /**
-     * Sends the vault accent id (plain JSON, urgent) so the watch can use it. Sends nothing after the watch was removed.
+     * Sends the ids of the vault's accent and background (plain JSON, urgent) so the watch can use them. Sends nothing after the watch was removed.
      * The caller checks that watch sync is on. Returns true when the DataItem was put.
      */
-    suspend fun publishAppearance(accent: String): Boolean = mutex.withLock {
+    suspend fun publishAppearance(accent: String, surface: String): Boolean = mutex.withLock {
         withContext(Dispatchers.IO) {
             if (pairing.state() == WatchPairingStore.State.REMOVED) return@withContext false
-            val request = PutDataRequest.create(WatchSync.APPEARANCE_PATH).setData(encodeWatchAppearance(accent)).setUrgent()
+            val request = PutDataRequest.create(WatchSync.APPEARANCE_PATH).setData(encodeWatchAppearance(accent, surface)).setUrgent()
             Tasks.await(Wearable.getDataClient(context).putDataItem(request), 15, TimeUnit.SECONDS)
             true
         }
@@ -125,10 +135,69 @@ class WatchSyncPublisher(private val context: Context) {
             val key = currentKey(vaultId, vaultKey) ?: return@withContext
             try { publishLocked(vaultId, key, emptyList()) } finally { key.fill(0) }
             pairing.markRemoved()
-            // The watch returns to the default green. A failed delete must not undo the removal.
-            runCatching { Tasks.await(Wearable.getDataClient(context).deleteDataItems(
-                android.net.Uri.Builder().scheme("wear").path(WatchSync.APPEARANCE_PATH).build()), 15, TimeUnit.SECONDS) }
+            // The watch returns to the default colors. A failed delete must not undo the removal.
+            deleteItems(WatchSync.APPEARANCE_PATH)
+            forgetStatusLocked()
         }
+    }
+
+    /** Takes back what this phone said about the watch's copy. Does nothing when it said nothing. */
+    suspend fun forgetStatus(): Unit = mutex.withLock { withContext(Dispatchers.IO) { forgetStatusLocked() } }
+
+    private fun forgetStatusLocked() {
+        if (link.status() == null) return
+        deleteItems(WatchLink.STATUS_PATH)
+        link.clear()
+    }
+
+    /**
+     * Tells the watch whether changes to codes wait on this phone, still locked ([WatchStatus.waiting]). Sends nothing
+     * when the watch knows already, was removed, or never got a copy from this version.
+     */
+    suspend fun publishWaiting(waiting: Boolean): Unit = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val last = link.status() ?: return@withContext
+            if (last.waiting == waiting || pairing.state() == WatchPairingStore.State.REMOVED) return@withContext
+            putStatus(last.copy(waiting = waiting))
+        }
+    }
+
+    /** Keeps which items are not codes, for [WatchWaiting]. A failure costs that hint, never the codes. */
+    suspend fun keepOtherIds(ids: List<String>): Unit = withContext(Dispatchers.IO) {
+        runCatching { WatchOtherItems(context).save(ids) }
+    }
+
+    /** What the watch last said about its copy, with when that copy arrived. */
+    suspend fun delivery(): Pair<WatchDelivery, Long> = withContext(Dispatchers.IO) {
+        val acks = runCatching {
+            val items = Tasks.await(Wearable.getDataClient(context).getDataItems(anyNode(WatchLink.ACK_PATH)), 10, TimeUnit.SECONDS)
+            try { items.mapNotNull { item -> item.data?.let(WatchAck::parse) } } finally { items.release() }
+        }.getOrDefault(emptyList())
+        val sent = link.status()?.of
+        val ack = WatchDelivery.pick(sent, acks)
+        WatchDelivery.of(sent, ack) to (ack?.at ?: 0L)
+    }
+
+    /** Ticks each time the watch says something new, while someone listens. */
+    fun answers(): Flow<Unit> = callbackFlow {
+        val client = Wearable.getDataClient(context)
+        val listener = DataClient.OnDataChangedListener { trySend(Unit) }
+        client.addListener(listener, anyNode(WatchLink.ACK_PATH), DataClient.FILTER_LITERAL)
+        awaitClose { client.removeListener(listener) }
+    }
+
+    private fun anyNode(path: String): Uri = Uri.Builder().scheme("wear").authority("*").path(path).build()
+
+    private fun deleteItems(path: String) {
+        runCatching { Tasks.await(Wearable.getDataClient(context).deleteDataItems(
+            Uri.Builder().scheme("wear").path(path).build()), 15, TimeUnit.SECONDS) }
+    }
+
+    /** Older watches ignore this item. A failure leaves them no worse off than the copy alone. */
+    private fun putStatus(status: WatchStatus) {
+        runCatching { Tasks.await(Wearable.getDataClient(context).putDataItem(
+            PutDataRequest.create(WatchLink.STATUS_PATH).setData(status.encode()).setUrgent()), 15, TimeUnit.SECONDS) }
+            .onSuccess { link.save(status) }
     }
 
     private fun currentKey(vaultId: String, vaultKey: ByteArray): ByteArray? = when (val stored = pairing.load(vaultId, vaultKey)) {
@@ -146,6 +215,10 @@ class WatchSyncPublisher(private val context: Context) {
             require(payload.size <= 100_000)
             val request = PutDataRequest.create(WatchSync.SNAPSHOT_PATH).setData(payload).setUrgent()
             Tasks.await(Wearable.getDataClient(context).putDataItem(request), 15, TimeUnit.SECONDS)
+            // Kept before it is sent: this copy went out, whatever becomes of its status.
+            val status = WatchStatus(System.currentTimeMillis(), WatchLink.digest(payload), waiting = false)
+            link.save(status)
+            putStatus(status)
             return payload
         } finally { plaintext.fill(0) }
     }

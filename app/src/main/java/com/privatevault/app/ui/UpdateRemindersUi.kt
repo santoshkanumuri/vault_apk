@@ -108,7 +108,7 @@ internal fun rememberUpdateReminder(viewModel: VaultViewModel, status: VaultStat
     val shown = rememberSaveable(unlocked) {
         val due = unlocked && armed && UpdateRules.showReminder(updates) && !taskWaiting &&
             viewModel.pendingPick.value == null && !viewModel.forgotPasswordRequestWaiting() &&
-            !BackupSettingsRequest.requested.value && !viewModel.requestDailyBiometric.value
+            !BackupSettingsRequest.requested.value && !WatchSettingsRequest.requested.value && !viewModel.requestDailyBiometric.value
         mutableLongStateOf(if (due) updates.availableCode else 0L)
     }
     LaunchedEffect(shown.longValue) {

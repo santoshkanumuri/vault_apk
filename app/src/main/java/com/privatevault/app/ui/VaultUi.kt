@@ -606,6 +606,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     MasterPasswordSwitchPrompt(viewModel, openDevices)
     ForgotMasterPasswordHost(viewModel, openDevices)
     BackupHealthEffects { openSettings("Backup and import") }
+    WatchLinkEffects { openSettings(SettingsPages.WATCH) }
     // A site's "Open in authenticator app" link (SetupLinkActivity) opens Add code, which fills itself from it. It waits
     // until a draft kept at the last lock was offered and answered for, and until the PIN editor, which is over it, closes.
     val setupLink by SetupLinks.requested.collectAsStateWithLifecycle()
@@ -2245,9 +2246,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
         }
     }
+    LaunchedEffect(page) { if (page == SettingsPages.WATCH) viewModel.followWatch() }
     LaunchedEffect(page) {
         if (page == SettingsPages.PASSKEYS) viewModel.refreshPasskeys()
-        if (page == SettingsPages.WATCH) viewModel.refreshWatchConnection()
         if (page != SettingsPages.IMPORT_CODES) {
             authenticatorPages = emptyMap(); authenticatorError = null; authenticatorSkipped = emptyList()
             oneAuthUri = null; oneAuthPassword = ""
@@ -2603,21 +2604,13 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
             }
             if (page == SettingsPages.WATCH) {
                 val watches = watchConnection.names
-                val lastSent = com.privatevault.app.watch.WatchDisplay.syncedLabel(System.currentTimeMillis(),
-                    watchConnection.lastSentAt, prefix = "Last update sent")?.let { "$it." }
                 // Live status: kept in view.
-                if (security.watchSyncEnabled) when {
-                    watches == null -> StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_on),
-                        message = lastSent ?: stringResource(R.string.pages_watch_sent_after_change))
-                    watches.isEmpty() -> StatusBanner(kind = StatusKind.WARNING, title = stringResource(R.string.no_watch_connected_right_now),
-                        message = listOfNotNull(stringResource(R.string.pages_watch_arrive_on_reconnect), lastSent).joinToString(" "))
-                    else -> StatusBanner(kind = StatusKind.SUCCESS, title = stringResource(R.string.connected_to, watches.joinToString()),
-                        message = lastSent ?: stringResource(R.string.pages_watch_sent_after_change))
-                }
+                if (security.watchSyncEnabled) WatchStatusBanner(watchConnection)
                 else StatusBanner(kind = StatusKind.INFO, title = stringResource(R.string.watch_sync_is_off),
                     message = if (!watches.isNullOrEmpty()) stringResource(R.string.pages_watch_connected_off, watches.joinToString())
                         else stringResource(R.string.pages_watch_connect_hint))
-                SettingsPrimaryButton(stringResource(if (security.watchSyncEnabled) R.string.pages_watch_sync_now else R.string.pages_watch_connect),
+                SettingsPrimaryButton(stringResource(if (security.watchSyncEnabled && !watchConnection.needsConnect) R.string.pages_watch_sync_now
+                    else R.string.pages_watch_connect),
                     icon = Icons.Outlined.Watch, onClick = viewModel::connectWatch)
                 if (security.watchSyncEnabled && watchConnection.legacyKey)
                     SettingsNote(stringResource(R.string.tap_sync_codes_now_once_with_the_watch_c))
@@ -2625,7 +2618,9 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     SettingsInfoRow(SettingsInfo(stringResource(R.string.how_watch_sync_works), infoText(
                         stringResource(R.string.install_nuvori_on_the_watch_and_connect),
                         stringResource(R.string.nuvori_sends_updated_accounts_after_you),
+                        stringResource(R.string.watch_status_info),
                         stringResource(R.string.on_the_watch_tap_a_code_to_show_it_full),
+                        stringResource(R.string.watch_tile_and_shortcut_info),
                         stringResource(R.string.watch_codes_logos_and_order),
                         stringResource(R.string.sync_may_use_google_s_encrypted_wear_os))),
                         supporting = stringResource(R.string.pages_watch_requirements))

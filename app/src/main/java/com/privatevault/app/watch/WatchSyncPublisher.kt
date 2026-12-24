@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit
 data class WatchConnection(val names: List<String>?, val lastSentAt: Long, val legacyKey: Boolean = false)
 
 class WatchSyncPublisher(private val context: Context) {
-    private val mutex = Mutex()
     private val pairing = WatchPairingStore(File(context.noBackupFilesDir, "watch-pairing"))
 
     /** True when no random watch key is stored yet. Reads the record type only; no vault key is needed. */
@@ -74,7 +73,7 @@ class WatchSyncPublisher(private val context: Context) {
                 } finally { message.fill(0) }
                 // Stored only after the watch accepted it, so a failed attempt keeps the previous pairing working.
                 pairing.savePaired(vaultId, vaultKey, key)
-                val payload = publishLocked(vaultId, key, entries)
+                val payload = publishLocked(vaultId, key, watchAccounts(entries))
                 appearanceAfterPair?.let { accent -> runCatching {
                     Tasks.await(Wearable.getDataClient(context).putDataItem(
                         PutDataRequest.create(WatchSync.APPEARANCE_PATH).setData(encodeWatchAppearance(accent)).setUrgent()), 15, TimeUnit.SECONDS)
@@ -86,12 +85,23 @@ class WatchSyncPublisher(private val context: Context) {
     }
 
     /** Sends a new snapshot with the stored watch key. Returns false and sends nothing after the codes were removed. */
-    suspend fun publish(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>): Boolean = mutex.withLock {
+    suspend fun publish(vaultId: String, vaultKey: ByteArray, entries: List<VaultEntry>): Boolean =
+        publishAccounts(vaultId, vaultKey, accountsFor(entries))
+
+    /** [publish] for codes already prepared by [accountsFor]. */
+    suspend fun publishAccounts(vaultId: String, vaultKey: ByteArray, accounts: List<WatchAccount>): Boolean = mutex.withLock {
         withContext(Dispatchers.IO) {
             val key = currentKey(vaultId, vaultKey) ?: return@withContext false
-            try { publishLocked(vaultId, key, entries); true } finally { key.fill(0) }
+            try { publishLocked(vaultId, key, accounts); true } finally { key.fill(0) }
         }
     }
+
+    /**
+     * The codes exactly as a watch gets them: names, keys, favorites, the most used order and logos. Comparing two of
+     * these tells whether the watch would show anything new. [entries] may hold logins too: they give a code its
+     * website's logo, as on the phone ([codeIconSites]). Only codes are sent.
+     */
+    suspend fun accountsFor(entries: List<VaultEntry>): List<WatchAccount> = withContext(Dispatchers.IO) { watchAccounts(entries) }
 
     /**
      * Sends the vault accent id (plain JSON, urgent) so the watch can use it. Sends nothing after the watch was removed.
@@ -128,12 +138,8 @@ class WatchSyncPublisher(private val context: Context) {
         WatchPairing.Removed -> null
     }
 
-    /**
-     * [entries] may hold logins too: they give a code its website's logo, as on the phone ([codeIconSites]).
-     * Only codes are sent.
-     */
-    private suspend fun publishLocked(vaultId: String, key: ByteArray, entries: List<VaultEntry>): ByteArray {
-        val snapshot = WatchMarks.fit(WatchSnapshot(vaultId, watchAccounts(entries)))
+    private fun publishLocked(vaultId: String, key: ByteArray, accounts: List<WatchAccount>): ByteArray {
+        val snapshot = WatchMarks.fit(WatchSnapshot(vaultId, accounts))
         val plaintext = WatchSync.encode(snapshot)
         try {
             val payload = WatchSync.encrypt(key, plaintext)
@@ -164,5 +170,10 @@ class WatchSyncPublisher(private val context: Context) {
                 code.totpDigits, code.totpPeriod, favorite = code.favorite.takeIf { it }, rank = ranks[code.id],
                 mark = icon?.let { WatchMarks.glyph(it.pathData, it.rgb) }))
         }
+    }
+
+    private companion object {
+        /** One for the whole app: the open vault and Quick copy each make a publisher, and an older list must not land last. */
+        val mutex = Mutex()
     }
 }

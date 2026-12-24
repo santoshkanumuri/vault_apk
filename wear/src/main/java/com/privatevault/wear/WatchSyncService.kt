@@ -6,6 +6,8 @@ import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import com.privatevault.app.watch.WatchItem
+import com.privatevault.app.watch.WatchItems
 import com.privatevault.app.watch.WatchSync
 import com.privatevault.app.watch.parseWatchAppearance
 import java.io.ByteArrayInputStream
@@ -43,7 +45,7 @@ class WatchSyncService : WearableListenerService() {
             // A queued DataItem can arrive before the pairing message.
             runCatching {
                 val items = Tasks.await(Wearable.getDataClient(this).dataItems, 10, TimeUnit.SECONDS)
-                try { items.firstOrNull { it.uri.path == WatchSync.SNAPSHOT_PATH }?.data?.let { WatchStore.get(this).apply(it) } }
+                try { WatchItems.applySnapshots(items.map { WatchItem(it.uri.host, it.uri.path, it.data) }, nodeId, store::apply) }
                 finally { items.release() }
             }
             sendBroadcast(Intent(ACTION_UPDATED).setPackage(packageName))

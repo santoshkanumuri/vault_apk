@@ -95,8 +95,8 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
 import com.privatevault.app.appearance.AccentTones
 import com.privatevault.app.appearance.AppearancePalette
-import com.privatevault.app.watch.WatchSync
-import com.privatevault.app.watch.parseWatchAppearance
+import com.privatevault.app.watch.WatchItem
+import com.privatevault.app.watch.WatchItems
 import com.privatevault.app.security.CodeToCopy
 import com.privatevault.app.security.Totp
 import com.privatevault.app.watch.WatchAccount
@@ -148,10 +148,10 @@ class WatchActivity : ComponentActivity() {
                 runCatching {
                     val items = Tasks.await(Wearable.getDataClient(this@WatchActivity).dataItems, 10, TimeUnit.SECONDS)
                     try {
-                        items.filter { it.uri.path == WatchSync.SNAPSHOT_PATH }.forEach { it.data?.let(store::apply) }
+                        val waiting = items.map { WatchItem(it.uri.host, it.uri.path, it.data) }
+                        WatchItems.applySnapshots(waiting, store.pairedNode(), store::apply)
                         // A queued appearance item. No item means the phone removed it, so the default applies.
-                        store.setAccent(items.firstOrNull { it.uri.path == WatchSync.APPEARANCE_PATH }
-                            ?.data?.let(::parseWatchAppearance))
+                        store.setAccent(WatchItems.accent(waiting, store.pairedNode()))
                     } finally { items.release() }
                 }
             }

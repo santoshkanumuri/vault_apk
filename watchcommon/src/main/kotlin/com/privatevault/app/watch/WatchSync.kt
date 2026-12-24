@@ -38,7 +38,7 @@ object WatchSync {
     const val PAIR_SAVED: Byte = 1
     /** PAIR reply from watches with the M-02 check: refused because the watch is paired with another phone that is still connected (M-02). */
     const val PAIR_OTHER_PHONE: Byte = 2
-    /** Plain JSON {"accent":"<id>"}. A color id is not secret and never holds vault data. */
+    /** Plain JSON {"accent":"<id>","surface":"<id>"}. A color id is not secret and never holds vault data. */
     const val APPEARANCE_PATH = "/nuvori/watch-appearance/v1"
     /** The largest snapshot (JSON before encryption) a watch accepts, released watches included. */
     const val MAX_SNAPSHOT_BYTES = 90_000
@@ -141,15 +141,22 @@ object WatchSync {
 private val appearanceId = Regex("[a-z][a-z0-9-]{0,31}")
 
 /** The accent id in an appearance DataItem, or null for bad JSON, a wrong shape or an invalid id. */
-fun parseWatchAppearance(bytes: ByteArray): String? {
+fun parseWatchAppearance(bytes: ByteArray): String? = appearanceValue(bytes, "accent")
+
+/** The background id in an appearance DataItem; null from a phone that sends only the accent. */
+fun parseWatchSurface(bytes: ByteArray): String? = appearanceValue(bytes, "surface")
+
+private fun appearanceValue(bytes: ByteArray, name: String): String? {
     if (bytes.size > 256) return null
     return runCatching {
         val root = JsonParser.parseString(bytes.toString(Charsets.UTF_8)).asJsonObject
-        root.get("accent").asString.takeIf { appearanceId.matches(it) }
+        root.get(name).asString.takeIf { appearanceId.matches(it) }
     }.getOrNull()
 }
 
-fun encodeWatchAppearance(accent: String): ByteArray {
-    require(appearanceId.matches(accent))
-    return """{"accent":"$accent"}""".toByteArray(Charsets.UTF_8)
+/** [surface] is the phone's background. Released watches read only the accent and skip it. */
+fun encodeWatchAppearance(accent: String, surface: String? = null): ByteArray {
+    require(appearanceId.matches(accent) && (surface == null || appearanceId.matches(surface)))
+    val more = surface?.let { ""","surface":"$it"""" }.orEmpty()
+    return """{"accent":"$accent"$more}""".toByteArray(Charsets.UTF_8)
 }

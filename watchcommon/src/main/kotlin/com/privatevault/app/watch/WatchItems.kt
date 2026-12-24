@@ -25,4 +25,14 @@ object WatchItems {
     fun accent(items: List<WatchItem>, paired: String?): String? =
         items.filter { it.path == WatchSync.APPEARANCE_PATH }.sortedByDescending { paired != null && it.node == paired }
             .firstNotNullOfOrNull { item -> item.data?.let(::parseWatchAppearance) }
+
+    /** The background from the same item as [accent]; null from an older phone, for the default one. */
+    fun surface(items: List<WatchItem>, paired: String?): String? =
+        items.filter { it.path == WatchSync.APPEARANCE_PATH }.sortedByDescending { paired != null && it.node == paired }
+            .firstOrNull { item -> item.data?.let(::parseWatchAppearance) != null }?.data?.let(::parseWatchSurface)
+
+    /** The [paired] phone's word on its last copy. Another phone's says nothing about this watch's codes. */
+    fun status(items: List<WatchItem>, paired: String?): WatchStatus? =
+        items.filter { it.path == WatchLink.STATUS_PATH && (paired == null || it.node == paired) }
+            .firstNotNullOfOrNull { item -> item.data?.let(WatchStatus::parse) }
 }

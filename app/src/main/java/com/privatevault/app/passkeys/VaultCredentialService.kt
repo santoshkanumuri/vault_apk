@@ -96,6 +96,8 @@ class VaultCredentialService : CredentialProviderService() {
         worker.shutdown()
         super.onDestroy()
     }
+    /** Nuvori's icon for its rows in Android's sheets. An entry without one gets a generic key there. */
+    private fun appIcon() = android.graphics.drawable.Icon.createWithResource(this, com.privatevault.app.R.mipmap.ic_launcher)
     private fun action(create: Boolean): PendingIntent {
         val intent = Intent(this, VaultCodesActivity::class.java).setAction("vault.passkey.${UUID.randomUUID()}")
             .putExtra("passkey_create", create).putExtra("passkey_issued", SystemClock.elapsedRealtime())
@@ -136,7 +138,7 @@ class VaultCredentialService : CredentialProviderService() {
                     val origin = verifiedPasskeyOrigin(this, caller, rpId)
                     PasskeyCrypto.request(request.requestJson, origin, true)
                     record(true, true, caller, request.requestJson, null)
-                    if (!cancellationSignal.isCanceled) callback.onResult(BeginCreateCredentialResponse(listOf(CreateEntry("Nuvori", action(true)))))
+                    if (!cancellationSignal.isCanceled) callback.onResult(BeginCreateCredentialResponse(listOf(CreateEntry("Nuvori", action(true), icon = appIcon()))))
                 } catch (error: Exception) {
                     record(true, true, request.callingAppInfo, request.requestJson, error)
                     if (!cancellationSignal.isCanceled) callback.onError(CreateCredentialUnknownException("This passkey request is not supported."))
@@ -148,7 +150,7 @@ class VaultCredentialService : CredentialProviderService() {
             is BeginCreatePublicKeyCredentialRequest -> Unit
             is BeginCreatePasswordCredentialRequest -> try {
                 credentialDestination(this, requireNotNull(request.callingAppInfo) { "Android didn't say which app asked" })
-                callback.onResult(BeginCreateCredentialResponse(listOf(CreateEntry("Save in Nuvori", passwordAction(true)))))
+                callback.onResult(BeginCreateCredentialResponse(listOf(CreateEntry("Save in Nuvori", passwordAction(true), icon = appIcon()))))
             } catch (error: Exception) {
                 record(true, false, request.callingAppInfo, null, error)
                 callback.onError(CreateCredentialUnknownException("This password request is not supported."))
@@ -180,7 +182,7 @@ class VaultCredentialService : CredentialProviderService() {
                     val origin = verifiedPasskeyOrigin(this, caller, rpId)
                     PasskeyCrypto.request(option.requestJson, origin, false)
                     // No account names or credential IDs leave the encrypted vault before authentication.
-                    PublicKeyCredentialEntry(this, "Unlock Nuvori", action(false), option)
+                    PublicKeyCredentialEntry(this, "Unlock Nuvori", action(false), option, icon = appIcon())
                 }.also { record(false, true, request.callingAppInfo, option.requestJson, it.exceptionOrNull()) }.getOrNull()
             }.forEach(builder::addCredentialEntry)
             if (request.beginGetCredentialOptions.any { it is BeginGetPasswordOption }) {

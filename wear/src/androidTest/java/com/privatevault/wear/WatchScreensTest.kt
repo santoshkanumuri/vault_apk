@@ -7,15 +7,14 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.privatevault.app.watch.WatchAccount
 import com.privatevault.app.watch.WatchFreshness
 import com.privatevault.app.watch.WatchSnapshot
@@ -48,7 +47,7 @@ class WatchScreensTest {
         compose.onNodeWithText("Find").performClick()
         compose.onNodeWithTag("letters").assertExists()
         compose.onNodeWithContentDescription("B").assertDoesNotExist()
-        compose.onNodeWithTag("letters").performScrollToNode(hasContentDescription("Z"))
+        swipeUp("letters")
         compose.onNodeWithContentDescription("Z").performClick()
         compose.onNodeWithTag("letters").assertDoesNotExist()
         compose.onNodeWithText("Zoom 1").assertIsDisplayed()
@@ -118,7 +117,7 @@ class WatchScreensTest {
     @Test fun setupOpensThePhoneAndSaysWhenItDidNotAnswer() {
         var toConnect: Boolean? = null
         show(WatchUi(WatchLock.OPEN), WatchActions(openPhone = { toConnect = it; false }))
-        compose.onNodeWithTag("message").performScrollToNode(hasText("Open on phone"))
+        swipeUp("message")
         compose.onNodeWithText("Open on phone").performClick()
         compose.waitForIdle()
         assertEquals(true, toConnect)
@@ -158,8 +157,14 @@ class WatchScreensTest {
 
     @Test fun theEndOfTheListSaysHowNewTheCodesAre() {
         show(open(short).copy(freshness = WatchFreshness.DATED, made = "9:12 AM"))
-        compose.onNodeWithTag("codeList").performScrollToNode(hasText("Codes from 9:12 AM"))
-        compose.onNodeWithText("Codes from 9:12 AM").assertExists()
+        swipeUp("codeList")
+        compose.onNodeWithText("Codes from 9:12 AM").assertIsDisplayed()
+    }
+
+    /** To the end of a list, as a finger does. The Wear list doesn't support performScrollToNode. */
+    private fun swipeUp(tag: String) = repeat(3) {
+        compose.onNodeWithTag(tag).performTouchInput { swipeUp() }
+        compose.waitForIdle()
     }
 
     private fun open(accounts: List<WatchAccount>) = WatchUi(WatchLock.OPEN, WatchSnapshot("sample", accounts), freshness = WatchFreshness.CURRENT, connected = true)

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -326,6 +327,10 @@ internal fun HomeScreen(
     switchBanner: @Composable () -> Unit = {},
     /** How many PINs there are; [entries] never holds one. */
     pinCount: Int = 0,
+    /** What the person chose to see here (Settings > Home & bottom bar). */
+    layout: HomeLayout = HomeLayout(),
+    onEdit: (() -> Unit)? = null,
+    openMore: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
@@ -334,13 +339,25 @@ internal fun HomeScreen(
     }
     val attention = buildList {
         addAll(syncAttention(sync, now, openDevices))
-        expiring.take(3).forEach { item ->
+        // Someone who took Cards off Home doesn't want a card at its top either.
+        if (HomePlace.CARDS !in layout.hidden) expiring.take(3).forEach { item ->
             val kind = cardExpiryKind(item.entry.tertiaryValue) ?: return@forEach
             add(AttentionItem(kind, "${item.entry.title} ${if (kind == StatusKind.ERROR) "has expired" else "expires soon"}",
                 "Card ending ${item.entry.primaryValue.filter(Char::isDigit).takeLast(4)}") { open(item.entry.id) })
         }
     }
-    val counts = remember(entries, pinCount) { homeCounts(entries.map { it.entry.type }, pinCount) }
+    val counts = remember(entries, pinCount, passkeyCount, groupCount, signInCount) {
+        val types = homeCounts(entries.map { it.entry.type }, pinCount)
+        HomePlace.entries.associateWith { place ->
+            when (place) {
+                HomePlace.PASSKEYS -> passkeyCount
+                HomePlace.GROUPS -> groupCount
+                HomePlace.SIGN_INS -> signInCount
+                else -> types.getValue(place.type!!)
+            }
+        }
+    }
+    val onlyInMore = HomeLayoutRules.onlyInMore(layout, counts)
     val state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(), state = state,
@@ -356,19 +373,24 @@ internal fun HomeScreen(
             }
             item(key = "categories") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(stringResource(R.string.your_vault))
-                    CategoryGrid(HOME_TYPES.map { type ->
-                        CategoryTile(type.sectionLabel, counts.getValue(type), type.icon, tint(type.tintIndex)) { openCategory(type) }
-                    } + listOf(
-                        CategoryTile("Passkeys", passkeyCount, NuvoriIcons.Passkey, neutralTint(), openPasskeys),
-                        CategoryTile("Groups", groupCount, NuvoriIcons.Layers, neutralTint(), openGroups),
-                    ) + listOfNotNull(
-                        // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
-                        CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },
-                    ))
+                    SectionHeader(stringResource(R.string.your_vault), action = onEdit?.let { stringResource(R.string.hl_edit) },
+                        actionSpoken = stringResource(R.string.hl_edit_spoken), onAction = onEdit)
+                    // Sign-in methods come from Nuvori for Windows; More > Sign-ins reaches them when there are none.
+                    val shown = HomeLayoutRules.onHome(layout).filter { it != HomePlace.SIGN_INS || signInCount > 0 }
+                    if (shown.isNotEmpty()) CategoryGrid(shown.map { place ->
+                        CategoryTile(place.label(), counts.getValue(place), place.icon, place.tintIndex?.let { tint(it) } ?: neutralTint(),
+                            when (place) {
+                                HomePlace.PASSKEYS -> openPasskeys
+                                HomePlace.GROUPS -> openGroups
+                                HomePlace.SIGN_INS -> openSignIns
+                                else -> {{ openCategory(place.type!!) }}
+                            })
+                    })
+                    // Hidden items never look lost: this says how many there are and leads to them.
+                    if (onlyInMore > 0) OnlyInMoreRow(onlyInMore, openMore)
                 }
             }
-            item(key = "actions") {
+            if (layout.quickActions) item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(stringResource(R.string.quick_actions))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -381,6 +403,18 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OnlyInMoreRow(count: Int, openMore: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().clip(NuvoriShapes.Card).tappable(pressedScale = .99f, onClick = openMore)
+        .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(pluralStringResource(R.plurals.hl_only_in_more, count, count), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, color = muted)
+        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -449,8 +483,8 @@ private fun CategoryGrid(tiles: List<CategoryTile>) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = when {
                 maxWidth >= 640.dp -> tiles.size
-                maxWidth >= 280.dp -> 4
-                else -> 2
+                maxWidth >= 280.dp -> minOf(4, tiles.size)
+                else -> minOf(2, tiles.size)
             }
             Column {
                 tiles.chunked(columns).forEachIndexed { rowIndex, row ->

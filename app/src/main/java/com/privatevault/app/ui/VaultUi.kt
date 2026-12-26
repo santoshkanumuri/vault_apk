@@ -254,11 +254,9 @@ internal val VaultTab.icon: androidx.compose.ui.graphics.vector.ImageVector get(
     else -> type!!.icon
 }
 
-/** Destinations reached through More keep More selected in the bottom bar. */
-private val VaultTab.navigationOwner: VaultTab get() = when (this) {
-    VaultTab.QUESTIONS, VaultTab.NOTES, VaultTab.AUTOFILL, VaultTab.PINS -> VaultTab.MORE
-    else -> this
-}
+/** Destinations reached through More, those the bottom bar or side rail doesn't [have], keep More selected there. */
+private fun VaultTab.navigationOwner(have: List<HomePlace>): VaultTab =
+    if (this == VaultTab.HOME || have.any { it.tab == this }) this else VaultTab.MORE
 
 
 
@@ -282,7 +280,11 @@ fun PrivateVaultApp(
     var firstRunChoice by rememberSaveable { mutableStateOf(FirstRunChoice.NEW) }
     // Back from the next screen returns to "My old phone is gone" when the person came from there.
     var fromPhoneGone by rememberSaveable { mutableStateOf(false) }
-    val setupBack: () -> Unit = { if (fromPhoneGone) { firstRunChoice = FirstRunChoice.LOST_PHONE; fromPhoneGone = false } else showSetup = false }
+    // What Home shows is asked before the master password, but not after "My old phone is gone": first things first.
+    var layoutChosen by rememberSaveable { mutableStateOf(false) }
+    val setupBack: () -> Unit = { if (fromPhoneGone) { firstRunChoice = FirstRunChoice.LOST_PHONE; fromPhoneGone = false } else layoutChosen = false }
+    val choosingLayout = showSetup && firstRunChoice != FirstRunChoice.LOST_PHONE && !fromPhoneGone && !layoutChosen
+    val layoutContext = LocalContext.current
     LaunchedEffect(notice) {
         notice?.let { shown ->
             // Errors stay until dismissed, warnings and long explanations stay longer; confirmations dismiss themselves.
@@ -313,7 +315,11 @@ fun PrivateVaultApp(
             }) {
                 when (val state = status) {
                         VaultStatus.NeedsSetup -> when {
-                            !showSetup -> WelcomeScreen({ firstRunChoice = it; fromPhoneGone = false; showSetup = true }, { showPrivacy = true })
+                            !showSetup -> WelcomeScreen({ firstRunChoice = it; fromPhoneGone = false; layoutChosen = false; showSetup = true },
+                                { showPrivacy = true })
+                            choosingLayout -> HomeLayoutSetupScreen(HomeLayoutStore.layout(layoutContext), onBack = { showSetup = false }) {
+                                HomeLayoutStore.set(layoutContext, it); layoutChosen = true
+                            }
                             firstRunChoice == FirstRunChoice.LOST_PHONE -> PhoneGoneScreen({ firstRunChoice = it; fromPhoneGone = true },
                                 { showSetup = false })
                             firstRunChoice == FirstRunChoice.JOIN -> JoinSetupScreen(viewModel, setupBack)
@@ -349,7 +355,7 @@ fun PrivateVaultApp(
                     })) { data ->
                     NoticeSnackbar(data)
                 }
-                if (status is VaultStatus.Locked || status is VaultStatus.NeedsSetup && showSetup)
+                if (status is VaultStatus.Locked || status is VaultStatus.NeedsSetup && showSetup && !choosingLayout)
                     TextButton(onClick = { showPrivacy = true }, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()) { Text(stringResource(R.string.privacy_policy)) }
                 if (showPrivacy) PrivacyPolicyDialog { showPrivacy = false }
             }
@@ -593,6 +599,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
     val membershipNotice = rememberMembershipNotice(viewModel)
     var showScanImport by remember { mutableStateOf(false) }
     val appContext = LocalContext.current
+    val homeLayout = HomeLayoutStore.layout(appContext)
     SyncAcknowledgementEffect(viewModel)
     MembershipNoticesEffect(viewModel)
     RecoveryKitOffers(viewModel)
@@ -748,6 +755,7 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             groupCount = plainGroups.size, openGroups = openGroups,
             signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
             pinCount = pins.size,
+            layout = homeLayout, onEdit = { openSettings(SettingsPages.HOME_LAYOUT) }, openMore = { selectTab(VaultTab.MORE.ordinal) },
             sync = homeSync, membershipNotice = membershipNotice,
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },
@@ -872,7 +880,8 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
                 listState = listStates.getValue(VaultTab.MORE),
                 signIns = { openSettings("Sign-ins") }, signInCount = signInMethods.size,
                 devicesSubtitle = devicesSubtitle(homeSync),
-                pins = { selectTab(VaultTab.PINS.ordinal) }, pinCount = pins.size)
+                pins = { selectTab(VaultTab.PINS.ordinal) }, pinCount = pins.size,
+                bar = homeLayout.bar, openPlace = { place -> place.tab?.let { selectTab(it.ordinal) } })
             VaultTab.PINS -> PinsPage(pins, entries, pinDesk, rememberPinsWaiting(viewModel),
                 { id, type -> openSearchTarget(SearchTarget.Item(id, type)) }, Modifier.fillMaxSize())
             else -> {
@@ -940,12 +949,12 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
             bottomBar = {
                 val ticked = selecting
                 if (ticked != null) LockSelectActions(ticked, lockMarks(entries, pins, tab.type), lockDesk, viewModel) { selecting = null }
-                else if (!wide) NuvoriBottomBar(tab, selectTab)
+                else if (!wide) NuvoriBottomBar(tab, homeLayout.bar, selectTab)
             }
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 // While the search sheet is open, Search is the rail's one selected item and the others close it.
-                if (wide) VaultRail(if (searchOpen) -1 else tabIndex, { searchOpen = false; selectTab(it) },
+                if (wide) VaultRail(tab.takeUnless { searchOpen }, HomeLayoutRules.inRail(homeLayout), { searchOpen = false; selectTab(it) },
                     { searchOpen = false; openSettings(it) }, lockVault,
                     onSearch = { if (searchOpen) closeSearch() else openSearch(false) }, searching = searchOpen)
                 Box(Modifier.weight(1f).fillMaxHeight().searchTraversalGroup()) {
@@ -1251,17 +1260,23 @@ private fun PasswordColumnPicker(
     }
 }
 
-private val navigationTabs = listOf(VaultTab.HOME, VaultTab.CARDS, VaultTab.PASSWORDS, VaultTab.AUTHENTICATOR, VaultTab.MORE)
-
-/** Home · Cards · Passwords · Codes · More, the same order, labels and glyphs as the Windows narrow layout. */
+/**
+ * Home, the sections of [bar] and More. Unless changed in Settings > Home & bottom bar: Home · Cards · Passwords · Codes ·
+ * More, the same order, labels and glyphs as the Windows narrow layout.
+ */
 @Composable
-private fun NuvoriBottomBar(current: VaultTab, onSelect: (Int) -> Unit) {
+private fun NuvoriBottomBar(current: VaultTab, bar: List<HomePlace>, onSelect: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column {
         HorizontalDivider(color = scheme.hairline)
         NavigationBar(containerColor = scheme.background, tonalElevation = 0.dp) {
-            navigationTabs.forEach { tab ->
-                val selected = current.navigationOwner == tab
+            // The short names, as on Home: "Autofill" rather than "Autofill details".
+            val tabs = (listOf(VaultTab.HOME) + bar.mapNotNull { it.tab } + VaultTab.MORE).map { it to (it.type?.sectionLabel ?: it.label) }
+            tabs.forEachIndexed { index, (tab, name) ->
+                val selected = current.navigationOwner(bar) == tab
+                // Two long names side by side would run into each other, so only one with short neighbours gets part of the gap.
+                val gap = if (name.length <= 5 || listOfNotNull(tabs.getOrNull(index - 1), tabs.getOrNull(index + 1)).all { it.second.length <= 5 })
+                    16.dp else 0.dp
                 NavigationBarItem(selected, { onSelect(tab.ordinal) },
                     icon = { Icon(tab.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
                     label = {
@@ -1270,10 +1285,10 @@ private fun NuvoriBottomBar(current: VaultTab, onSelect: (Int) -> Unit) {
                         val style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                         androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
-                            val natural = remember(tab.label, style) { measurer.measure(tab.label, style, softWrap = false, maxLines = 1).size.width }
-                            val room = constraints.maxWidth + with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
+                            val natural = remember(name, style) { measurer.measure(name, style, softWrap = false, maxLines = 1).size.width }
+                            val room = constraints.maxWidth + with(androidx.compose.ui.platform.LocalDensity.current) { gap.roundToPx() }
                             val labelScale = if (natural <= room) 1f else (room.toFloat() / natural).coerceAtLeast(0.6f)
-                            Text(tab.label, Modifier.wrapContentWidth(unbounded = true), maxLines = 1, softWrap = false,
+                            Text(name, Modifier.wrapContentWidth(unbounded = true), maxLines = 1, softWrap = false,
                                 style = style.copy(fontSize = style.fontSize * labelScale, letterSpacing = style.letterSpacing * labelScale))
                         }
                     },
@@ -1290,7 +1305,7 @@ private fun NuvoriBottomBar(current: VaultTab, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun VaultRail(selected: Int, onSelect: (Int) -> Unit, openSettings: (String?) -> Unit, lock: () -> Unit,
+private fun VaultRail(current: VaultTab?, places: List<HomePlace>, onSelect: (Int) -> Unit, openSettings: (String?) -> Unit, lock: () -> Unit,
     onSearch: () -> Unit, searching: Boolean) {
     Column(Modifier.width(120.dp).fillMaxHeight().safeDrawingPadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).testTag("vaultSidebar"),
@@ -1300,14 +1315,17 @@ private fun VaultRail(selected: Int, onSelect: (Int) -> Unit, openSettings: (Str
         }
         // Search everything comes first on wide layouts, where there is no round search button.
         VaultRailDestination(selected = searching, onClick = onSearch, icon = NuvoriIcons.Search, label = stringResource(R.string.search_rail_label))
-        listOf(VaultTab.HOME, VaultTab.CARDS, VaultTab.PASSWORDS, VaultTab.AUTHENTICATOR,
-            VaultTab.PINS, VaultTab.NOTES, VaultTab.QUESTIONS, VaultTab.AUTOFILL).forEach { tab ->
-            VaultRailDestination(selected = selected == tab.ordinal, onClick = { onSelect(tab.ordinal) },
-                icon = tab.icon,
+        val selected = current?.navigationOwner(places)
+        VaultRailDestination(selected = selected == VaultTab.HOME, onClick = { onSelect(VaultTab.HOME.ordinal) },
+            icon = VaultTab.HOME.icon, label = VaultTab.HOME.label)
+        places.forEach { place ->
+            val tab = place.tab
+            if (tab == null) VaultRailDestination(selected = false, onClick = { openSettings(SettingsPages.PASSKEYS) }, icon = place.icon,
+                label = place.label())
+            else VaultRailDestination(selected = selected == tab, onClick = { onSelect(tab.ordinal) }, icon = tab.icon,
                 label = when (tab) { VaultTab.QUESTIONS -> "Security questions"; VaultTab.AUTOFILL -> "Autofill details"; else -> tab.label })
         }
-        VaultRailDestination(selected = false, onClick = { openSettings("Passkeys") }, icon = NuvoriIcons.Passkey, label = stringResource(R.string.passkeys))
-        VaultRailDestination(selected = selected == VaultTab.MORE.ordinal, onClick = { onSelect(VaultTab.MORE.ordinal) },
+        VaultRailDestination(selected = selected == VaultTab.MORE, onClick = { onSelect(VaultTab.MORE.ordinal) },
             icon = NuvoriIcons.More, label = stringResource(R.string.more))
         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.hairline)
         VaultRailDestination(selected = false, onClick = { openSettings("Android devices") },
@@ -2477,6 +2495,10 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                     viewModel.notify(context.getString(R.string.pages_use_counts_reset_done), StatusKind.SUCCESS)
                 })
             }
+            if (page == SettingsPages.HOME_LAYOUT) HomeLayoutPage(HomeLayoutStore.layout(context), onReset = {
+                HomeLayoutStore.set(context, HomeLayout())
+                viewModel.notify(context.getString(R.string.hl_reset_done), StatusKind.SUCCESS)
+            }) { HomeLayoutStore.set(context, it) }
             if (page == SettingsPages.RECENTLY_DELETED) RecentlyDeletedPage(viewModel)
             if (page == SettingsPages.SIGN_INS) SignInMethodsPage(viewModel)
             if (page == SettingsPages.LOCK_CODE) LockCodePage(viewModel, lockDesk) { returnTo = page; page = SettingsPages.DEVICES }
@@ -3104,6 +3126,7 @@ private fun settingsPageTitle(page: String?): String = when (page) {
     SettingsPages.EXPORT -> stringResource(R.string.settings_page_export)
     SettingsPages.PASSWORD_TOOLS -> stringResource(R.string.settings_page_password_tools)
     SettingsPages.CHECK_FOR_UPDATES -> stringResource(R.string.settings_page_check_for_updates)
+    SettingsPages.HOME_LAYOUT -> stringResource(R.string.hl_title)
     else -> page
 }
 

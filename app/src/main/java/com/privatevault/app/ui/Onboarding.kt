@@ -176,8 +176,8 @@ private fun IntroPoint(icon: ImageVector, label: String) {
 }
 
 @Composable
-internal fun ChoiceRow(choice: FirstRunChoice, selected: FirstRunChoice, icon: ImageVector,
-    title: String, description: String, onSelect: (FirstRunChoice) -> Unit) {
+internal fun <T> ChoiceRow(choice: T, selected: T, icon: ImageVector,
+    title: String, description: String, onSelect: (T) -> Unit) {
     val active = choice == selected
     Card(Modifier.fillMaxWidth().selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(choice) }),
         shape = NuvoriShapes.Card,

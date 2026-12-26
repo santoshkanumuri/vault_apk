@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home & bottom bar: what they show, in Settings and on the first run (ui/HomeLayoutUi.kt). -->
+<resources>
+    <string name="hl_title">Home &amp; bottom bar</string>
+    <string name="hl_home">On Home</string>
+    <string name="hl_info">Hiding a section only takes it off Home. Its items stay saved, and you still find them under More, in search and in autofill.\n\nIf you hide Cards, Home also stops showing cards that are about to expire.\n\nThis is for this device only. Your other devices keep their own layout.</string>
+    <string name="hl_quick_actions_text">Add, Sync now, Scan or import</string>
+
+    <string name="hl_bar">Bottom bar</string>
+    <string name="hl_bar_info">Home and More always stay, with up to 3 sections between them. The rest are under More.\n\nOn a wide screen, the bar is at the side: it starts with these, then lists the others you show on Home.</string>
+    <string name="hl_bar_spoken">Bottom bar: %1$s</string>
+    <string name="hl_bar_add">Add a section</string>
+    <string name="hl_bar_full">3 at most. Remove one first.</string>
+    <string name="hl_move_up">Move %1$s up</string>
+    <string name="hl_move_down">Move %1$s down</string>
+    <string name="hl_remove">Remove %1$s from the bar</string>
+    <string name="hl_reset">Use the standard layout</string>
+    <string name="hl_reset_done">Home and the bottom bar are back to standard.</string>
+
+    <!-- Home -->
+    <string name="hl_edit">Edit</string>
+    <string name="hl_edit_spoken">Edit what Home shows</string>
+    <plurals name="hl_only_in_more">
+        <item quantity="one">%d saved item is under More</item>
+        <item quantity="other">%d saved items are under More</item>
+    </plurals>
+
+    <!-- The first run -->
+    <string name="hl_first_title">What do you want to see?</string>
+    <string name="hl_first_text">This sets up Home and the bottom bar. You can change it later in Settings.</string>
+    <string name="hl_first_all">Everything</string>
+    <string name="hl_first_all_text">The standard layout</string>
+    <string name="hl_first_only">Only what I use</string>
+    <string name="hl_first_only_text">Pick the sections to show</string>
+    <string name="hl_first_pick_one">Pick at least one.</string>
+    <string name="hl_first_change_bar">Change the bottom bar</string>
+
+    <!-- Search everything and Help -->
+    <string name="hl_search">Choose what Home and the bottom bar show</string>
+    <string name="hl_search_words">home screen bottom bar tabs taskbar navigation sections hide show customize arrange order layout</string>
+    <string name="hl_help_question">Can I hide sections I don\'t use?</string>
+    <string name="hl_help_answer">Yes. Open Settings &gt; Home &amp; bottom bar and tap a section to show or hide it on Home. Below that, choose up to 3 sections for the bottom bar and put them in order. Nothing is deleted: hidden sections are still under More, and search and autofill still find their items.</string>
+</resources>

@@ -24,6 +24,7 @@ internal object SettingsPages {
     const val PASSWORD_TOOLS = "Password tools"
     const val RECENTLY_DELETED = "Recently deleted"
     const val APPEARANCE = "Appearance"
+    const val HOME_LAYOUT = "Home and bottom bar"
     const val HELP = "Help"
     const val ABOUT = "About"
     const val CHECK_FOR_UPDATES = "Check for updates"

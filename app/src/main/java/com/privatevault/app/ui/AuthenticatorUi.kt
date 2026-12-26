@@ -146,19 +146,29 @@ internal fun MoreScreen(groupCount: Int, entries: List<EntryWithDetails>, groups
     autofill: () -> Unit, settings: () -> Unit, devices: () -> Unit = {}, passkeys: () -> Unit = {}, help: () -> Unit = {},
     lock: (() -> Unit)? = null, passkeyCount: Int = 0, listState: LazyListState? = null,
     signIns: () -> Unit = {}, signInCount: Int = 0, devicesSubtitle: String? = null,
-    pins: () -> Unit = {}, pinCount: Int = 0) {
+    pins: () -> Unit = {}, pinCount: Int = 0,
+    /** The bottom bar's own sections: More lists every other one, also those hidden from Home. */
+    bar: List<HomePlace> = HomeLayoutRules.STANDARD_BAR, openPlace: (HomePlace) -> Unit = {}) {
     val state = listState ?: rememberLazyListState()
     // One line per row: the name and how many are saved, as on Home. Only Devices & sync keeps a second line (live status).
-    fun count(type: EntryType) = entries.count { it.entry.type == type }.toString()
-    val vault = listOf(
-        MoreRow("PINs", null, pinCount.toString(), EntryType.PIN.icon, tint(EntryType.PIN.tintIndex), pins),
-        MoreRow("Notes", null, count(EntryType.NOTE), EntryType.NOTE.icon, tint(EntryType.NOTE.tintIndex), notes),
-        MoreRow("Security questions", null, count(EntryType.QUESTION), EntryType.QUESTION.icon, tint(EntryType.QUESTION.tintIndex), questions),
-        MoreRow("Autofill details", null, count(EntryType.AUTOFILL), EntryType.AUTOFILL.icon, tint(EntryType.AUTOFILL.tintIndex), autofill),
-        MoreRow("Passkeys", null, passkeyCount.toString(), NuvoriIcons.Passkey, tint(0), passkeys),
-        MoreRow("Sign-ins", null, signInCount.toString(), NuvoriIcons.LogIn, tint(0), signIns),
-        MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Layers, tint(1), groups),
-    )
+    fun count(type: EntryType) = entries.count { it.entry.type.homeTile == type }.toString()
+    val vault = HomeLayoutRules.inMore(bar).map { place ->
+        when (place) {
+            HomePlace.PASSWORDS, HomePlace.CARDS, HomePlace.CODES -> {
+                val type = place.type!!
+                MoreRow(type.sectionLabel, null, count(type), type.icon, tint(type.tintIndex)) { openPlace(place) }
+            }
+            HomePlace.PINS -> MoreRow("PINs", null, pinCount.toString(), EntryType.PIN.icon, tint(EntryType.PIN.tintIndex), pins)
+            HomePlace.NOTES -> MoreRow("Notes", null, count(EntryType.NOTE), EntryType.NOTE.icon, tint(EntryType.NOTE.tintIndex), notes)
+            HomePlace.QUESTIONS -> MoreRow("Security questions", null, count(EntryType.QUESTION), EntryType.QUESTION.icon,
+                tint(EntryType.QUESTION.tintIndex), questions)
+            HomePlace.AUTOFILL -> MoreRow("Autofill details", null, count(EntryType.AUTOFILL), EntryType.AUTOFILL.icon,
+                tint(EntryType.AUTOFILL.tintIndex), autofill)
+            HomePlace.PASSKEYS -> MoreRow("Passkeys", null, passkeyCount.toString(), NuvoriIcons.Passkey, tint(0), passkeys)
+            HomePlace.SIGN_INS -> MoreRow("Sign-ins", null, signInCount.toString(), NuvoriIcons.LogIn, tint(0), signIns)
+            HomePlace.GROUPS -> MoreRow("Groups", null, groupCount.toString(), NuvoriIcons.Layers, tint(1), groups)
+        }
+    }
     val manage = listOfNotNull(
         MoreRow("Devices & sync", devicesSubtitle ?: stringResource(R.string.p2s_more_not_paired), null, NuvoriIcons.Devices, tint(0), devices),
         MoreRow("Settings", null, null, NuvoriIcons.Settings, tint(0), settings),

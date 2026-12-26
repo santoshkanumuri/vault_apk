@@ -430,7 +430,7 @@ class BiometricGate(context: Context) {
                 prefs.getLong("created_wall", 0), prefs.getLong("created_elapsed", -1), prefs.getInt("boot_count", -1),
                 prefs.getLong("last_seen_wall", 0), prefs.getLong("duration", 0)
             )
-            if (!valid) clearDailySession()
+            if (!valid) deleteSession()
             else prefs.edit(commit = true) { putLong("last_seen_wall", nowWall) }
             return valid
         }
@@ -475,7 +475,13 @@ class BiometricGate(context: Context) {
         return cipher.doFinal(wrapped).also { require(it.size == 32) { "Invalid vault key" } }
     }
 
+    /** Ends the fingerprint session, and with it an open autofill sign-in window. */
     fun clearDailySession() {
+        com.privatevault.app.autofill.SignInUnlock.end()
+        deleteSession()
+    }
+
+    private fun deleteSession() {
         prefs.edit(commit = true) { clear() }
         runCatching {
             KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.apply { deleteEntry(alias); deleteEntry(legacyAlias) }

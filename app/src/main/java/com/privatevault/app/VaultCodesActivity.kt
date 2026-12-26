@@ -105,6 +105,9 @@ import com.privatevault.app.autofill.PendingLoginSaves
 import com.privatevault.app.autofill.CODE_AFTER_LOGIN_MS
 import com.privatevault.app.autofill.RecentLoginFill
 import com.privatevault.app.autofill.RecentLoginFills
+import com.privatevault.app.autofill.SealedVaultKey
+import com.privatevault.app.autofill.SignInUnlock
+import com.privatevault.app.autofill.signInScope
 import com.privatevault.app.security.codeAfterLoginMatches
 import com.privatevault.app.autofill.LoginSaveRequest
 import com.privatevault.app.autofill.passwordSuggestions
@@ -138,7 +141,10 @@ private class PickerDestination(val name: String, val detail: String?, val packa
 /** The picker's hold on the synced website icons in memory. */
 private const val SITE_ICON_CACHE_OWNER = "picker"
 
-/** A separate authenticated session. Never borrows the main activity's unlocked state. */
+/**
+ * A separate authenticated session. Never borrows the main activity's unlocked state. A login fill may reuse the unlock
+ * of the last one in the same app or site for 30 seconds ([SignInUnlock]); everything else asks each time.
+ */
 class VaultCodesActivity : FragmentActivity() {
     private val gate by lazy { BiometricGate(this) }
     private val keyManager by lazy { VaultKeyManager(this) }
@@ -170,6 +176,10 @@ class VaultCodesActivity : FragmentActivity() {
     private var includeSecurityCode by mutableStateOf(true)
     /** When this picker was unlocked: a fresh unlock is the consent for the security code for one minute. */
     private var unlockedAt = 0L
+    /** The key for a sign-in window, sealed at this picker's own unlock. Null when the window itself unlocked it. */
+    private var windowKey: SealedVaultKey? = null
+    /** No fingerprint or password for this picker: it may fill, but a change to the vault asks first ([linkAndFill]). */
+    private var openedByWindow = false
     private var loginSave: LoginSaveRequest? = null
     private var saveKey: ByteArray? = null
     private var saving: Job? = null
@@ -206,7 +216,7 @@ class VaultCodesActivity : FragmentActivity() {
     private var inactivityTimeoutMs = 60_000L
     private val screenOff = object : BroadcastReceiver() {
         // The phone locks: a later code screen must not count as "just signed in".
-        override fun onReceive(context: Context?, intent: Intent?) { RecentLoginFills.clear(); dismissPicker() }
+        override fun onReceive(context: Context?, intent: Intent?) { RecentLoginFills.clear(); SignInUnlock.end(); dismissPicker() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -293,7 +303,22 @@ class VaultCodesActivity : FragmentActivity() {
                 }
             }
         }
-        if (gate.hasValidDailySession && biometricAvailable()) authenticate(null)
+        val sameSignIn = signInWindowScope()?.let { SignInUnlock.mayClaim(this, it) } == true
+        if (sameSignIn || (gate.hasValidDailySession && biometricAvailable())) authenticate(null, sameSignIn)
+    }
+
+    /** Where this login fill may share one unlock, or null: a code, a new password, a card, a save or Credential Manager. */
+    private fun signInWindowScope(): com.privatevault.app.autofill.SignInScope? {
+        val request = loginFill?.takeIf { intent.hasExtra("login_fill_token") && passwordCredentialOperation == null && !saveMode } ?: return null
+        return signInScope(request.packageName, request.identity, request.origin, request.unverified, request.embeddedWebView,
+            codeOrNewPassword = request.otp != null || request.newPasswords.isNotEmpty())
+    }
+
+    /** A login went out: the next page of this sign-in, or "Choose another login", needs no new fingerprint for 30 s. */
+    private fun openSignInWindow() {
+        val sealed = windowKey ?: return
+        val scope = signInWindowScope() ?: return
+        SignInUnlock.open(this, scope, sealed, unlockedAt)
     }
 
     private fun biometricAvailable() = BiometricManager.from(this).canAuthenticate(
@@ -319,15 +344,26 @@ class VaultCodesActivity : FragmentActivity() {
             .setNegativeButtonText("Cancel").build(), BiometricPrompt.CryptoObject(cipher))
     }
 
-    private fun authenticate(password: CharArray?) {
+    /** [sameSignIn]: a sign-in window is open here, so try it before the fingerprint prompt. */
+    private fun authenticate(password: CharArray?, sameSignIn: Boolean = false) {
         if (busy || !pickerVisible) { password?.fill('\u0000'); return }
         busy = true
         message = null
         unlockFailed = false
         authentication = lifecycleScope.launch {
             var key: ByteArray? = null
+            var windowUnlockedAt: Long? = null
             try {
-                if (password == null) {
+                val scope = signInWindowScope()
+                if (password == null && sameSignIn && scope != null) SignInUnlock.claim(this@VaultCodesActivity, scope)?.let { window ->
+                    // Keep ownership here so cancellation still wipes the key.
+                    withContext(Dispatchers.IO) { key = runCatching { window.value.open() }.getOrNull() }
+                    if (key != null) windowUnlockedAt = window.unlockedAt
+                }
+                if (key != null) Unit
+                else if (password == null) {
+                    // No window after all, and no fingerprint session: the master password field is ready.
+                    if (sameSignIn && !(gate.hasValidDailySession && biometricAvailable())) return@launch
                     val cipher = gate.dailyDecryptionCipher() ?: error("Expired")
                     key = gate.finishDailyUnlock(confirm(cipher, if (autofillMode) "Unlock autofill" else "Unlock Quick copy"))
                 } else {
@@ -396,9 +432,14 @@ class VaultCodesActivity : FragmentActivity() {
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { /* Password authentication still permits this visit. */ }
                 }
+                // "Every unlock" for the master password means every unlock: no window then.
+                val sealed = if (windowUnlockedAt == null && masterInterval > 0 && scope != null && AutofillPreferences.signInWindow(this@VaultCodesActivity))
+                    withContext(Dispatchers.IO) { SealedVaultKey.seal(requireNotNull(key)) } else null
                 if (pickerVisible) {
+                    windowKey = sealed
+                    openedByWindow = windowUnlockedAt != null
                     if ((autofillMode && profileFill == null && cardFill == null) || passkeyOperation != null) saveKey = requireNotNull(key).copyOf()
-                    unlockedAt = android.os.SystemClock.elapsedRealtime()
+                    unlockedAt = windowUnlockedAt ?: android.os.SystemClock.elapsedRealtime()
                     passkeys = loadedPasskeys
                     passkeyLogins = loadedPasskeyLogins
                     usage = loadedUsage
@@ -407,7 +448,6 @@ class VaultCodesActivity : FragmentActivity() {
                     entries = loaded; unlocked = true; onUserInteraction()
                     if (intent.getBooleanExtra("keyboard_suggestions", false)) returnKeyboardSuggestions()
                     singleMatchPending = loginFill != null
-                    fillSingleMatchWhenFocused()
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
@@ -420,6 +460,8 @@ class VaultCodesActivity : FragmentActivity() {
                 key?.fill(0)
                 password?.fill('\u0000')
                 busy = false
+                // Without a fingerprint prompt the window is already in front, so no focus change follows.
+                fillSingleMatchWhenFocused()
             }
         }
     }
@@ -444,6 +486,7 @@ class VaultCodesActivity : FragmentActivity() {
                 inlineRequest, passkeyLogins, usage, signInReminder)
         }.getOrElse { message = "Couldn't show keyboard suggestions. Choose a login here."; return }
         setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
+        openSignInWindow()
         dismissPicker()
     }
 
@@ -549,6 +592,7 @@ class VaultCodesActivity : FragmentActivity() {
         loginSave = null
         saveKey?.fill(0)
         saveKey = null
+        windowKey = null
         selectedUpdate = null
         pendingLoginLink = null
         generating = false
@@ -625,6 +669,16 @@ class VaultCodesActivity : FragmentActivity() {
         message = null
         saving = lifecycleScope.launch {
             try {
+                if (openedByWindow) {
+                    val confirmed = try { confirmPresence(getString(R.string.fill_and_link)); true }
+                        catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
+                    if (!confirmed) {
+                        pendingLoginLink = null
+                        message = getString(R.string.sign_in_window_link_asks)
+                        return@launch
+                    }
+                    openedByWindow = false
+                }
                 val linked = withContext(Dispatchers.IO) {
                     val database = VaultDatabase.open(applicationContext, key)
                     try {
@@ -937,6 +991,7 @@ class VaultCodesActivity : FragmentActivity() {
                 }
             })
             .putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT_EPHEMERAL_DATASET, true))
+        openSignInWindow()
         // A login fill counts as a use of that login. A code fill and a generated password do not.
         if (entry != null && request.otp == null && generated == null)
             com.privatevault.app.security.ItemUsageStore.record(applicationContext, entry.id)
@@ -975,14 +1030,15 @@ class VaultCodesActivity : FragmentActivity() {
      * pages, a sign-in reminder, the setting off) keeps the list. [fillLogin] makes every check a tap would.
      */
     private fun fillSingleMatchWhenFocused() {
-        if (!singleMatchPending || !hasWindowFocus() || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        if (!singleMatchPending || busy || !hasWindowFocus() || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
         singleMatchPending = false
         val request = loginFill ?: return
-        if (busy || !pickerVisible || !unlocked || pendingLoginLink != null || generating) return
+        if (!pickerVisible || !unlocked || pendingLoginLink != null || generating) return
         val rules = com.privatevault.app.autofill.SingleMatchRequest(
             enabled = com.privatevault.app.autofill.SingleMatchFill.enabled(this),
             accountPicker = intent.hasExtra("login_fill_token") && passwordCredentialOperation == null &&
-                !intent.getBooleanExtra("keyboard_suggestions", false),
+                !intent.getBooleanExtra("keyboard_suggestions", false) &&
+                !intent.getBooleanExtra(com.privatevault.app.autofill.CHOOSE_LOGIN, false),
             codeRequest = request.otp != null,
             newPassword = request.newPasswords.isNotEmpty(),
             unverified = request.unverified,

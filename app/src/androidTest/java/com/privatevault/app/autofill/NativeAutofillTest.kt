@@ -120,6 +120,10 @@ class NativeAutofillTest {
         val usernameFirst = InstrumentationRegistry.getArguments().getString("usernameFirst") == "true"
         val generatedFlow = InstrumentationRegistry.getArguments().getString("generatedFlow")
         val newAccount = InstrumentationRegistry.getArguments().getString("newAccount") == "true"
+        // The same app or site needs one unlock per sign-in (SignInUnlock). "false" checks that turning it off asks each time.
+        val signInWindow = InstrumentationRegistry.getArguments().getString("signInWindow") != "false"
+        val previousWindow = AutofillPreferences.signInWindow(context)
+        AutofillPreferences.setSignInWindow(context, signInWindow)
         val testUsername = if (generatedFlow != null) "dummy@example.com" else "test-account"
         if (browser != null) check(trustedBrowser(browser, requireNotNull(appSigningIdentity(context, browser))))
         val password = "Autofill test master password".toCharArray()
@@ -226,11 +230,13 @@ class NativeAutofillTest {
                 if (choosePicker && !otp) {
                     waitNode("Optional account picker") { it.text?.toString() == "Choose another login" }
                     click("Choose another login")
-                    val pickerPassword = waitNode("Picker master password") { it.isEditable && it.packageName?.toString() == context.packageName }
-                    check(pickerPassword.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, password.concatToString())
-                    }))
-                    click("Unlock")
+                    if (!signInWindow) {
+                        val pickerPassword = waitNode("Picker master password") { it.isEditable && it.packageName?.toString() == context.packageName }
+                        check(pickerPassword.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, password.concatToString())
+                        }))
+                        click("Unlock")
+                    }
                 }
                 if (otp) {
                     waitNode("Authorized test login") { it.text?.toString() == "Authorized test login" }
@@ -279,11 +285,13 @@ class NativeAutofillTest {
                     val nextFieldBounds = android.graphics.Rect().also(nextPassword::getBoundsInScreen)
                     shell("input tap ${nextFieldBounds.centerX()} ${nextFieldBounds.centerY()}")
                     click("Nuvori")
-                    val unlock = waitNode("Second page authentication") { it.isEditable && it.packageName?.toString() == context.packageName }
-                    check(unlock.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, password.concatToString())
-                    }))
-                    click("Unlock")
+                    if (!signInWindow) {
+                        val unlock = waitNode("Second page authentication") { it.isEditable && it.packageName?.toString() == context.packageName }
+                        check(unlock.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, password.concatToString())
+                        }))
+                        click("Unlock")
+                    }
                     waitNode("Second-page account suggestion") { it.text?.toString() == testUsername }
                     click(testUsername)
                     waitNode("Second page filled") { it.viewIdResourceName == "password" && it.text?.length == "test-password-123".length }
@@ -333,6 +341,7 @@ class NativeAutofillTest {
             }
         } finally {
             preferences.edit().putBoolean("autofill_keyboard_suggestions", previousKeyboard).commit()
+            AutofillPreferences.setSignInWindow(context, previousWindow)
             shell("am force-stop $testPackage")
             if (browser != null) shell("am force-stop $browser")
             if (oldProvider == "null" || oldProvider.isBlank()) shell("settings delete secure autofill_service")

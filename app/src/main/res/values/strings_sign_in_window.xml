@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "One fingerprint per sign-in" (SignInUnlock.kt), a switch in Settings > Autofill > Filling. -->
+    <string name="sign_in_window_title">One fingerprint per sign-in</string>
+    <string name="sign_in_window_supporting">Fills again for 30 seconds, same app or site only</string>
+    <string name="sign_in_window_info">After you unlock to fill a login, Nuvori can fill again in that same app or site for 30 seconds without asking. This covers a password on the next page and Choose another login.\n\nTurning the screen off, locking Nuvori, or using Autofill in another app or site ends it. Cards, PINs, codes, new passwords, web pages inside apps and browsers Nuvori can\'t confirm always ask. So does everything if Nuvori asks for your master password at every unlock.\n\nDuring those seconds, anyone holding your unlocked phone could fill any saved login in that app or site. Turn this off to be asked every time.</string>
+    <string name="sign_in_window_link_asks">Linking changes your saved login, so it needs your fingerprint or face. Try again, or choose Fill once.</string>
+</resources>

@@ -174,6 +174,22 @@ internal fun focusedAutofillId(structure: AssistStructure): AutofillId? {
     return null
 }
 
+/**
+ * The page a browser shows, as its first node with a web address reports it, for [SignInUnlock.leave] only: a card or
+ * address form names no login origin, and an http page is never the sign-in's own site. Null when no node names one.
+ */
+internal fun reportedPage(structure: AssistStructure): String? {
+    var count = 0
+    fun find(node: AssistStructure.ViewNode, depth: Int): String? {
+        if (++count > 2000 || depth > 40) return null
+        node.webDomain?.takeIf { it.isNotBlank() }?.let { return "${node.webScheme ?: "unknown"}://$it" }
+        for (index in 0 until node.childCount) find(node.getChildAt(index), depth + 1)?.let { return it }
+        return null
+    }
+    for (index in 0 until structure.windowNodeCount) find(structure.getWindowNodeAt(index).rootViewNode, 0)?.let { return it }
+    return null
+}
+
 /** The text of the field [id] as the structure reports it, or null when it has none or is not found. */
 internal fun autofillTextOf(structure: AssistStructure, id: AutofillId): CharSequence? {
     var count = 0
@@ -252,6 +268,8 @@ class VaultAutofillService : AutofillService() {
             val fallback = if (strict == null) nativeLoginFields(structure, browser = false, lenient = true) else null
             val unverified = fallback != null
             val fields = strict ?: fallback
+            // Autofill in another app or on another site ends the 30-second sign-in window.
+            SignInUnlock.leave(destination, identity, fields?.origin ?: if (browser) reportedPage(structure) else null)
             val inlineRequest = if (Build.VERSION.SDK_INT >= 30) request.inlineSuggestionsRequest else null
             // One form can hold a login, a card and an address (roboform.com's test form, many sign-up pages). Offer the
             // login only in its own fields; in a card or address field, offer the card or the address.

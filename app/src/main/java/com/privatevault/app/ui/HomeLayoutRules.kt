@@ -16,11 +16,13 @@ internal enum class HomePlace(val key: String, val hasTab: Boolean = true) {
 /**
  * [hidden] is what Home leaves out, so a section that a later version adds shows by itself. [bar] is what the bottom bar
  * has between Home and More, in order; those two always stay, and More leads to everything, Settings and Lock included.
+ * [mostUsed] marks the section used most ([MostUsedPlaceRule]) and gives it a tile when Home leaves it out.
  */
 internal data class HomeLayout(
     val hidden: Set<HomePlace> = emptySet(),
     val bar: List<HomePlace> = HomeLayoutRules.STANDARD_BAR,
     val quickActions: Boolean = true,
+    val mostUsed: Boolean = true,
 ) {
     val isStandard: Boolean get() = this == HomeLayout()
 }
@@ -39,6 +41,9 @@ internal object HomeLayoutRules {
 
     fun onHome(layout: HomeLayout): List<HomePlace> = HomePlace.entries.filter { it !in layout.hidden }
 
+    /** Home's tiles: the chosen sections, then [mostUsed] when it isn't one of them. */
+    fun tiles(layout: HomeLayout, mostUsed: HomePlace?): List<HomePlace> = (onHome(layout) + listOfNotNull(mostUsed)).distinct()
+
     /** Everything the bar doesn't have, whether Home shows it or not: this is how a hidden section is always reached. */
     fun inMore(bar: List<HomePlace>): List<HomePlace> = LIST_ORDER.filter { it !in bar }
 
@@ -48,10 +53,10 @@ internal object HomeLayoutRules {
 
     /**
      * How many saved items only More leads to, for the line on Home that says so. Groups hold items that are counted
-     * in their own sections.
+     * in their own sections, and [mostUsed] has a tile even when it is hidden.
      */
-    fun onlyInMore(layout: HomeLayout, counts: Map<HomePlace, Int>): Int =
-        layout.hidden.filter { it !in layout.bar && it != HomePlace.GROUPS }.sumOf { counts[it] ?: 0 }
+    fun onlyInMore(layout: HomeLayout, counts: Map<HomePlace, Int>, mostUsed: HomePlace? = null): Int =
+        layout.hidden.filter { it !in layout.bar && it != HomePlace.GROUPS && it != mostUsed }.sumOf { counts[it] ?: 0 }
 
     fun show(layout: HomeLayout, place: HomePlace, on: Boolean): HomeLayout =
         layout.copy(hidden = if (on) layout.hidden - place else layout.hidden + place)
@@ -85,10 +90,10 @@ internal object HomeLayoutRules {
         text.split(',').mapNotNull { key -> HomePlace.entries.firstOrNull { it.key == key.trim() } }.distinct()
 
     /** The saved layout. Nothing saved, or a bar with no name this version knows, is the standard one. */
-    fun read(hidden: String?, bar: String?, quickActions: Boolean): HomeLayout {
+    fun read(hidden: String?, bar: String?, quickActions: Boolean, mostUsed: Boolean = true): HomeLayout {
         val places = bar?.let { decode(it).filter(HomePlace::hasTab).take(MAX_IN_BAR) }
         // An empty bar is a choice (Home and More only); one with only unknown names isn't.
         val known = places != null && (places.isNotEmpty() || bar.isBlank())
-        return HomeLayout(hidden?.let(::decode).orEmpty().toSet(), if (known) places!! else STANDARD_BAR, quickActions)
+        return HomeLayout(hidden?.let(::decode).orEmpty().toSet(), if (known) places!! else STANDARD_BAR, quickActions, mostUsed)
     }
 }

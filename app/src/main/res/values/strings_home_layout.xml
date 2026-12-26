@@ -3,7 +3,8 @@
 <resources>
     <string name="hl_title">Home &amp; bottom bar</string>
     <string name="hl_home">On Home</string>
-    <string name="hl_info">Hiding a section only takes it off Home. Its items stay saved, and you still find them under More, in search and in autofill.\n\nIf you hide Cards, Home also stops showing cards that are about to expire.\n\nThis is for this device only. Your other devices keep their own layout.</string>
+    <string name="hl_info">Hiding a section only takes it off Home. Its items stay saved, and you still find them under More, in search and in autofill.\n\nMost used puts a flame on the section you\'ve used most lately, once it has a few uses. If that section isn\'t on Home, it gets a tile there. It goes by filled logins, passkey sign-ins, copied codes and Quick copy. Nuvori doesn\'t count uses of notes, PINs or autofill details, so those are never marked.\n\nIf you hide Cards, Home also stops showing cards that are about to expire.\n\nThis is for this device only. Your other devices keep their own layout.</string>
+    <string name="hl_most_used_text">Marks the section you use most with a flame, and adds it if it isn\'t on Home</string>
     <string name="hl_quick_actions_text">Add, Sync now, Scan or import</string>
 
     <string name="hl_bar">Bottom bar</string>
@@ -37,7 +38,7 @@
 
     <!-- Search everything and Help -->
     <string name="hl_search">Choose what Home and the bottom bar show</string>
-    <string name="hl_search_words">home screen bottom bar tabs taskbar navigation sections hide show customize arrange order layout</string>
+    <string name="hl_search_words">home screen bottom bar tabs taskbar navigation sections hide show customize arrange order layout most used flame</string>
     <string name="hl_help_question">Can I hide sections I don\'t use?</string>
     <string name="hl_help_answer">Yes. Open Settings &gt; Home &amp; bottom bar and tap a section to show or hide it on Home. Below that, choose up to 3 sections for the bottom bar and put them in order. Nothing is deleted: hidden sections are still under More, and search and autofill still find their items.</string>
 </resources>

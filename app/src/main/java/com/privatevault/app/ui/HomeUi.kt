@@ -329,6 +329,8 @@ internal fun HomeScreen(
     pinCount: Int = 0,
     /** What the person chose to see here (Settings > Home & bottom bar). */
     layout: HomeLayout = HomeLayout(),
+    /** The section to mark "Most used" ([rememberMostUsedPlace]). It gets a tile even when [layout] hides it. */
+    mostUsed: HomePlace? = null,
     onEdit: (() -> Unit)? = null,
     openMore: () -> Unit = {},
 ) {
@@ -357,7 +359,7 @@ internal fun HomeScreen(
             }
         }
     }
-    val onlyInMore = HomeLayoutRules.onlyInMore(layout, counts)
+    val onlyInMore = HomeLayoutRules.onlyInMore(layout, counts, mostUsed)
     val state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(), state = state,
@@ -376,9 +378,10 @@ internal fun HomeScreen(
                     SectionHeader(stringResource(R.string.your_vault), action = onEdit?.let { stringResource(R.string.hl_edit) },
                         actionSpoken = stringResource(R.string.hl_edit_spoken), onAction = onEdit)
                     // Sign-in methods come from Nuvori for Windows; More > Sign-ins reaches them when there are none.
-                    val shown = HomeLayoutRules.onHome(layout).filter { it != HomePlace.SIGN_INS || signInCount > 0 }
+                    val shown = HomeLayoutRules.tiles(layout, mostUsed).filter { it != HomePlace.SIGN_INS || signInCount > 0 }
                     if (shown.isNotEmpty()) CategoryGrid(shown.map { place ->
                         CategoryTile(place.label(), counts.getValue(place), place.icon, place.tintIndex?.let { tint(it) } ?: neutralTint(),
+                            place == mostUsed,
                             when (place) {
                                 HomePlace.PASSKEYS -> openPasskeys
                                 HomePlace.GROUPS -> openGroups
@@ -474,7 +477,8 @@ private fun AttentionRow(item: AttentionItem) {
     }
 }
 
-private data class CategoryTile(val label: String, val count: Int, val icon: ImageVector, val tint: Tint, val onClick: () -> Unit)
+private data class CategoryTile(val label: String, val count: Int, val icon: ImageVector, val tint: Tint, val mostUsed: Boolean,
+    val onClick: () -> Unit)
 
 @Composable
 private fun CategoryGrid(tiles: List<CategoryTile>) {
@@ -507,15 +511,18 @@ private fun CategoryGrid(tiles: List<CategoryTile>) {
 
 @Composable
 private fun CategoryCell(tile: CategoryTile, modifier: Modifier) {
-    Column(modifier.tappable(pressedScale = .96f, onClick = tile.onClick)
-        .semantics(mergeDescendants = true) { contentDescription = "${tile.label}, ${tile.count}" }
-        .heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        TintedIcon(tile.icon, tile.tint, size = 28.dp)
-        Text(tile.count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            lineHeight = 20.sp)
-        Text(tile.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    val spoken = if (tile.mostUsed) "${tile.label}, ${tile.count}, $MOST_USED_SPOKEN" else "${tile.label}, ${tile.count}"
+    Box(modifier.tappable(pressedScale = .96f, onClick = tile.onClick)
+        .semantics(mergeDescendants = true) { contentDescription = spoken }) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            TintedIcon(tile.icon, tile.tint, size = 28.dp)
+            Text(tile.count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                lineHeight = 20.sp)
+            Text(tile.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+        if (tile.mostUsed) MostUsedBadge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
     }
 }
 

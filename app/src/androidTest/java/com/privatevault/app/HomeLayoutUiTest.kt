@@ -154,4 +154,32 @@ class HomeLayoutUiTest {
         compose.onNodeWithText("Cards").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(HomePlace.CARDS, opened) }
     }
+
+    private fun home(layout: HomeLayout, mostUsed: HomePlace?, open: (EntryType) -> Unit = {}) {
+        // Home's clock ticks forever, which would keep the test waiting.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { MaterialTheme { HomeScreen(emptyList(), {}, open, Modifier.fillMaxSize(), layout = layout, mostUsed = mostUsed) } }
+        compose.mainClock.advanceTimeBy(500)
+    }
+
+    @Test fun aMostUsedSectionOnHomeOnlyGetsTheBadge() {
+        home(HomeLayoutRules.only(setOf(HomePlace.PASSWORDS, HomePlace.NOTES)), HomePlace.PASSWORDS)
+        compose.onNodeWithContentDescription("Passwords, 0, most used").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Passwords, 0").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Notes, 0").assertIsDisplayed()
+    }
+
+    @Test fun aMostUsedSectionThatIsHiddenGetsATile() {
+        var opened: EntryType? = null
+        home(HomeLayoutRules.only(setOf(HomePlace.PASSWORDS, HomePlace.NOTES)), HomePlace.CARDS) { opened = it }
+        compose.onNodeWithContentDescription("Passwords, 0").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cards, 0, most used").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(EntryType.CARD, opened) }
+    }
+
+    @Test fun mostUsedCanBeTurnedOff() {
+        val layout = settings(HomeLayout())
+        compose.onNode(hasText("Most used") and isToggleable()).performScrollTo().assertIsOn().performClick()
+        assertEquals(HomeLayout(mostUsed = false), layout())
+    }
 }

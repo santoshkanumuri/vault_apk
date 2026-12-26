@@ -81,9 +81,20 @@ class HomeLayoutRulesTest {
         assertEquals(0, rules.onlyInMore(HomeLayout(hidden = setOf(GROUPS)), counts))
     }
 
+    /** The chosen sections and the most used one: one tile each, and the badge moves nothing. */
+    @Test fun theMostUsedSectionHasOneTile() {
+        val layout = rules.only(setOf(PASSWORDS, NOTES))
+        assertEquals(listOf(PASSWORDS, NOTES), rules.tiles(layout, null))
+        assertEquals(listOf(PASSWORDS, NOTES), rules.tiles(layout, NOTES))
+        assertEquals(listOf(PASSWORDS, NOTES, CARDS), rules.tiles(layout, CARDS))
+        assertEquals(HomePlace.entries.toList(), rules.tiles(HomeLayout(), CARDS))
+        val counts = mapOf(PASSWORDS to 5, CARDS to 3, CODES to 2)
+        assertEquals("Cards has a tile, so only the codes are left", 2, rules.onlyInMore(layout, counts, CARDS))
+    }
+
     @Test fun savedAndReadBack() {
-        val layout = HomeLayout(setOf(CARDS, SIGN_INS), listOf(PINS, NOTES), quickActions = false)
-        assertEquals(layout, rules.read(rules.encode(layout.hidden), rules.encode(layout.bar), layout.quickActions))
+        val layout = HomeLayout(setOf(CARDS, SIGN_INS), listOf(PINS, NOTES), quickActions = false, mostUsed = false)
+        assertEquals(layout, rules.read(rules.encode(layout.hidden), rules.encode(layout.bar), layout.quickActions, layout.mostUsed))
         val none = HomeLayout(bar = emptyList())
         assertEquals("Home and More only is a choice", none, rules.read("", rules.encode(none.bar), true))
     }

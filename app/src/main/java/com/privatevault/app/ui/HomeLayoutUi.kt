@@ -65,12 +65,14 @@ internal object HomeLayoutStore {
     private const val HIDDEN = "hidden_from_home"
     private const val BAR = "bottom_bar"
     private const val QUICK_ACTIONS = "quick_actions"
+    private const val MOST_USED = "most_used"
     private var state by mutableStateOf<HomeLayout?>(null)
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("home_layout", Context.MODE_PRIVATE)
 
     fun layout(context: Context): HomeLayout = state ?: prefs(context).run {
-        HomeLayoutRules.read(getString(HIDDEN, null), getString(BAR, null), getBoolean(QUICK_ACTIONS, true))
+        HomeLayoutRules.read(getString(HIDDEN, null), getString(BAR, null), getBoolean(QUICK_ACTIONS, true),
+            getBoolean(MOST_USED, true))
     }.also { state = it }
 
     fun set(context: Context, layout: HomeLayout) {
@@ -78,6 +80,7 @@ internal object HomeLayoutStore {
         // The standard layout keeps nothing, so a later version's standard applies.
         val saved = if (layout.isStandard) edit.clear() else edit.putString(HIDDEN, HomeLayoutRules.encode(layout.hidden))
             .putString(BAR, HomeLayoutRules.encode(layout.bar)).putBoolean(QUICK_ACTIONS, layout.quickActions)
+            .putBoolean(MOST_USED, layout.mostUsed)
         if (saved.commit()) state = layout
     }
 }
@@ -124,6 +127,9 @@ internal fun HomeLayoutPage(layout: HomeLayout, onReset: () -> Unit, onChange: (
         PlaceTiles(HomePlace.entries, HomeLayoutRules.onHome(layout), Modifier.padding(12.dp)) { place, on ->
             onChange(HomeLayoutRules.show(layout, place, on))
         }
+        SettingsRowDivider(inset = false)
+        SettingsToggleRow(stringResource(R.string.most_used), layout.mostUsed, { onChange(layout.copy(mostUsed = it)) },
+            supporting = stringResource(R.string.hl_most_used_text))
         SettingsRowDivider(inset = false)
         SettingsToggleRow(stringResource(R.string.quick_actions), layout.quickActions, { onChange(layout.copy(quickActions = it)) },
             supporting = stringResource(R.string.hl_quick_actions_text))

@@ -749,13 +749,14 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         selectedTag = null
     } }
     val signInMethods by viewModel.signInMethods.collectAsStateWithLifecycle()
+    val mostUsedPlace = rememberMostUsedPlace(homeLayout.mostUsed, tab == VaultTab.HOME && !showSettings, entries, passkeys)
     val homeContent: @Composable (Modifier) -> Unit = { modifier ->
         HomeScreen(entries, selectEntry, openCategory, modifier,
             passkeyCount = passkeys.size, openPasskeys = { openSettings("Passkeys") },
             groupCount = plainGroups.size, openGroups = openGroups,
             signInCount = signInMethods.size, openSignIns = { openSettings("Sign-ins") },
             pinCount = pins.size,
-            layout = homeLayout, onEdit = { openSettings(SettingsPages.HOME_LAYOUT) }, openMore = { selectTab(VaultTab.MORE.ordinal) },
+            layout = homeLayout, mostUsed = mostUsedPlace, onEdit = { openSettings(SettingsPages.HOME_LAYOUT) }, openMore = { selectTab(VaultTab.MORE.ordinal) },
             sync = homeSync, membershipNotice = membershipNotice,
             dismissMembershipNotice = { membershipNotice?.let { dismissMembershipNotice(viewModel, it, appContext) } }, listState = listStates.getValue(VaultTab.HOME),
             openDevices = { openSettings("Android devices") },

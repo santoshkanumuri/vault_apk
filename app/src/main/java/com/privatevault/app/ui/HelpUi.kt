@@ -198,6 +198,7 @@ private val allHelpAnswers = listOf(
         questionId = R.string.recovery_kit_help_use_question, answerId = R.string.recovery_kit_help_use_answer),
     HelpAnswer("", "", SettingsPages.LOCK_CODE, "Open Lock code",
         questionId = R.string.lock_help_question, answerId = R.string.lock_help_answer),
+    HelpAnswer("", "", questionId = R.string.screen_privacy_help_question, answerId = R.string.screen_privacy_help_answer),
     HelpAnswer("How do I restore or import data?",
         "Open Backup & restore for encrypted Nuvori backups, or Import for a browser password export. Review imported items before saving. A backup needs the password used when it was created, or your Recovery Kit if you made one before the backup.",
         SettingsPages.BACKUP, "Open Backup & restore"),

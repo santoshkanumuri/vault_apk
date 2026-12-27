@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help: what apps with accessibility access can and can't read (accessibilityDataSensitive in styles.xml). Keep the
+     limits in the answer: Android 14 or newer only, an app can falsely call itself an accessibility tool, and what other
+     apps and the system show isn't covered. -->
+<resources>
+    <string name="screen_privacy_help_question">Can other apps read what Nuvori shows?</string>
+    <string name="screen_privacy_help_answer">An app you give accessibility access can read other apps\' screens. On Android 14 or newer, Nuvori hides its screens from these apps, including automation apps. TalkBack and other apps that declare themselves accessibility tools can still read them, so they keep working.\n\nThere are limits. An app can falsely say it\'s an accessibility tool, and Nuvori can\'t tell. On Android 13 and earlier, any app with this access can read what Nuvori shows. On any version, an app with this access may still read suggestions above your keyboard, notifications, and anything you fill or paste into another app.\n\nGive accessibility access only to apps you trust. To check which apps have it, open Accessibility in your phone\'s Settings.</string>
+</resources>

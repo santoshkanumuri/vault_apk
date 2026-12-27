@@ -164,6 +164,8 @@ private val allHelpAnswers = listOf(
     HelpAnswer("How do I add the Quick copy tile?",
         "Open Settings > Quick copy and tap Add Quick copy tile. On older Android versions, open Quick Settings, tap Edit, and drag Quick copy into the tiles. The tile works with any Autofill provider. It has buttons for Passwords, Codes, Cards and Questions. Tap a field to copy it. The other fields of that item stay in your notifications for 2 minutes, so you can paste them one by one without opening the tile again. The notification closes after the last field is copied.",
         SettingsPages.QUICK_COPY, "Open Quick copy"),
+    HelpAnswer("", "", SettingsPages.WIDGET, "Open Home screen widget",
+        questionId = R.string.widget_help_question, answerId = R.string.widget_help_answer),
     HelpAnswer("How do I search my vault?",
         "Tap the round search button at the bottom right. It finds passwords, cards, codes, notes, folders, passkeys, sign-ins, settings and help. Tap a type above the results to narrow them. On a tablet, Search is the first item in the side rail, and with a keyboard, Ctrl+K or / opens it. Each list's row of filters under its title sorts it and picks a folder. The Quick copy tile has its own search after you unlock it.",
         "Vault", "Open vault", "Vault and items"),

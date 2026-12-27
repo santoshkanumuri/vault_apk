@@ -80,6 +80,8 @@ internal fun EditorDraftPrompts(viewModel: VaultViewModel, locks: LockDesk, leav
         // A locked item's draft: its name stays out of the question, and the lock code comes before its text.
         val guarded = drafts.offerGuarded && lock.state != LockState.OFF
         val restore = {
+            // Going on with this draft is the answer to a button tapped on the home screen widget as well.
+            com.privatevault.app.widget.WidgetRequest.clear()
             if (drafts.restore(viewModel.entries.value, viewModel.locks.opened.value)) viewModel.notify(reopenedAsNew, StatusKind.INFO)
         }
         RestoreDraftDialog(kept, guarded,

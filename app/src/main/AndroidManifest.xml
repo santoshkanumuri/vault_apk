@@ -98,6 +98,22 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true" android:taskAffinity="${applicationId}.codes"
             android:theme="@style/Theme.PrivateVault.Codes" />
+        <!-- The home screen widget. Android itself sends its updates and opens its settings, and a tap comes from Nuvori's own
+             pending intents, so nothing here is exported: no other app can press these buttons. -->
+        <receiver android:name=".widget.ShortcutsWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shortcuts" />
+        </receiver>
+        <!-- New note, Search and Add on the widget: keeps which one in memory and opens Nuvori, which asks for the unlock. -->
+        <activity android:name=".widget.WidgetOpenActivity" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Which buttons a widget has. Knows nothing about the vault, so it needs no unlock. -->
+        <activity android:name=".widget.WidgetSettingsActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:label="@string/widget_title">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
         <!-- A site's "Open in authenticator app" link (otpauth://totp/...): keeps it in memory and opens Nuvori, where
              Add code opens with its fields filled after unlock. Shows nothing and keeps no history. -->
         <activity android:name=".SetupLinkActivity" android:exported="true"

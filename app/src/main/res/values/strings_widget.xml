@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home screen widget and its page in Settings (ShortcutsWidget.kt, WidgetSettingsUi.kt). -->
+<resources>
+    <string name="widget_title">Home screen widget</string>
+    <string name="widget_name">Nuvori shortcuts</string>
+    <string name="widget_description">New note, Search, Quick copy, Add and Lock. Shows nothing from your vault.</string>
+    <!-- Under the icons: 8 letters at most. -->
+    <string name="widget_note">New note</string>
+    <string name="widget_search">Search</string>
+    <string name="widget_copy">Copy</string>
+    <string name="widget_add">Add</string>
+    <string name="widget_lock">Lock</string>
+    <!-- Spoken by TalkBack on the home screen. -->
+    <string name="widget_note_spoken">New note in Nuvori</string>
+    <string name="widget_search_spoken">Search Nuvori</string>
+    <string name="widget_copy_spoken">Quick copy from Nuvori</string>
+    <string name="widget_add_spoken">Add to Nuvori</string>
+    <string name="widget_lock_spoken">Lock Nuvori</string>
+    <string name="widget_locked">Nuvori is locked</string>
+
+    <string name="widget_buttons">Buttons</string>
+    <string name="widget_note_text">Blank or from a template</string>
+    <string name="widget_search_text">Find anything in your vault</string>
+    <string name="widget_copy_title">Quick copy</string>
+    <string name="widget_copy_text">Copy a password, code, card or answer</string>
+    <string name="widget_add_text">A password, card, PIN, code or other item</string>
+    <string name="widget_lock_text">Locks Nuvori right away</string>
+    <string name="widget_info">The widget shows these buttons and nothing from your vault: no names, codes or counts. Every button but Lock asks you to unlock first, unless Nuvori is still open from a moment ago. Quick copy asks every time.\n\nLock closes the open vault. It also ends the Quick copy notification and clears a value you just copied. A note you were writing is kept and offered at the next unlock.</string>
+    <string name="widget_add_to_home">Add to home screen</string>
+    <string name="widget_add_to_home_text">Your phone asks where to put it</string>
+    <string name="widget_add_by_hand">Hold an empty spot on your home screen, tap Widgets, then Nuvori.</string>
+    <string name="widget_change_later">To change a widget, hold it and tap its settings button. On Android 11 and older, add it again.</string>
+    <string name="widget_add_done">Add widget</string>
+    <string name="widget_preview_spoken">Widget with %1$s</string>
+    <string name="widget_search_page">Note, search, copy, add and lock from your home screen</string>
+    <string name="widget_search_page_words">widget home screen launcher shortcut new note quick add lock now button</string>
+    <string name="widget_help_question">How do I add the home screen widget?</string>
+    <string name="widget_help_answer">Open Settings &gt; Home screen widget, choose its buttons and tap Add to home screen. Or hold an empty spot on your home screen, tap Widgets, then Nuvori. New note opens an empty note after you unlock; tap Start from a template there to pick one. The widget never shows anything from your vault. If some buttons are missing, make the widget wider.</string>
+</resources>

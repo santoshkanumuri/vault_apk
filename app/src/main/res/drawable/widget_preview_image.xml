@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher's widget list on Android 10 and 11, which can't draw layout/widget_preview.xml. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="246dp" android:height="72dp" android:drawable="@drawable/widget_background" />
+    <item android:width="40dp" android:height="40dp" android:gravity="center_vertical|start" android:start="16dp" android:drawable="@drawable/widget_tile_note" />
+    <item android:width="22dp" android:height="22dp" android:gravity="center_vertical|start" android:start="25dp" android:drawable="@drawable/ic_widget_note" />
+    <item android:width="40dp" android:height="40dp" android:gravity="center_vertical|start" android:start="74dp" android:drawable="@drawable/widget_tile_search" />
+    <item android:width="22dp" android:height="22dp" android:gravity="center_vertical|start" android:start="83dp" android:drawable="@drawable/ic_widget_search" />
+    <item android:width="40dp" android:height="40dp" android:gravity="center_vertical|start" android:start="132dp" android:drawable="@drawable/widget_tile_copy" />
+    <item android:width="22dp" android:height="22dp" android:gravity="center_vertical|start" android:start="141dp" android:drawable="@drawable/ic_widget_copy" />
+    <item android:width="40dp" android:height="40dp" android:gravity="center_vertical|start" android:start="190dp" android:drawable="@drawable/widget_tile_add" />
+    <item android:width="22dp" android:height="22dp" android:gravity="center_vertical|start" android:start="199dp" android:drawable="@drawable/ic_widget_add" />
+</layer-list>

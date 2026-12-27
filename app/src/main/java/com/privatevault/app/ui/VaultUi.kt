@@ -225,6 +225,9 @@ import com.privatevault.app.autofill.autofillProfile
 import com.privatevault.app.security.PasswordCrypto
 import com.privatevault.app.security.LoginSource
 import com.privatevault.app.security.SetupLinks
+import com.privatevault.app.widget.WidgetButton
+import com.privatevault.app.widget.WidgetRequest
+import com.privatevault.app.widget.WidgetSettingsPage
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
@@ -303,7 +306,12 @@ fun PrivateVaultApp(
     }
     val lightMode by viewModel.lightMode.collectAsStateWithLifecycle()
     UpdateCheckEffects(viewModel)
-    val updateReminder = rememberUpdateReminder(viewModel, status, taskWaiting = firstRunChoice != FirstRunChoice.NEW || openSyncSettings)
+    // A button tapped on the home screen widget is a task too: the update reminder and the new-browser prompt wait. Without a
+    // vault yet, it only opens Nuvori: after setting up, nobody expects it anymore.
+    val widgetButton by WidgetRequest.waiting.collectAsStateWithLifecycle()
+    LaunchedEffect(status, widgetButton) { if (status is VaultStatus.NeedsSetup) WidgetRequest.clear() }
+    val updateReminder = rememberUpdateReminder(viewModel, status,
+        taskWaiting = firstRunChoice != FirstRunChoice.NEW || openSyncSettings || widgetButton != null)
     // FILL-1's prompt also waits while Nuvori was opened to pick a login for another app.
     val pickWaiting by viewModel.pendingPick.collectAsStateWithLifecycle()
     NuvoriTheme(dark = !lightMode) {
@@ -337,7 +345,7 @@ fun PrivateVaultApp(
                 // FILL-1: a browser new on this phone, once, after unlock; never over the update reminder or a task.
                 NewBrowserPromptHost(unlocked = status is VaultStatus.Unlocked,
                     allowed = updateReminder.code == 0L && firstRunChoice == FirstRunChoice.NEW && !openSyncSettings &&
-                        pickWaiting == null && !requestDailyBiometric)
+                        pickWaiting == null && widgetButton == null && !requestDailyBiometric)
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                     // Above the bottom bar when unlocked, and above the "Privacy policy" button on the lock screen.
                     .padding(bottom = when {
@@ -760,6 +768,32 @@ internal fun VaultHome(viewModel: VaultViewModel, onCopySecret: (String, String)
         searchFrom = tab.searchKind
         searchAtTop = atTop
         searchOpen = true
+    }
+    // A button on the home screen widget (widget/). It waits as a setup link does, and until an import or a restore that
+    // is being reviewed is done. Only unsaved work asks before it goes; a new note still empty stays as it is.
+    val widgetButton by WidgetRequest.waiting.collectAsStateWithLifecycle()
+    val reviewing = restoreSummary != null || importPreview != null || importMapping != null
+    LaunchedEffect(widgetButton, draftsSettled, addsPin, reviewing) {
+        if (widgetButton == null || !draftsSettled || addsPin || reviewing) return@LaunchedEffect
+        val button = WidgetRequest.take(android.os.SystemClock.elapsedRealtime()) ?: return@LaunchedEffect
+        val unsaved = viewModel.editorDrafts.openHasUnsavedWork
+        if (button == WidgetButton.NOTE && addType == EntryType.NOTE && !unsaved) return@LaunchedEffect
+        val open: () -> Unit = {
+            showSettings = false; searchOpen = false; groupNav.clear(); showQuickAdd = false; showScanImport = false
+            showPasswordHealth = false; selecting = null; selectedId = null
+            pinDesk.close(); lockDesk.clear()
+            when (button) {
+                WidgetButton.NOTE -> {
+                    // Notes is behind it, also when it is hidden from Home, and no folder or tag is chosen for it.
+                    tabIndex = VaultTab.NOTES.ordinal; selectedFolderId = null; selectedTag = null
+                    viewModel.editorDrafts.addBlankNote()
+                }
+                WidgetButton.SEARCH -> openSearch(false)
+                WidgetButton.ADD -> showQuickAdd = true
+                WidgetButton.QUICK_COPY, WidgetButton.LOCK -> Unit
+            }
+        }
+        if (unsaved) navigate(open) else { editing = null; addType = null; open() }
     }
     // A tag chip on an item's page: search everything for that tag, as typed (one rule for every item's tags).
     val searchForTag: (String) -> Unit = { tagName ->
@@ -2592,6 +2626,7 @@ internal fun SettingsDialog(viewModel: VaultViewModel, initialImportChoice: Firs
                         }
                     })
             }
+            if (page == SettingsPages.WIDGET) WidgetSettingsPage()
             if (page == SettingsPages.QUICK_COPY) {
                 SettingsGroup(null) {
                     val tileTitle = stringResource(R.string.add_quick_copy_tile)
@@ -3096,6 +3131,7 @@ private fun settingsPageTitle(page: String?): String = when (page) {
     SettingsPages.WAYS_BACK_IN -> stringResource(R.string.wbi_title)
     SettingsPages.AUTOFILL -> stringResource(R.string.settings_page_autofill)
     SettingsPages.QUICK_COPY -> stringResource(R.string.settings_page_quick_copy)
+    SettingsPages.WIDGET -> stringResource(R.string.widget_title)
     SettingsPages.DEVICES -> stringResource(R.string.devices_sync)
     SettingsPages.WATCH -> stringResource(R.string.watch)
     SettingsPages.BACKUP -> stringResource(R.string.settings_page_backup)

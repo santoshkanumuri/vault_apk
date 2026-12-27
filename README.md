@@ -66,6 +66,7 @@ Help and guides: [website](https://nuvori.santoshkanumuri.com/) · [FAQ](https:/
 - After a sign-in, the next code screen offers that login's authenticator code.
 - Sign-in reminders show which "Continue with Google", GitHub, Microsoft or Apple account you used on a site in your PC's browser, as the provider's logo. They come from Nuvori for Windows and its extension, through sync.
 - Quick copy tile, and keyboard suggestions on supported keyboards.
+- Home screen widget with the buttons you pick: New note, Search, Quick copy, Add and Lock. It shows nothing from your vault.
 
 **Sync and backup, on your terms**
 - Sync up to six phones and two Windows PCs over your Wi-Fi, end-to-end encrypted. The Google Play build checks in the background about every 15 minutes; it has no Auto sync, which only the older APK here has.

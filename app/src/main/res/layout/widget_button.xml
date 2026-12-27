@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One button: its icon on a tile, its name under it. The name is spoken from the button itself. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_button"
+    android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+    android:orientation="vertical" android:gravity="center"
+    android:background="@drawable/widget_pressed">
+    <ImageView android:id="@+id/widget_button_icon" style="@style/WidgetIcon" />
+    <TextView android:id="@+id/widget_button_label" style="@style/WidgetCaption" />
+</LinearLayout>

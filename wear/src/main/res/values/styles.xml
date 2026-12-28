@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Black behind the app too, or the splash would give way to Material's dark gray for a moment. -->
+    <style name="Theme.Watch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <!--
+        Google Play's Wear rule WO-V15: the launcher icon, 48 dp and round, on black while the app starts. The logo isn't
+        round and its dark green shackle disappears on black, so it stands on a white circle.
+    -->
+    <style name="Theme.Watch.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+        <item name="windowSplashScreenIconBackgroundColor">@android:color/white</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_screen</item>
+        <item name="postSplashScreenTheme">@style/Theme.Watch</item>
+    </style>
+</resources>

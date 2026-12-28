@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon at its splash size. mipMap keeps the large picture smooth when it's drawn this small. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="@dimen/splash_screen_icon_size"
+        android:height="@dimen/splash_screen_icon_size"
+        android:gravity="center">
+        <bitmap android:src="@drawable/nuvori_logo_transparent" android:gravity="fill" android:mipMap="true" />
+    </item>
+</layer-list>

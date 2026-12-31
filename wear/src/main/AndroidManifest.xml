@@ -10,7 +10,8 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
         <!-- singleTop: a tap on the Tile reaches the open app instead of starting a second one. -->
-        <activity android:name=".WatchActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".WatchActivity" android:exported="true" android:launchMode="singleTop"
+            android:theme="@style/Theme.Watch.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

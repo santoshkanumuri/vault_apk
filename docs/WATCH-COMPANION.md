@@ -24,6 +24,8 @@ On the phone, unlock Nuvori and open **Settings > Watch codes > Connect watch an
 
 ## On the watch
 
+While it starts, the watch shows Nuvori's icon in a 48 dp circle on black, which Google Play requires (rule WO-V15). `wear/src/main/res/values/styles.xml` has it. If the launcher icon changes, the picture in `splash_screen.xml` has to change with it.
+
 The watch has one list. Favorites and the most used codes stand first, then the others A to Z. A list of more than eight codes also has the codes opened last at the top, a letter above each group and **Find**, which jumps to a letter. A quick turn of the crown shows the letter passing by.
 
 A tap opens a code as wide as the screen allows, with the time left around the edge and the next code in the last ten seconds. A tap anywhere on it copies it; just before a change it copies the next one and says so. The screen stays on while a code is read and typed, then the watch's own timeout applies.

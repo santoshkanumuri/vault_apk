@@ -57,6 +57,8 @@ dependencies {
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("androidx.activity:activity-compose:1.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    // The icon on black that Google Play asks for while the watch app starts.
+    implementation("androidx.core:core-splashscreen:1.2.0")
     // Upgrade the old Fragment dependency pulled in by Play Services Wearable.
     implementation("androidx.fragment:fragment:1.8.2")
     // Wear OS components: time text, round-screen lists, crown scrolling and swipe-to-go-back.

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -326,6 +327,12 @@ internal fun HomeScreen(
     switchBanner: @Composable () -> Unit = {},
     /** How many PINs there are; [entries] never holds one. */
     pinCount: Int = 0,
+    /** What the person chose to see here (Settings > Home & bottom bar). */
+    layout: HomeLayout = HomeLayout(),
+    /** The section to mark "Most used" ([rememberMostUsedPlace]). It gets a tile even when [layout] hides it. */
+    mostUsed: HomePlace? = null,
+    onEdit: (() -> Unit)? = null,
+    openMore: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
@@ -334,13 +341,25 @@ internal fun HomeScreen(
     }
     val attention = buildList {
         addAll(syncAttention(sync, now, openDevices))
-        expiring.take(3).forEach { item ->
+        // Someone who took Cards off Home doesn't want a card at its top either.
+        if (HomePlace.CARDS !in layout.hidden) expiring.take(3).forEach { item ->
             val kind = cardExpiryKind(item.entry.tertiaryValue) ?: return@forEach
             add(AttentionItem(kind, "${item.entry.title} ${if (kind == StatusKind.ERROR) "has expired" else "expires soon"}",
                 "Card ending ${item.entry.primaryValue.filter(Char::isDigit).takeLast(4)}") { open(item.entry.id) })
         }
     }
-    val counts = remember(entries, pinCount) { homeCounts(entries.map { it.entry.type }, pinCount) }
+    val counts = remember(entries, pinCount, passkeyCount, groupCount, signInCount) {
+        val types = homeCounts(entries.map { it.entry.type }, pinCount)
+        HomePlace.entries.associateWith { place ->
+            when (place) {
+                HomePlace.PASSKEYS -> passkeyCount
+                HomePlace.GROUPS -> groupCount
+                HomePlace.SIGN_INS -> signInCount
+                else -> types.getValue(place.type!!)
+            }
+        }
+    }
+    val onlyInMore = HomeLayoutRules.onlyInMore(layout, counts, mostUsed)
     val state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(), state = state,
@@ -356,19 +375,25 @@ internal fun HomeScreen(
             }
             item(key = "categories") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(stringResource(R.string.your_vault))
-                    CategoryGrid(HOME_TYPES.map { type ->
-                        CategoryTile(type.sectionLabel, counts.getValue(type), type.icon, tint(type.tintIndex)) { openCategory(type) }
-                    } + listOf(
-                        CategoryTile("Passkeys", passkeyCount, NuvoriIcons.Passkey, neutralTint(), openPasskeys),
-                        CategoryTile("Groups", groupCount, NuvoriIcons.Layers, neutralTint(), openGroups),
-                    ) + listOfNotNull(
-                        // Sign-in methods from Nuvori for Windows; More > Sign-ins reaches them when there are none.
-                        CategoryTile("Sign-ins", signInCount, NuvoriIcons.LogIn, neutralTint(), openSignIns).takeIf { signInCount > 0 },
-                    ))
+                    SectionHeader(stringResource(R.string.your_vault), action = onEdit?.let { stringResource(R.string.hl_edit) },
+                        actionSpoken = stringResource(R.string.hl_edit_spoken), onAction = onEdit)
+                    // Sign-in methods come from Nuvori for Windows; More > Sign-ins reaches them when there are none.
+                    val shown = HomeLayoutRules.tiles(layout, mostUsed).filter { it != HomePlace.SIGN_INS || signInCount > 0 }
+                    if (shown.isNotEmpty()) CategoryGrid(shown.map { place ->
+                        CategoryTile(place.label(), counts.getValue(place), place.icon, place.tintIndex?.let { tint(it) } ?: neutralTint(),
+                            place == mostUsed,
+                            when (place) {
+                                HomePlace.PASSKEYS -> openPasskeys
+                                HomePlace.GROUPS -> openGroups
+                                HomePlace.SIGN_INS -> openSignIns
+                                else -> {{ openCategory(place.type!!) }}
+                            })
+                    })
+                    // Hidden items never look lost: this says how many there are and leads to them.
+                    if (onlyInMore > 0) OnlyInMoreRow(onlyInMore, openMore)
                 }
             }
-            item(key = "actions") {
+            if (layout.quickActions) item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(stringResource(R.string.quick_actions))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -381,6 +406,18 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OnlyInMoreRow(count: Int, openMore: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().clip(NuvoriShapes.Card).tappable(pressedScale = .99f, onClick = openMore)
+        .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(pluralStringResource(R.plurals.hl_only_in_more, count, count), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, color = muted)
+        Icon(NuvoriIcons.ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -440,7 +477,8 @@ private fun AttentionRow(item: AttentionItem) {
     }
 }
 
-private data class CategoryTile(val label: String, val count: Int, val icon: ImageVector, val tint: Tint, val onClick: () -> Unit)
+private data class CategoryTile(val label: String, val count: Int, val icon: ImageVector, val tint: Tint, val mostUsed: Boolean,
+    val onClick: () -> Unit)
 
 @Composable
 private fun CategoryGrid(tiles: List<CategoryTile>) {
@@ -449,8 +487,8 @@ private fun CategoryGrid(tiles: List<CategoryTile>) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = when {
                 maxWidth >= 640.dp -> tiles.size
-                maxWidth >= 280.dp -> 4
-                else -> 2
+                maxWidth >= 280.dp -> minOf(4, tiles.size)
+                else -> minOf(2, tiles.size)
             }
             Column {
                 tiles.chunked(columns).forEachIndexed { rowIndex, row ->
@@ -473,15 +511,18 @@ private fun CategoryGrid(tiles: List<CategoryTile>) {
 
 @Composable
 private fun CategoryCell(tile: CategoryTile, modifier: Modifier) {
-    Column(modifier.tappable(pressedScale = .96f, onClick = tile.onClick)
-        .semantics(mergeDescendants = true) { contentDescription = "${tile.label}, ${tile.count}" }
-        .heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        TintedIcon(tile.icon, tile.tint, size = 28.dp)
-        Text(tile.count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            lineHeight = 20.sp)
-        Text(tile.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    val spoken = if (tile.mostUsed) "${tile.label}, ${tile.count}, $MOST_USED_SPOKEN" else "${tile.label}, ${tile.count}"
+    Box(modifier.tappable(pressedScale = .96f, onClick = tile.onClick)
+        .semantics(mergeDescendants = true) { contentDescription = spoken }) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            TintedIcon(tile.icon, tile.tint, size = 28.dp)
+            Text(tile.count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                lineHeight = 20.sp)
+            Text(tile.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+        if (tile.mostUsed) MostUsedBadge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
     }
 }
 

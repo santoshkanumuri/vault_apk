@@ -204,6 +204,8 @@ private val allHelpAnswers = listOf(
     HelpAnswer("How do I change the theme?",
         "Open Appearance and use the Light mode switch. With it off, Nuvori uses a black background.",
         "Appearance", "Open Appearance", "Appearance and cards"),
+    HelpAnswer("", "", SettingsPages.HOME_LAYOUT, "Open Home & bottom bar",
+        questionId = R.string.hl_help_question, answerId = R.string.hl_help_answer),
     HelpAnswer("What does NFC card import read?",
         "If your phone has NFC, turn on NFC card import in Settings > Autofill, then tap the NFC icon in a card's label field. It does not make payments or read a card's CVV. You can always enter card details manually.",
         SettingsPages.AUTOFILL, "Open Autofill settings")

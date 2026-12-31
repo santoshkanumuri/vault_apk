@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -279,13 +280,16 @@ internal fun HairlineCard(modifier: Modifier = Modifier, content: @Composable ()
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.hairline), content = content)
 }
 
-/** Section title with an optional trailing text action. */
+/** Section title with an optional trailing text action. [actionSpoken] is what screen readers say when [action] alone is too short. */
 @Composable
-internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, actionSpoken: String? = null,
+    onAction: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold)
-        if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
+        if (action != null && onAction != null) TextButton(onClick = onAction) {
+            Text(action, if (actionSpoken == null) Modifier else Modifier.semantics { contentDescription = actionSpoken })
+        }
     }
 }
 

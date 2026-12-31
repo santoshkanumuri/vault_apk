@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home screen widget. It is drawn by the launcher, so it follows the phone's light or dark theme, not Nuvori's.
+     The surface is the app's default one, the tiles are the tints of the app's sections (NuvoriDesign.kt). -->
+<resources>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_border">#BEC5BB</color>
+    <color name="widget_text">#181D17</color>
+    <color name="widget_pressed">#1F181D17</color>
+    <color name="widget_note_tile">#ECE3FF</color>
+    <color name="widget_note_icon">#2C1A55</color>
+    <color name="widget_search_tile">#DCEBFF</color>
+    <color name="widget_search_icon">#0F2F4F</color>
+    <color name="widget_copy_tile">#D3F3EC</color>
+    <color name="widget_copy_icon">#0D3A32</color>
+    <color name="widget_add_tile">#D7F5DB</color>
+    <color name="widget_add_icon">#0B3D16</color>
+    <color name="widget_lock_tile">#FFF0CC</color>
+    <color name="widget_lock_icon">#4A3000</color>
+</resources>

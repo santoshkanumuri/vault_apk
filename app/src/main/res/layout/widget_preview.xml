@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget with its standard buttons, as it looks in the launcher's widget list and until its buttons are chosen. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:padding="8dp" android:baselineAligned="false"
+    android:background="@drawable/widget_background" android:clipToOutline="true">
+    <LinearLayout style="@style/WidgetPreviewButton">
+        <ImageView style="@style/WidgetIcon" android:src="@drawable/ic_widget_note" android:background="@drawable/widget_tile_note" />
+        <TextView style="@style/WidgetCaption" android:text="@string/widget_note" />
+    </LinearLayout>
+    <LinearLayout style="@style/WidgetPreviewButton">
+        <ImageView style="@style/WidgetIcon" android:src="@drawable/ic_widget_search" android:background="@drawable/widget_tile_search" />
+        <TextView style="@style/WidgetCaption" android:text="@string/widget_search" />
+    </LinearLayout>
+    <LinearLayout style="@style/WidgetPreviewButton">
+        <ImageView style="@style/WidgetIcon" android:src="@drawable/ic_widget_copy" android:background="@drawable/widget_tile_copy" />
+        <TextView style="@style/WidgetCaption" android:text="@string/widget_copy" />
+    </LinearLayout>
+    <LinearLayout style="@style/WidgetPreviewButton">
+        <ImageView style="@style/WidgetIcon" android:src="@drawable/ic_widget_add" android:background="@drawable/widget_tile_add" />
+        <TextView style="@style/WidgetCaption" android:text="@string/widget_add" />
+    </LinearLayout>
+</LinearLayout>

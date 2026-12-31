@@ -29,6 +29,7 @@ internal object SettingsPages {
     const val ABOUT = "About"
     const val CHECK_FOR_UPDATES = "Check for updates"
     const val SIGN_INS = "Sign-ins"
+    const val WIDGET = "Home screen widget"
 
     /** Pages that were merged into another one. Confirm interval is a dialog on Lock & unlock now. */
     private val moved = mapOf("Cards and NFC" to AUTOFILL, CONFIRM_INTERVAL to SECURITY)

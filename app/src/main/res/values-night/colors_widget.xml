@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_background">#0C100C</color>
+    <color name="widget_border">#2A332A</color>
+    <color name="widget_text">#F0F4ED</color>
+    <color name="widget_pressed">#29F0F4ED</color>
+    <color name="widget_note_tile">#2E2440</color>
+    <color name="widget_note_icon">#DCCBFF</color>
+    <color name="widget_search_tile">#152D43</color>
+    <color name="widget_search_icon">#BFE0FF</color>
+    <color name="widget_copy_tile">#13332F</color>
+    <color name="widget_copy_icon">#A8EEE0</color>
+    <color name="widget_add_tile">#173B1B</color>
+    <color name="widget_add_icon">#B9F3B9</color>
+    <color name="widget_lock_tile">#3A2A00</color>
+    <color name="widget_lock_icon">#FFDF99</color>
+</resources>

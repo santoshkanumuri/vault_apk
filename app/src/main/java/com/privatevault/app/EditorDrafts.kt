@@ -64,7 +64,7 @@ internal class EditorDrafts(
     /** After an unlock, true once a kept draft was looked for and any [offer] was answered. */
     val settled: Boolean get() = checkedState.value && offerState.value == null
     private val restoresState = mutableIntStateOf(0)
-    /** Counts restores, so an editor that was open for the same kind of item is built again on the restored draft. */
+    /** Counts restores and [addBlankNote], so an editor that was open for the same kind of item is built again on the new draft. */
     val restores: Int get() = restoresState.intValue
     /** The open editor holds something that isn't saved. */
     val openHasUnsavedWork: Boolean get() = draft?.hasUnsavedWork == true
@@ -104,6 +104,18 @@ internal class EditorDrafts(
         seed = mapOf("title" to title, EditorDraft.NOTE_PLAIN to RichNotes.plainText(document), EditorDraft.NOTE_JSON to json) +
             if (locked) mapOf(EditorDraft.NETWORK to LockRules.MARK) else emptyMap()
         addingState.value = EntryType.NOTE
+    }
+
+    /**
+     * Opens the editor for a new, empty note: New note on the home screen widget. An editor that is open is replaced, so
+     * ask about unsaved work first. Counted in [restores], so an open new note is built again too, without its text.
+     */
+    fun addBlankNote() {
+        draft = null
+        seed = null
+        editingState.reset(null)
+        addingState.reset(EntryType.NOTE)
+        restoresState.intValue++
     }
 
     /**

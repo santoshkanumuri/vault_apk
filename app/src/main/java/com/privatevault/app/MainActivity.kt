@@ -34,6 +34,7 @@ import com.privatevault.app.security.BiometricGate
 import com.privatevault.app.security.BiometricActionGate
 import com.privatevault.app.security.CvvCheck
 import com.privatevault.app.security.cvvCheck
+import com.privatevault.app.widget.WidgetRequest
 
 class MainActivity : FragmentActivity() {
     companion object {
@@ -111,7 +112,16 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) viewModel.onAppBackgrounded()
+        if (!isChangingConfigurations) {
+            // Left before the unlock: a button tapped on the home screen widget is off again.
+            WidgetRequest.left()
+            viewModel.onAppBackgrounded()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WidgetRequest.shown()
     }
 
     override fun onPause() {

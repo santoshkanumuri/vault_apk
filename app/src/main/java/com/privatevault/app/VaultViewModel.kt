@@ -788,6 +788,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _status.collect { com.privatevault.app.watch.WatchWaiting.vaultOpen = it is VaultStatus.Unlocked }
     }
 
+    /** The home screen widget's Lock button: "Lock now", when the vault is open. */
+    private val lockFromWidget: () -> Unit = { if (_status.value is VaultStatus.Unlocked) lock(LockReason.MANUAL) }
+    init { com.privatevault.app.widget.VaultLocker.register(lockFromWidget) }
+
     /** Applies at once on this device, then [publishAppearance] shares it with the sync group when the group allows it. */
     fun setAppearance(accent: String, surface: String) {
         val next = runCatching { com.privatevault.app.appearance.Appearance(accent, surface) }.getOrNull() ?: return
@@ -4819,6 +4823,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        com.privatevault.app.widget.VaultLocker.unregister(lockFromWidget)
         com.privatevault.app.watch.WatchWaiting.vaultOpen = false
         incomingSyncJob?.cancel()
         cloudSyncJob?.cancel()

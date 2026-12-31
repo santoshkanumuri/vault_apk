@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget with one button and room for its name beside the icon. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_button"
+    android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+    android:orientation="horizontal" android:gravity="center"
+    android:background="@drawable/widget_pressed">
+    <ImageView android:id="@+id/widget_button_icon" style="@style/WidgetIcon" />
+    <TextView android:id="@+id/widget_button_label"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+        android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_text" android:textSize="15sp"
+        android:fontFamily="sans-serif-medium" android:importantForAccessibility="no" />
+</LinearLayout>

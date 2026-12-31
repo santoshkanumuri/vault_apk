@@ -3,12 +3,14 @@
      No words such as "Last time": the mark says which provider, the badge says "you signed in with it", and the row's
      description says it all for screen readers. Smaller than a login row, so it never reads as a login to fill. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/autofill_reminder_root"
     android:layout_width="wrap_content" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:minHeight="48dp" android:paddingStart="12dp" android:paddingEnd="12dp"
     android:paddingTop="8dp" android:paddingBottom="8dp"
-    android:background="@drawable/autofill_suggestion_background">
+    android:background="@drawable/autofill_suggestion_background"
+    android:accessibilityDataSensitive="yes" tools:targetApi="34">
     <ImageView android:id="@+id/autofill_reminder_mark"
         android:layout_width="28dp" android:layout_height="28dp"
         android:importantForAccessibility="no" />

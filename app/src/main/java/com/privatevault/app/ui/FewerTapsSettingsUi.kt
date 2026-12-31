@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.privatevault.app.autofill.AutofillPreferences
 import com.privatevault.app.autofill.SingleMatchFill
 import com.privatevault.app.passkeys.PasskeySiteIndexStore
 import kotlinx.coroutines.launch
@@ -23,6 +24,19 @@ internal fun SingleMatchFillSwitch() {
         SingleMatchFill.setEnabled(context, on)
     }, icon = NuvoriIcons.Check, supporting = stringResource(R.string.pages_single_match_supporting),
         info = SettingsInfo(title, stringResource(R.string.pages_single_match_info)))
+}
+
+/** The 30-second sign-in window's switch, for both ways logins appear. Off also ends an open window. */
+@Composable
+internal fun SignInWindowSwitch() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(AutofillPreferences.signInWindow(context)) }
+    val title = stringResource(R.string.sign_in_window_title)
+    SettingsToggleRow(title, enabled, { on ->
+        enabled = on
+        AutofillPreferences.setSignInWindow(context, on)
+    }, icon = NuvoriIcons.Lock, supporting = stringResource(R.string.sign_in_window_supporting),
+        info = SettingsInfo(title, stringResource(R.string.sign_in_window_info)))
 }
 
 /**

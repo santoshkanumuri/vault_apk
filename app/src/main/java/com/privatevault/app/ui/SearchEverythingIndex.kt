@@ -125,6 +125,7 @@ private val searchablePages: List<SearchablePage> by lazy {
         SearchablePage(SettingsPages.RECENTLY_DELETED, R.string.recently_deleted, R.string.restore_items_deleted_in_the_last_30_day, R.string.search_words_deleted, NuvoriIcons.Delete),
         SearchablePage(SettingsPages.WIDGET, R.string.widget_title, R.string.widget_search_page, R.string.widget_search_page_words, NuvoriIcons.Phone),
         SearchablePage(SettingsPages.APPEARANCE, R.string.appearance, R.string.light_or_dark_colors_and_website_icons, R.string.search_words_appearance, NuvoriIcons.Palette),
+        SearchablePage(SettingsPages.HOME_LAYOUT, R.string.hl_title, R.string.hl_search, R.string.hl_search_words, NuvoriIcons.Home),
         // NFC card import moved into Autofill; the old name opens it there (SettingsPages.canonical).
         SearchablePage("Cards and NFC", R.string.contactless_cards, R.string.optional_contactless_card_scanning, R.string.search_words_cards, NuvoriIcons.Nfc),
         SearchablePage("Help", R.string.help, R.string.answers_and_shortcuts_for_common_tasks, R.string.search_words_help, NuvoriIcons.Question),

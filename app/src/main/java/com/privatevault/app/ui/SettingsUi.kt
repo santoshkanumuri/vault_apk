@@ -184,6 +184,8 @@ internal fun SettingsHub(summary: SettingsHubSummary, open: (String) -> Unit) {
                 icon = if (summary.lightMode) NuvoriIcons.Sun else NuvoriIcons.Moon,
                 end = RowEnd.Value(stringResource(if (summary.lightMode) R.string.settings_value_light else R.string.settings_value_dark)))
             SettingsRowDivider()
+            SettingsRow(stringResource(R.string.hl_title), { open(SettingsPages.HOME_LAYOUT) }, icon = NuvoriIcons.Home)
+            SettingsRowDivider()
             SettingsRow(stringResource(R.string.help), { open(SettingsPages.HELP) }, icon = NuvoriIcons.Question)
             SettingsRowDivider()
             SettingsRow(stringResource(R.string.about), { open(SettingsPages.ABOUT) }, icon = NuvoriIcons.Info,

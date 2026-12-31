@@ -89,6 +89,8 @@ internal fun AutofillPreference(refreshCopy: () -> Unit = {}, openSignIns: (() -
                 SingleMatchFillSwitch()
             }
             SettingsRowDivider()
+            SignInWindowSwitch()
+            SettingsRowDivider()
             val copyTitle = stringResource(R.string.copy_linked_code_after_filling)
             SettingsToggleRow(copyTitle, copyLinkedCode, { enabled ->
                 copyLinkedCode = enabled

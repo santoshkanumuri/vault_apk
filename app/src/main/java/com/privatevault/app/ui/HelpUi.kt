@@ -180,7 +180,7 @@ private val allHelpAnswers = listOf(
         "The app or website may use an unsupported passkey flow, or Nuvori may not be enabled as a provider. Check Passkeys settings. Android 13 and earlier cannot create or use passkeys here.",
         "Passkeys", "Open Passkeys"),
     HelpAnswer("How do fingerprint or face unlock and timing work?",
-        "Lock & unlock settings control when the vault locks and when the master password is required again. Fingerprint or face still checks it's you each time. Switching apps never extends the inactivity timer. A file or photo picker that Nuvori opens counts as time in the app, for up to 10 minutes. Turning off the screen always locks.",
+        "Lock & unlock settings control when the vault locks and when the master password is required again. Fingerprint or face still checks it's you each time, except that Autofill can fill again for 30 seconds in the app or site you just unlocked it for. You can turn that off in Settings > Autofill. Switching apps never extends the inactivity timer. A file or photo picker that Nuvori opens counts as time in the app, for up to 10 minutes. Turning off the screen always locks.",
         SettingsPages.SECURITY, "Open Lock & unlock", "Security and backup"),
     HelpAnswer("How do I unlock Nuvori?",
         "Enter this device's master password on the lock screen. If you turned on fingerprint or face unlock, you can use it until the master password is required again. After a reboot or session expiry, enter the master password again.",

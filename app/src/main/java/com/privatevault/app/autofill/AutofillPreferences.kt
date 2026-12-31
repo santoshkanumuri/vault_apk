@@ -49,6 +49,20 @@ internal object AutofillPreferences {
     fun keyboardSuggestions(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEYBOARD_SUGGESTIONS, KEYBOARD_SUGGESTIONS_DEFAULT)
 
+    private const val SIGN_IN_WINDOW = "autofill_sign_in_window"
+
+    /**
+     * "One fingerprint per sign-in": after a login fill, the same app or site can fill again for 30 seconds without a
+     * new fingerprint ([SignInUnlock]). On by default.
+     */
+    fun signInWindow(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_IN_WINDOW, true)
+
+    fun setSignInWindow(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(SIGN_IN_WINDOW, enabled).apply()
+        if (!enabled) SignInUnlock.end()
+    }
+
     private const val SIGN_IN_REMINDERS = "autofill_sign_in_reminders"
 
     /**

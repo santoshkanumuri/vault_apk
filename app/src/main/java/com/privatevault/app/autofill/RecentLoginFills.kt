@@ -76,3 +76,6 @@ internal fun keyboardPickKey(datasetId: String?, stamp: KeyboardSuggestionStamp)
 
 /** Dataset id of the "Choose another login" entry in a keyboard strip. */
 internal const val PICKER_DATASET_ID = "nuvori-picker"
+
+/** Intent extra of "Choose another login": the user asked for the list, so the only match is not filled right away. */
+internal const val CHOOSE_LOGIN = "choose_login"

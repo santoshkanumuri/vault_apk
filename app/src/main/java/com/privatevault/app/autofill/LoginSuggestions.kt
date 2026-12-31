@@ -93,7 +93,7 @@ internal fun passwordSuggestions(context: Context, request: LoginFillRequest, en
     val token = PendingLoginFills.put(request)
     try {
         val picker = PendingIntent.getActivity(context, 0, Intent(context, VaultCodesActivity::class.java)
-            .setAction("vault.autofill.picker.$token").putExtra("login_fill_token", token),
+            .setAction("vault.autofill.picker.$token").putExtra("login_fill_token", token).putExtra(CHOOSE_LOGIN, true),
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
         val title = "Choose another login"
         val description = "Choose another login in Nuvori's account picker"

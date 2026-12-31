@@ -6,6 +6,10 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <!-- Android 14+: apps with accessibility access can't read or press anything in Nuvori's windows, unless they
+             declare themselves accessibility tools, as TalkBack does. Every window takes this from here: both screens,
+             and each dialog, sheet and menu on them. An activity with another theme would not (ScreenPrivacyTest). -->
+        <item name="android:accessibilityDataSensitive" tools:targetApi="34">yes</item>
     </style>
     <style name="Theme.PrivateVault.Codes" parent="Theme.PrivateVault">
         <item name="android:windowIsTranslucent">true</item>

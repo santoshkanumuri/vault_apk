@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android draws this menu, not Nuvori, so the app theme's accessibilityDataSensitive doesn't reach it: set here. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/autofill_suggestion_root"
     android:layout_width="wrap_content" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:minHeight="56dp" android:padding="12dp"
-    android:background="@drawable/autofill_suggestion_background">
+    android:background="@drawable/autofill_suggestion_background"
+    android:accessibilityDataSensitive="yes" tools:targetApi="34">
     <!-- The Nuvori mark; an unlocked login's own avatar replaces it (LoginSuggestions.kt, FILL-2). -->
     <ImageView android:id="@+id/autofill_suggestion_icon"
         android:layout_width="32dp" android:layout_height="32dp"
